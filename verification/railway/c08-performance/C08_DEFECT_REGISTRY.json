@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.519Z",
+  "fixedInC08": [
+    {
+      "id": "c08_fix_01_routing_inner_loop_bottleneck",
+      "severity": "HIGH",
+      "status": "FIXED_VERIFIED",
+      "summary": "Eliminated JSON.stringify state keys, eager RouteStep allocations, BigInt division allocations in normal integer ranges, redundant incoming-edge schema re-decoding/evaluation in turn search, duplicate canonicalization/hashing, and filter() array reallocations.",
+      "impact": "grid_500 p95 reduced from 717.218 ms -> 8.667 ms (82.75x); grid_5000 p95 reduced from 3639.846 ms -> 56.849 ms (64.03x) with 291/291 exact route equivalence."
+    },
+    {
+      "id": "c08_fix_02_sha256_double_canonicalize",
+      "severity": "MEDIUM",
+      "status": "FIXED_VERIFIED",
+      "summary": "Removed duplicate canonicalizeGraphPack() call inside verifyGraphPackSha256 and optimized canonicalJson string joining.",
+      "impact": "grid_5000 SHA-256 verify reduced from 3367.83 ms -> 2077.03 ms."
+    },
+    {
+      "id": "c08_fix_03_map_pan_junction_and_overlay_churn",
+      "severity": "HIGH",
+      "status": "FIXED_VERIFIED",
+      "summary": "Moved O(N) pan junction scan out of RailwayMapRenderer into RailSpatialIndex quadtree, cached zoom-tier simplified geometries & immutable station/edge features, added viewport signature deduplication and dirty-group GeoJSON overlay updates, and disabled 300ms symbol fade churn.",
+      "impact": "SwiftShader pan FPS improved from 27.0 -> 32.3 FPS; browser incremental JS heap dropped 36.49-16.38=20.11 MiB -> 20.58-15.14=5.44 MiB (SwiftShader)."
+    },
+    {
+      "id": "c08_fix_04_strict_typescript_diagnostics",
+      "severity": "HIGH",
+      "status": "FIXED_VERIFIED",
+      "summary": "Resolved all 4 strict tsc errors across pmtiles-adapter.ts, contracts.ts/renderer.ts, portals.ts, and topology/index.ts with 0 unsafe casts."
+    }
+  ],
+  "openAndDeferred": [
+    {
+      "id": "c08_open_01_swiftshader_software_zoom_below_30fps",
+      "severity": "LOW_ENV_BOUND",
+      "status": "OPEN_DOCUMENTED",
+      "summary": "CPU-based SwiftShader software rasterizer zoom (27.1 FPS) and coupled WebGL animation (23.3 FPS) stay below 30 FPS; hardware GPU (ANGLE D3D11) sustains 60 FPS."
+    },
+    {
+      "id": "c08_open_02_physical_android_device_blocked",
+      "severity": "BLOCKER_FOR_MOBILE_SIGNOFF",
+      "status": "BLOCKED_NO_DEVICE",
+      "summary": "No physical Android device connected to ADB and native android/ project not yet generated via cap add android."
+    },
+    {
+      "id": "c08_open_03_inherited_c07_discrepancies",
+      "severity": "NON_BLOCKING_INHERITED",
+      "status": "OPEN_PRESERVED",
+      "ids": [
+        "c07_a017_ac15k167_mainline",
+        "c07_a018_ac15k167_bypass_dist",
+        "c07_a044_dual25k_direct_main",
+        "c07_a050_dual_c07_bypass_via_224",
+        "c07_c022_reversal_multi_stop_104"
+      ]
+    },
+    {
+      "id": "c08_open_04_real_pbf_and_c40_stress",
+      "severity": "BLOCKER_FOR_PRODUCTION_RELEASE",
+      "status": "BLOCKED_BY_C01_AND_DEFERRED_TO_C40",
+      "summary": "Real Indian OSM PBF processing gated by C01 clearances; 100/1000/10000 train stress explicitly scoped to C40."
+    }
+  ]
+}

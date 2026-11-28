@@ -1,0 +1,249 @@
+{
+  "actualC08MobileAcceptanceClaimed": false,
+  "baseline": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "masterRequirements": [
+    "MR-009",
+    "MR-012",
+    "MR-011"
+  ],
+  "originalTask": "R20",
+  "realPbfProcessed": false,
+  "realRouteComparisonsCompleted": 0,
+  "releaseAllowed": false,
+  "schemaVersion": 1,
+  "scope": "Isolated C08 performance benchmarking, optimization, strict TS fixes and Android harness snapshot under verification/railway/c08-performance/; leaves c04-*, c05-*, c06-*, c07-*, root runtime, PR #1 and main untouched.",
+  "sourceFiles": {
+    "C08_ANDROID_BENCHMARK_HARNESS_AND_REPORT.json": {
+      "bytes": 1932,
+      "gitBlobSha1": "8db429d0ffbbd86488ea92258254458b402fc783",
+      "sha256": "ee7183623992d54fec5e1956670d864ab83d17915c163aa69881b9ac3e1c8689"
+    },
+    "C08_ANDROID_LIVE_PROBE.json": {
+      "bytes": 656,
+      "gitBlobSha1": "45f2398ac6c84f5c5dab16068d7be8380364f795",
+      "sha256": "17482202233a4834a534fc651db4a6ef496c92c4f1a5e034270a120cb734afa5"
+    },
+    "C08_BASELINE_BROWSER.json": {
+      "bytes": 6407,
+      "gitBlobSha1": "88af577e539894c3c9695d22de4a58f47d0aca28",
+      "sha256": "76e0ccdb33461c6d2fce513ffcf0ec2bff0bba81203dfa776bc073e4fd9f50d8"
+    },
+    "C08_BASELINE_ROUTING_AND_STORAGE.json": {
+      "bytes": 36133,
+      "gitBlobSha1": "4e99813bff94b1cab94eebcfcbf25df450875237",
+      "sha256": "dd3ac6c809076b0fa4c513c5caebe9f0003740ff755b5e9030d43f456deb1799"
+    },
+    "C08_BROWSER_VERIFICATION_REPORT.json": {
+      "bytes": 14066,
+      "gitBlobSha1": "644380e54aaeef918775a6090f5ce8bbe0ce35ea",
+      "sha256": "f16e2329320258862941a8d14215ad8a7e9d76021dfb79a02f5391d0bbb85325"
+    },
+    "C08_C09_READINESS_CHECKLIST.json": {
+      "bytes": 1395,
+      "gitBlobSha1": "8f9bfc36235c6e299d3547fd35cc0d343f8e30a5",
+      "sha256": "1c38b88a980ae8bdc170da836f65aa81f80cc60a070f93fe2f5a934c7bdc7bba"
+    },
+    "C08_DEFECT_REGISTRY.json": {
+      "bytes": 3323,
+      "gitBlobSha1": "9d4914bfde6f74958ecd770b5e6450809ac4918e",
+      "sha256": "7e57a2cde57fe7a6e126cbba33d8ff831a5c50eb5287136f70386293372c1e9b"
+    },
+    "C08_DEPENDENCY_EVIDENCE.json": {
+      "bytes": 2082,
+      "gitBlobSha1": "3292cc9d6ef296a4d98539e03ec61b3e7ab19202",
+      "sha256": "7d4b4ea24d39cadd4d395f9781f155bb5f4f6c26794c4de646ec90813b8338c1"
+    },
+    "C08_MAP_RENDERING_BENCHMARK_REPORT.json": {
+      "bytes": 3864,
+      "gitBlobSha1": "b21b1cd8e9c62c2fabc6562703c68cbed043df72",
+      "sha256": "79512dc896dbc292d577a988cc1a7f321892a4bfac5187f940e1df41a8506bc4"
+    },
+    "C08_MEMORY_BENCHMARK_REPORT.json": {
+      "bytes": 3804,
+      "gitBlobSha1": "a593ebd1af38142722a2a52960843d602c0518ad",
+      "sha256": "8cd5f9d27cc1091cf3586675ae4c09ad234155b1d49477e1b8f0e97f9dbf86e7"
+    },
+    "C08_OPTIMIZED_BROWSER.json": {
+      "bytes": 6401,
+      "gitBlobSha1": "c22a7a600f320d06253d8fb724bcff0752607d78",
+      "sha256": "6233d833adb4d9650c9d22d8dd736f3acf701053495dc459a1817c23fc016300"
+    },
+    "C08_OPTIMIZED_ROUTING_AND_STORAGE.json": {
+      "bytes": 35625,
+      "gitBlobSha1": "d074b4a973dca4a78e5bd92fff38bed1cf26b12e",
+      "sha256": "d7d7d4f42d3f76fe976e5ba17c8e0ea930e3fa15ee348aaac3657310b5ac9705"
+    },
+    "C08_PERFORMANCE_ACCEPTANCE_MATRIX.json": {
+      "bytes": 3227,
+      "gitBlobSha1": "c095cffedd25246304742e711ca112bfa87977da",
+      "sha256": "3d5104e2572986cceb2348d5533a1befbce02d2351df34c52115ccf6b267f93d"
+    },
+    "C08_ROUTING_BENCHMARK_REPORT.json": {
+      "bytes": 8906,
+      "gitBlobSha1": "cde321a1ac38fa682a17d8f02cdf21eab39c7f19",
+      "sha256": "7999ac199f25dbf059c63e3a5c60796a666f51b2dbaa76fd58943189467e71a4"
+    },
+    "C08_STORAGE_BENCHMARK_REPORT.json": {
+      "bytes": 4056,
+      "gitBlobSha1": "593954d491a62f1c42644d6e3d48263afb81a9be",
+      "sha256": "f9b52933e12dcc42c4d1c63f6e94f508a4e126dcaa2a75eaec5f7e38dbad4ae5"
+    },
+    "C08_TEST_OUTPUT.json": {
+      "bytes": 1895,
+      "gitBlobSha1": "165e77080b7b4991a4ffef56663e29bbdb7c8e90",
+      "sha256": "54c567eb7996f7f037f50b35e0835b19fc9f7c04ec23efeecc50a5fb5618b33e"
+    },
+    "C08_TYPESCRIPT_DIAGNOSTICS.json": {
+      "bytes": 1824,
+      "gitBlobSha1": "d9697f956878f17c75842b8dee6e26f300cf3907",
+      "sha256": "dda35e79c6c5eec667828b6b2cc1d6978681fa3cc190237eb4eef50e1eeb519c"
+    },
+    "C08_VERIFICATION_REPORT.json": {
+      "bytes": 3241,
+      "gitBlobSha1": "350c801c6c7bffbde2cb5d6ba18d19a49552cb38",
+      "sha256": "94c768fae13777e0ce0a099f8fd5965808fb8abca947357367eb1c9bdc8d64cf"
+    },
+    "EXECUTION_SUMMARY.md": {
+      "bytes": 3079,
+      "gitBlobSha1": "1328ece4415015868802da1e362126a32b443458",
+      "sha256": "c02e147798ec5751aa7a15c57e8f1ad682b106e7df45655d820870aa9e6d3f71"
+    },
+    "README.md": {
+      "bytes": 3936,
+      "gitBlobSha1": "ab2bd4f683abfec253d2a9a3df10f40b225b695b",
+      "sha256": "798c89dbd7dac778106e653b62d34cc84d30ff640706d6fe394661de63b29df2"
+    },
+    "android_benchmark_harness.ps1": {
+      "bytes": 3608,
+      "gitBlobSha1": "4df02f3a9c51457db54ad788f4bf6c4c58fd9f6b",
+      "sha256": "637d12ddb1ebb847594828f81bf84ff280922308fe1a43b6c56c9a84c707cf61"
+    },
+    "c08_bench_worker.mjs": {
+      "bytes": 1303,
+      "gitBlobSha1": "32f164eb79987b749aba2ceb88176e97d544bd0a",
+      "sha256": "29fbbb8d687df18784c5b0ef25ee91aef3a35d17f1c32a0db6b071b62568fc4d"
+    },
+    "c08_benchmark_runner.mjs": {
+      "bytes": 27067,
+      "gitBlobSha1": "31eb1618d8a28a551ee6c6b88b8145a63f2f4a35",
+      "sha256": "7dcb803dced4d6a34fb41d6327ed50c84bbeed429b5cd7f2449ad3d07b2a499a"
+    },
+    "c08_browser_benchmark.mjs": {
+      "bytes": 19288,
+      "gitBlobSha1": "4f839360914ca294efe052b8f087d2199fc9a650",
+      "sha256": "c05627f7c6f3b35ee2777b0d6d9bbe0da9137b41dcde0f9d582dc8002377c37f"
+    },
+    "c08_fixture_builder.py": {
+      "bytes": 4510,
+      "gitBlobSha1": "4e03f7295cf8c42ed10ec1cefca19e2f56a482f4",
+      "sha256": "9e8e07b573b92b91b7eeeaa1ed7135ff428831923ef6e7670898894167b294ee"
+    },
+    "c08_oracle_reference_snapshot.json": {
+      "bytes": 621762,
+      "gitBlobSha1": "3307f247cd51873f0125e0d536ba791a0a0e816c",
+      "sha256": "d6bfc54c5b67ce5fed7d11f1cb9750463ed36976ef49393586b86b80522cf4aa"
+    },
+    "c08_package_and_sync.py": {
+      "bytes": 19388,
+      "gitBlobSha1": "c3c919f37bb8953adec7e5b909e99a85d3bcaad6",
+      "sha256": "449e6e0f7f41a69c8dc4bf49c852368777c9f5f11abab2431af1df20310f7378"
+    },
+    "docs/C08_PERFORMANCE_AND_OPTIMIZATION_ARCHITECTURE.md": {
+      "bytes": 6444,
+      "gitBlobSha1": "1ee75f03fb036204f779ae46d8b1daf82f0e6de5",
+      "sha256": "8a6a4f82b1869f5e449e078f01d740ce4fa70c5d309fb0d24be7935831031adc"
+    },
+    "fixtures/c08_benchmarks/c08_fixture_manifest.json": {
+      "bytes": 3508,
+      "gitBlobSha1": "dadbad71dcb64a1ca5c10c1c2fe2b6820410fd8a",
+      "sha256": "33ce4018b426b08a33be7423c95a62b747aa9870846393fd60cc46b8b5f96877"
+    },
+    "fixtures/c08_benchmarks/c08_grid_100.json.gz": {
+      "bytes": 16483,
+      "gitBlobSha1": "075818c020d117cbcd83d7b4d78d2f7550cd4e5e",
+      "sha256": "4b8364c8498dd94dc9d02727777a99adbd9754282bb8f97dc5c28c98a4961022"
+    },
+    "fixtures/c08_benchmarks/c08_grid_1000.json.gz": {
+      "bytes": 177074,
+      "gitBlobSha1": "c40798c68f838638e7f6135e3681ab0f10993022",
+      "sha256": "fa175ec7c2501fb9293abc51d4856b110ffa3b183e2e2171189b430ba4182f60"
+    },
+    "fixtures/c08_benchmarks/c08_grid_2000.json.gz": {
+      "bytes": 355568,
+      "gitBlobSha1": "91d5cd0691f9cea2d4aa0f13cb96d39143786ac8",
+      "sha256": "3ff72457c49db6505d560d011526bbab5161e5180bfeed187cffb7261e744928"
+    },
+    "fixtures/c08_benchmarks/c08_grid_5000.json.gz": {
+      "bytes": 859545,
+      "gitBlobSha1": "e2a2cc92d549067d43bacab745e0996c73655bbb",
+      "sha256": "2f34a943ed784555e7e62ef84d605312c0c79c9bbad0beb4bc7aca25c7fb6f4c"
+    },
+    "generate_c08_reports.mjs": {
+      "bytes": 27035,
+      "gitBlobSha1": "6eba5dcd2fe98fa17bd96abafddd01e65f0e657f",
+      "sha256": "a2fcf29191e43987c371335e5e853fa30d9b26aab7d3a3e94a173c7b3a499776"
+    },
+    "src/domain/units.ts": {
+      "bytes": 5377,
+      "gitBlobSha1": "d156d59b73cbcb51d3e307492799c77c51f4a11f",
+      "sha256": "32b90c13a09834ffee2e1f3be36ebdc6447f0acfc176ef9a1063f2f8c27d8fe8"
+    },
+    "src/rail/compatibility/index.ts": {
+      "bytes": 19051,
+      "gitBlobSha1": "4592ac373a4af6ded11ef1b3335a1df49de6a36e",
+      "sha256": "c8e8adb163ebc7a211f5074aad2dc5feb2e615732544d4be6af07d381f679320"
+    },
+    "src/rail/graph/index.ts": {
+      "bytes": 10987,
+      "gitBlobSha1": "238aea07e1fc365840caea50c11455fee3401bdd",
+      "sha256": "7656ecb9a36109af5497167684f92dbd9bd98e092dcb48b91a100fd6e02ddb80"
+    },
+    "src/rail/map/contracts.ts": {
+      "bytes": 4619,
+      "gitBlobSha1": "08dc2dd3220a579165f9dca7f6412fa0f1c6649b",
+      "sha256": "94d26b08c476b6c3e503d534735bfc881abd64b673dffe584a18094dc2420a4b"
+    },
+    "src/rail/map/pmtiles-adapter.ts": {
+      "bytes": 10226,
+      "gitBlobSha1": "becd3c1f5a7824697ab1b91afd05d4814c9aff28",
+      "sha256": "c025249a1f92c34ff465c5a18d07e34c8077b4e60d1f027de7e8bfa08d3e6e8d"
+    },
+    "src/rail/map/renderer.ts": {
+      "bytes": 23773,
+      "gitBlobSha1": "dad36a06d34faf6fe008dbddd9053a527091ad08",
+      "sha256": "d3144d6a08917c3f85e7ee78acf1ca36d287c30518bd876cfae4a5b812a68324"
+    },
+    "src/rail/regions/portals.ts": {
+      "bytes": 14157,
+      "gitBlobSha1": "fd97a88c17b78d643ea37b7ae2bb77f710a46ed6",
+      "sha256": "68a89742c4e07b8d8b2b3acab68cfd81fa8e0fed87362e1860fd483c5f2fd0f3"
+    },
+    "src/rail/routing/index.ts": {
+      "bytes": 18217,
+      "gitBlobSha1": "be51a38d82af42cdb6430042c807160e15c9b85a",
+      "sha256": "5d7f6512fe66bed4fee7ae367c8ad36accf5719595267943746812eb2b742838"
+    },
+    "src/rail/spatial/index.ts": {
+      "bytes": 18140,
+      "gitBlobSha1": "b5c116af1872ab3b637f88be91502c7e83a857ab",
+      "sha256": "2d3e9a02df59257ab2007022409568e39b752a083045a96ee7e0bc2e87c8c2a1"
+    },
+    "src/rail/topology/index.ts": {
+      "bytes": 16053,
+      "gitBlobSha1": "419f0b8e9506744d11f6fb7d950f9b77c16ae397",
+      "sha256": "6e5527f11c941faca1a3da082ae4a77ea84fa94e7e23dd1da4160035a956a2bb"
+    },
+    "src/worker/rail-routing.ts": {
+      "bytes": 8991,
+      "gitBlobSha1": "647c9abdcc2eca858ac4ced859fd3aacaffc445f",
+      "sha256": "b43857d6c5e891d5fb73f76dc248c27eccb93c6d2bb39d013107d27dbc374355"
+    },
+    "test_c08_performance_and_lifecycle.mjs": {
+      "bytes": 24705,
+      "gitBlobSha1": "ef74bceb391f8b8a6dcf5a2c5f87501dd4e142ad",
+      "sha256": "c292bf545bdc4a1e9417f4269093002ec79e3fb7fc84388f52e0bbc7162053a4"
+    }
+  },
+  "task": "C08"
+}

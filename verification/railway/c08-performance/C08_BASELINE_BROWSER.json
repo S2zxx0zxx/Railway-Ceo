@@ -1,0 +1,224 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "phase": "baseline",
+  "generatedAtUtc": "2026-11-28T16:36:40.581Z",
+  "syntheticOnly": true,
+  "realPbfProcessed": false,
+  "actualC08MobileAcceptanceClaimed": false,
+  "environments": {
+    "swiftshaderSoftware": {
+      "modeName": "chromium_swiftshader_software_webgl2",
+      "browserExecutable": "chrome.exe",
+      "gpuInfo": {
+        "webgl": true,
+        "contextType": "webgl2",
+        "vendor": "WebKit",
+        "renderer": "WebKit WebGL",
+        "unmaskedVendor": "Google Inc. (Google)",
+        "unmaskedRenderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+        "isSoftwareSwiftShader": true
+      },
+      "initialLoadToReadyMs": 2105.74,
+      "firstUsableFrameMs": 113.9,
+      "offlineReloadReadyMs": 954.08,
+      "idle": {
+        "frames": 60,
+        "minMs": 16.5,
+        "meanMs": 16.65,
+        "p50Ms": 16.7,
+        "p95Ms": 16.7,
+        "p99Ms": 16.8,
+        "maxMs": 16.8,
+        "sustainedAvgFps": 60,
+        "droppedFramesOver33_3Ms": 0
+      },
+      "continuousPan": {
+        "frames": 89,
+        "minMs": 16.6,
+        "meanMs": 37.06,
+        "p50Ms": 33.3,
+        "p95Ms": 50,
+        "p99Ms": 50.1,
+        "maxMs": 50.1,
+        "sustainedAvgFps": 27,
+        "droppedFramesOver33_3Ms": 43
+      },
+      "continuousZoom": {
+        "frames": 143,
+        "minMs": 16.6,
+        "meanMs": 37.51,
+        "p50Ms": 33.3,
+        "p95Ms": 50,
+        "p99Ms": 50.1,
+        "maxMs": 50.1,
+        "sustainedAvgFps": 26.7,
+        "droppedFramesOver33_3Ms": 68
+      },
+      "combinedPanZoom": {
+        "frames": 79,
+        "minMs": 16.5,
+        "meanMs": 35.21,
+        "p50Ms": 33.3,
+        "p95Ms": 50.1,
+        "p99Ms": 66.7,
+        "maxMs": 66.7,
+        "sustainedAvgFps": 28.4,
+        "droppedFramesOver33_3Ms": 31
+      },
+      "pureTrainProjectionRender": {
+        "frames": 36,
+        "meanMs": 42.93,
+        "p95Ms": 50.1,
+        "sustainedAvgFps": 23.3
+      },
+      "coupledTrainRender": {
+        "frames": 18,
+        "meanMs": 43.27,
+        "p95Ms": 50.1,
+        "sustainedAvgFps": 23.1
+      },
+      "overlaySelectionActionMs": 454.4,
+      "longMainThreadTaskCount": 7,
+      "longMainThreadMaxDurationMs": 336,
+      "jsHeapBefore": {
+        "used": 16378565,
+        "total": 23676725
+      },
+      "jsHeapAfter": {
+        "used": 36491344,
+        "total": 70007468
+      },
+      "externalNetworkAttemptsBlocked": 0,
+      "pageErrorsCount": 0
+    },
+    "angleD3d11GpuProbe": {
+      "modeName": "chromium_angle_d3d11_gpu_probe",
+      "browserExecutable": "chrome.exe",
+      "gpuInfo": {
+        "webgl": true,
+        "contextType": "webgl2",
+        "vendor": "WebKit",
+        "renderer": "WebKit WebGL",
+        "unmaskedVendor": "Google Inc. (AMD)",
+        "unmaskedRenderer": "ANGLE (AMD, AMD Radeon (TM) Graphics (0x000015E7) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+        "isSoftwareSwiftShader": false
+      },
+      "initialLoadToReadyMs": 1419.1,
+      "firstUsableFrameMs": 25.2,
+      "offlineReloadReadyMs": 517.54,
+      "idle": {
+        "frames": 60,
+        "minMs": 16.2,
+        "meanMs": 16.66,
+        "p50Ms": 16.7,
+        "p95Ms": 17.1,
+        "p99Ms": 17.4,
+        "maxMs": 17.4,
+        "sustainedAvgFps": 60,
+        "droppedFramesOver33_3Ms": 0
+      },
+      "continuousPan": {
+        "frames": 84,
+        "minMs": 16.2,
+        "meanMs": 16.66,
+        "p50Ms": 16.7,
+        "p95Ms": 17.1,
+        "p99Ms": 17.2,
+        "maxMs": 17.2,
+        "sustainedAvgFps": 60,
+        "droppedFramesOver33_3Ms": 0
+      },
+      "continuousZoom": {
+        "frames": 74,
+        "minMs": 16.1,
+        "meanMs": 16.66,
+        "p50Ms": 16.7,
+        "p95Ms": 17.2,
+        "p99Ms": 17.3,
+        "maxMs": 17.3,
+        "sustainedAvgFps": 60,
+        "droppedFramesOver33_3Ms": 0
+      },
+      "combinedPanZoom": {
+        "frames": 183,
+        "minMs": 16.4,
+        "meanMs": 16.66,
+        "p50Ms": 16.7,
+        "p95Ms": 16.8,
+        "p99Ms": 16.9,
+        "maxMs": 16.9,
+        "sustainedAvgFps": 60,
+        "droppedFramesOver33_3Ms": 0
+      },
+      "pureTrainProjectionRender": {
+        "frames": 36,
+        "meanMs": 16.19,
+        "p95Ms": 17,
+        "sustainedAvgFps": 61.8
+      },
+      "coupledTrainRender": {
+        "frames": 18,
+        "meanMs": 16.38,
+        "p95Ms": 17,
+        "sustainedAvgFps": 61.1
+      },
+      "overlaySelectionActionMs": 457.8,
+      "longMainThreadTaskCount": 5,
+      "longMainThreadMaxDurationMs": 526,
+      "jsHeapBefore": {
+        "used": 18616841,
+        "total": 24347477
+      },
+      "jsHeapAfter": {
+        "used": 45328042,
+        "total": 82695662
+      },
+      "externalNetworkAttemptsBlocked": 0,
+      "pageErrorsCount": 0
+    }
+  },
+  "opfsIndexedDbStorage": {
+    "binaryStoreMode": "opfs",
+    "physicalDeviceVerified": false,
+    "installV1Ms": 247.5,
+    "stageV2Ms": 223.5,
+    "cleanReloadRecoveryMs": 9.5,
+    "activateStagedV2Ms": 201.1,
+    "rollbackToV1Ms": 44,
+    "v1PmtilesArchiveId": "in-east-c05--v1.0.0-p1-3e56d0d7a8a6",
+    "v2PmtilesArchiveId": "in-east-c05--v2.0.0-p2-707396c43a64",
+    "rangeReadTelemetryV1": {
+      "versionKey": "in-east-c05--1.0.0--p1",
+      "archiveId": "in-east-c05--v1.0.0-p1-3e56d0d7a8a6",
+      "committedKey": "ver_in-east-c05--1.0.0--p1/pmtiles",
+      "expectedByteLength": 55709,
+      "expectedSha256": "3e56d0d7a8a61ed5d5e7fe23b77d2b5d6f20c406d7ed1c7effda82c7e19cc145",
+      "blockSizeBytes": 16384,
+      "blockCount": 4,
+      "verifiedBlocksRead": 5,
+      "rangeReadCount": 5,
+      "totalBytesRead": 18173,
+      "maxSingleReadBytes": 16384,
+      "fullArchiveLoadedInMemory": false,
+      "corrupted": false,
+      "corruptionReason": null
+    },
+    "rangeReadTelemetryV2": {
+      "versionKey": "in-east-c05--2.0.0--p2",
+      "archiveId": "in-east-c05--v2.0.0-p2-707396c43a64",
+      "committedKey": "ver_in-east-c05--2.0.0--p2/pmtiles",
+      "expectedByteLength": 63368,
+      "expectedSha256": "707396c43a64692f2a61fc95174532b088eb689be143936424bf188610b850d4",
+      "blockSizeBytes": 16384,
+      "blockCount": 4,
+      "verifiedBlocksRead": 5,
+      "rangeReadCount": 5,
+      "totalBytesRead": 18282,
+      "maxSingleReadBytes": 16384,
+      "fullArchiveLoadedInMemory": false,
+      "corrupted": false,
+      "corruptionReason": null
+    }
+  }
+}

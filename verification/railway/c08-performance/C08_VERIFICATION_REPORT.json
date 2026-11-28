@@ -1,0 +1,97 @@
+{
+  "schemaVersion": 2,
+  "task": "C08",
+  "originalTask": "R20",
+  "masterRequirements": [
+    "MR-009",
+    "MR-012",
+    "MR-011"
+  ],
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "status": "SYNTHETIC_PREPARATION_VERIFIED__MOBILE_AND_REAL_DATA_BLOCKED",
+  "realPbfProcessed": false,
+  "realRouteComparisonsCompleted": 0,
+  "releaseAllowed": false,
+  "actualC08MobileAcceptanceClaimed": false,
+  "c08Suite": {
+    "script": "test_c08_performance_and_lifecycle.mjs",
+    "total": 6,
+    "passed": 6,
+    "failed": 0,
+    "results": [
+      {
+        "case": "c08_01_golden_route_equivalence_and_fast_compat_parity",
+        "passed": true,
+        "elapsedMs": 344.55,
+        "referenceCheckedCount": 291,
+        "edgesChecked": 500,
+        "turnsChecked": 166,
+        "liveSamplesMatched": 10
+      },
+      {
+        "case": "c08_02_live_scaling_thresholds_and_before_after_speedups",
+        "passed": true,
+        "elapsedMs": 1906.15,
+        "grid500BaselineP95Ms": 717.218,
+        "grid500OptimizedP95Ms": 8.667,
+        "grid5000BaselineP95Ms": 3639.846,
+        "grid5000OptimizedP95Ms": 56.849,
+        "live5000SampleMs": 30.92
+      },
+      {
+        "case": "c08_03_worker_lifecycle_cancellation_version_switch_and_session_reuse",
+        "passed": true,
+        "elapsedMs": 1829.05,
+        "firstSessionMs": 484.5,
+        "secondCachedGraphQueryMs": 4.53,
+        "persistentSessionSpawns": 1
+      },
+      {
+        "case": "c08_04_memory_mount_unmount_cache_eviction_and_listener_cleanup",
+        "passed": true,
+        "elapsedMs": 1007.76,
+        "mountUnmountCycles": 20,
+        "mapRemoveCalls": 20,
+        "mapListenersRegisteredTotal": 140,
+        "heapGrowthMb": 0.06
+      },
+      {
+        "case": "c08_05_storage_gc_quota_recovery_and_opfs_evidence",
+        "passed": true,
+        "elapsedMs": 109.8,
+        "mandatoryRollbackProtected": true,
+        "rollbackOk": true,
+        "lowStoragePreflightRejected": true,
+        "browserOpfsMode": "opfs"
+      },
+      {
+        "case": "c08_06_browser_webgl_separation_and_android_honesty",
+        "passed": true,
+        "elapsedMs": 3.01,
+        "swiftshaderPanFps": 32.3,
+        "swiftshaderZoomFps": 27.1,
+        "d3d11PanFps": 60,
+        "d3d11CoupledFps": 60.1,
+        "androidPhysicalDeviceStatus": "BLOCKED"
+      }
+    ]
+  },
+  "regressionSuitesAfterFinalEdits": {
+    "strictTypescriptCheck": "0 errors (tsc 6.0.3 --strict --noEmit)",
+    "c08PerformanceAndLifecycle": "6/6",
+    "c02PrefilterSyntheticV3": "36/36",
+    "c02StreamingPipelineOsmium": "9/9",
+    "c03PythonTopologyAndStations": "6/6",
+    "upstreamR07ThroughR11": "321/321",
+    "c03DownstreamGraphPack": "1/1",
+    "c03RuntimeTs": "5/5",
+    "c04ContractsAndTiles": "5/5",
+    "c05StorageAndPortals": "12/12",
+    "c06StrictOracleLiveJava": "8/8",
+    "c07CalibrationLiveJava": "9/9 (137 scenarios, 5 open non-blocking discrepancies preserved)",
+    "c04BrowserWebGL": "PASS (0 page errors, 0 external leaks)",
+    "c05BrowserOPFS": "PASS (opfs mode, cross-tab lock, corruption fail-closed)",
+    "androidPhysicalDeviceBenchmark": "BLOCKED (0 physical devices attached)"
+  },
+  "openRailRoutingMavenOfflinePreservedFromC06": "34/34"
+}

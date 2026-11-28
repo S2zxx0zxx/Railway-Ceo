@@ -1,0 +1,131 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.513Z",
+  "syntheticOnly": true,
+  "approvedIncrementalMemoryTargetMb": 150,
+  "nodeScalingMemory": {
+    "grid_100": {
+      "loadHeapDeltaMb": 4.7,
+      "queryHeapDeltaMb": -0.61,
+      "loadRssDeltaMb": 14.14,
+      "afterQueriesHeapUsedMb": 17.37,
+      "afterQueriesRssMb": 119.52,
+      "note": "Multi-fixture sequential runner reflects unforced V8 GC timing across iterations; see controlled GC lifecycle cycles below."
+    },
+    "grid_500": {
+      "loadHeapDeltaMb": 24.48,
+      "queryHeapDeltaMb": -9.55,
+      "loadRssDeltaMb": 48.72,
+      "afterQueriesHeapUsedMb": 32.71,
+      "afterQueriesRssMb": 158.68,
+      "note": "Multi-fixture sequential runner reflects unforced V8 GC timing across iterations; see controlled GC lifecycle cycles below."
+    },
+    "grid_1000": {
+      "loadHeapDeltaMb": 28.17,
+      "queryHeapDeltaMb": 52.73,
+      "loadRssDeltaMb": 40.07,
+      "afterQueriesHeapUsedMb": 115.45,
+      "afterQueriesRssMb": 345.96,
+      "note": "Multi-fixture sequential runner reflects unforced V8 GC timing across iterations; see controlled GC lifecycle cycles below."
+    },
+    "grid_2000": {
+      "loadHeapDeltaMb": 63.65,
+      "queryHeapDeltaMb": -74.8,
+      "loadRssDeltaMb": 22.63,
+      "afterQueriesHeapUsedMb": 108.06,
+      "afterQueriesRssMb": 347.15,
+      "note": "Multi-fixture sequential runner reflects unforced V8 GC timing across iterations; see controlled GC lifecycle cycles below."
+    },
+    "grid_5000": {
+      "loadHeapDeltaMb": 221.32,
+      "queryHeapDeltaMb": -72.44,
+      "loadRssDeltaMb": 188.89,
+      "afterQueriesHeapUsedMb": 264.54,
+      "afterQueriesRssMb": 676.5,
+      "note": "Multi-fixture sequential runner reflects unforced V8 GC timing across iterations; see controlled GC lifecycle cycles below."
+    }
+  },
+  "controlledGcLifecycleVerification": {
+    "grid500MultiCycleRunner": [
+      {
+        "cycle": 1,
+        "heapUsedBytes": 305324632,
+        "rssBytes": 685596672,
+        "deltaHeapBytes": 2661176
+      },
+      {
+        "cycle": 2,
+        "heapUsedBytes": 323294544,
+        "rssBytes": 686477312,
+        "deltaHeapBytes": 17967504
+      },
+      {
+        "cycle": 3,
+        "heapUsedBytes": 289528216,
+        "rssBytes": 686411776,
+        "deltaHeapBytes": -33767192
+      },
+      {
+        "cycle": 4,
+        "heapUsedBytes": 300069280,
+        "rssBytes": 686456832,
+        "deltaHeapBytes": 10540384
+      },
+      {
+        "cycle": 5,
+        "heapUsedBytes": 309848720,
+        "rssBytes": 686505984,
+        "deltaHeapBytes": 9778760
+      }
+    ],
+    "rendererMountUnmount20Cycles": {
+      "cycles": 20,
+      "mapRemoveCalls": 20,
+      "mapListenersRegisteredTotal": 140,
+      "heapGrowthWithGcMb": 0.06,
+      "under150MbTarget": true
+    }
+  },
+  "browserJsHeapIncrementalMb": {
+    "swiftshaderSoftware": {
+      "beforeMb": 19.18,
+      "afterMb": 5.19,
+      "peakUsedAfterMb": 19.63,
+      "under150MbTarget": true
+    },
+    "angleD3d11GpuProbe": {
+      "beforeMb": 25.47,
+      "afterMb": 14.95,
+      "peakUsedAfterMb": 30.67,
+      "under150MbTarget": true
+    }
+  },
+  "pythonFixtureBuilderPeaks": [
+    {
+      "id": "grid_100",
+      "nodeCount": 100,
+      "peakTracedPythonHeapMb": 1.75,
+      "processRssMb": 33.68
+    },
+    {
+      "id": "grid_1000",
+      "nodeCount": 1000,
+      "peakTracedPythonHeapMb": 19.27,
+      "processRssMb": 48.26
+    },
+    {
+      "id": "grid_2000",
+      "nodeCount": 2000,
+      "peakTracedPythonHeapMb": 39.05,
+      "processRssMb": 68.04
+    },
+    {
+      "id": "grid_5000",
+      "nodeCount": 5000,
+      "peakTracedPythonHeapMb": 98.81,
+      "processRssMb": 114.3
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.517Z",
+  "compilerVersion": "TypeScript 6.0.3",
+  "command": "tsc --noEmit --strict --target es2022 --module esnext --moduleResolution bundler --skipLibCheck --types node src/**/*.ts",
+  "baselineErrors": [
+    {
+      "file": "src/rail/map/pmtiles-adapter.ts",
+      "line": 260,
+      "code": "TS2322",
+      "cause": "OfflineProtocolRegistrar.pmtilesProtocol.tile parameter/return mismatch with PMTiles Protocol tile handler",
+      "resolution": "Aligned OfflineProtocolRegistrar.pmtilesProtocol.tile signature to (params: { url: string }, abortController: AbortController) => Promise<{ data: unknown }>."
+    },
+    {
+      "file": "src/rail/map/contracts.ts",
+      "line": 25,
+      "downstreamErrorFile": "src/rail/map/renderer.ts",
+      "downstreamErrorLine": 180,
+      "code": "TS2322",
+      "cause": "decodeBBox returned readonly number[] instead of 4-element tuple readonly [number, number, number, number]",
+      "resolution": "Typed decodeBBox cleanly to return fixed 4-tuple readonly [number, number, number, number] after refinement without casts."
+    },
+    {
+      "file": "src/rail/regions/portals.ts",
+      "line": 3,
+      "code": "TS2724",
+      "cause": "Imported removed alias RouteResult instead of RoutingResult from ../routing",
+      "resolution": "Updated import and CrossRegionPlanResult leg types to RoutingResult."
+    },
+    {
+      "file": "src/rail/topology/index.ts",
+      "line": 223,
+      "code": "TS2304",
+      "cause": "Missing type import GraphEdge from ../graph in tarjanSccIterative",
+      "resolution": "Added type GraphEdge to ../graph import."
+    }
+  ],
+  "postFixErrorCount": 0,
+  "strictTypecheckPassed": true
+}

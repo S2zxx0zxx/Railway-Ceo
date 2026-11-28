@@ -1,0 +1,66 @@
+{
+  "suite": "c08_performance_and_lifecycle",
+  "nodeVersion": "v24.10.0",
+  "total": 6,
+  "passed": 6,
+  "failed": 0,
+  "realPbfProcessed": false,
+  "actualC08MobileAcceptanceClaimed": false,
+  "results": [
+    {
+      "case": "c08_01_golden_route_equivalence_and_fast_compat_parity",
+      "passed": true,
+      "elapsedMs": 344.55,
+      "referenceCheckedCount": 291,
+      "edgesChecked": 500,
+      "turnsChecked": 166,
+      "liveSamplesMatched": 10
+    },
+    {
+      "case": "c08_02_live_scaling_thresholds_and_before_after_speedups",
+      "passed": true,
+      "elapsedMs": 1906.15,
+      "grid500BaselineP95Ms": 717.218,
+      "grid500OptimizedP95Ms": 8.667,
+      "grid5000BaselineP95Ms": 3639.846,
+      "grid5000OptimizedP95Ms": 56.849,
+      "live5000SampleMs": 30.92
+    },
+    {
+      "case": "c08_03_worker_lifecycle_cancellation_version_switch_and_session_reuse",
+      "passed": true,
+      "elapsedMs": 1829.05,
+      "firstSessionMs": 484.5,
+      "secondCachedGraphQueryMs": 4.53,
+      "persistentSessionSpawns": 1
+    },
+    {
+      "case": "c08_04_memory_mount_unmount_cache_eviction_and_listener_cleanup",
+      "passed": true,
+      "elapsedMs": 1007.76,
+      "mountUnmountCycles": 20,
+      "mapRemoveCalls": 20,
+      "mapListenersRegisteredTotal": 140,
+      "heapGrowthMb": 0.06
+    },
+    {
+      "case": "c08_05_storage_gc_quota_recovery_and_opfs_evidence",
+      "passed": true,
+      "elapsedMs": 109.8,
+      "mandatoryRollbackProtected": true,
+      "rollbackOk": true,
+      "lowStoragePreflightRejected": true,
+      "browserOpfsMode": "opfs"
+    },
+    {
+      "case": "c08_06_browser_webgl_separation_and_android_honesty",
+      "passed": true,
+      "elapsedMs": 3.01,
+      "swiftshaderPanFps": 32.3,
+      "swiftshaderZoomFps": 27.1,
+      "d3d11PanFps": 60,
+      "d3d11CoupledFps": 60.1,
+      "androidPhysicalDeviceStatus": "BLOCKED"
+    }
+  ]
+}
