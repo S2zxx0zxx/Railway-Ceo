@@ -1,0 +1,93 @@
+{
+  "schemaVersion": 1,
+  "task": "C08 coordinator independent review",
+  "basis": "9db0f29041b6e9763a06d3eaf2ca45424eaed17d",
+  "date": "2026-11-28",
+  "archive": {
+    "name": "RAILWAY_CEO_C08_PERFORMANCE_VERIFICATION.zip",
+    "bytes": 2003901,
+    "sha256": "2e788a7ded0a77ca1a1c76e18ddd5ea50e82d62e1cbc08af84f5bf25d6f30e86",
+    "entries": 209,
+    "manifest": "208/208",
+    "crc": "PASS",
+    "safePaths": true
+  },
+  "source": {
+    "snapshot": "verification/railway/c08-performance/",
+    "exactArchiveGitBlobMatches": "46/46",
+    "rootRuntimeAdoption": "NOT_STARTED"
+  },
+  "independent": {
+    "V3": 36,
+    "C02Subset": 8,
+    "C03Python": 6,
+    "C03TS": 5,
+    "R07R11": 321,
+    "C05": 10,
+    "downstream": 1,
+    "C08": 6,
+    "totalPassed": 393,
+    "optimizedBenchmarkRuns": 2,
+    "referenceKeysVisited": 291,
+    "referenceDifferences": 0,
+    "limitations": [
+      "Reference baseline captured by agent, not independently rerun; failure fingerprints compare status code; 25 alternative fingerprints cover count and first route only",
+      "C02 full suite unavailable due missing Osmium",
+      "C04 full suite unavailable due missing PMTiles npm package",
+      "C05 renderer cases05/10 skipped; optional root clock subcheck not independently verified",
+      "C08 group06 validates recorded browser/device reports; actual browser, live Java/Maven, C07 live calibration not independently rerun",
+      "Local tsc 5.8.3 attempt timed out; no compiler exit code",
+      "Physical Android unavailable; no production acceptance"
+    ]
+  },
+  "performance": {
+    "linuxEnvironment": "AMD EPYC 9V74, Node 22.16.0",
+    "coldP95Ms": [
+      2.538,
+      3.315,
+      10.292,
+      20.287,
+      28.97
+    ],
+    "nodeScales": [
+      100,
+      500,
+      1000,
+      2000,
+      5000
+    ],
+    "historical500Ms": 2.87,
+    "separateC03P95Ms": 16.27,
+    "worker500ColdP95Ms": 273.421,
+    "worker500MixedRepeatP95Ms": 270.264,
+    "coldQueries": 147,
+    "coldSuccess": 60,
+    "coldIncompatible": 80,
+    "coldSearchLimit": 7,
+    "coldTimeouts": 0,
+    "ownerWindows500ControlledBaselineMs": 717.218,
+    "ownerWindows500ControlledOptimizedMs": 8.667,
+    "ownerWindows5000P95Ms": 56.849,
+    "ownerGpuFps": 60,
+    "ownerSoftwareZoomFps": 27.1,
+    "ownerSoftwareCoupledFps": 23.3
+  },
+  "retainedReportingIssue": {
+    "id": "C08-REPORT-QUOTA-CODE",
+    "actualLowStorageCode": "PREFLIGHT_QUOTA_REJECTED",
+    "actualLowStorageRejected": true,
+    "reportFlagIncorrect": true,
+    "reason": "Benchmark checks INSUFFICIENT_STORAGE instead of actual code; correct report semantics in consolidated remediation. Actual fail-closed test passed. GC attempt correctly denied VERSION_IS_MANDATORY_ROLLBACK; not successful deletion throughput."
+  },
+  "backup": {
+    "originalLibraryId": "libfile_91bf7c8055a8819188ff082a72af78c4",
+    "evidenceLibraryId": "libfile_48ed17ca2b3081918420a782d1b664e0",
+    "evidenceBytes": 47313,
+    "evidenceSha256": "020f61d2b0efe87096b82493dfdf095ec9c2c397739f20526277eda62ae9718b",
+    "evidenceEntries": 34
+  },
+  "status": "C08_SYNTHETIC_DESKTOP_PREPARATION_ACCEPTED_IN_VERIFIED_SCOPE__ACTUAL_R20_NOT_STARTED__MOBILE_REAL_DATA_BLOCKED",
+  "realPbfProcessed": false,
+  "realRouteComparisonsCompleted": 0,
+  "releaseAllowed": false
+}
