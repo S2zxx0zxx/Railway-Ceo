@@ -1,0 +1,300 @@
+{
+  "schemaVersion": 1,
+  "task": "POST_C08_PR2_CONSOLIDATION",
+  "basis": "c17f2f745c2f4578e47566048dd457e367146fba",
+  "date": "2026-11-28",
+  "scope": "Checkpoint and narrow quarantine custody correction; no C09 or root adoption.",
+  "protectedRefs": {
+    "main": "8268c8dcd6ef46fc35e300c14d8491bfbb3656e1",
+    "pr1": "fefd995fd189506502ae59230b9ee9c408faa544"
+  },
+  "before": {
+    "prCommits": 185,
+    "prChangedFiles": 621,
+    "rLedger": {
+      "PASS": 14,
+      "IMPLEMENTED_UNVERIFIED": 22,
+      "BLOCKED": 9,
+      "NOT_STARTED": 9
+    },
+    "cLedger": {
+      "BLOCKED": 1,
+      "NOT_STARTED": 42
+    },
+    "dvLedger": {
+      "OPEN": 44,
+      "CLOSED": 44
+    },
+    "masterIssues": 60,
+    "ci": {
+      "sha": "c17f2f745c2f4578e47566048dd457e367146fba",
+      "total": 21,
+      "success": 19,
+      "failure": 2,
+      "failedJobIds": [
+        141054706643,
+        141054706445
+      ],
+      "reason": "Actual logs show seven forbidden tracked binary fixture paths in existing R02 quarantine audit."
+    }
+  },
+  "stages": [
+    {
+      "c": "C01",
+      "r": "R13",
+      "synthetic": "BLOCKED; technical evidence retained",
+      "actual": "BLOCKED",
+      "evidence": "C01_COMPLIANCE_PREFLIGHT.md"
+    },
+    {
+      "c": "C02",
+      "r": "R14",
+      "synthetic": "ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C01_C04_RECOVERY_CHECKPOINT.json"
+    },
+    {
+      "c": "C03",
+      "r": "R15",
+      "synthetic": "ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C03_SYNTHETIC_INDEPENDENT_REVIEW.json"
+    },
+    {
+      "c": "C04",
+      "r": "R18",
+      "synthetic": "ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C04_FIX_01_INDEPENDENT_REVIEW.json"
+    },
+    {
+      "c": "C05",
+      "r": "R19",
+      "synthetic": "ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C05_FIX_02_INDEPENDENT_REVIEW.json"
+    },
+    {
+      "c": "C06",
+      "r": "R16",
+      "synthetic": "ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C06_FIX_01_COORDINATOR_REVIEW.json"
+    },
+    {
+      "c": "C07",
+      "r": "R17",
+      "synthetic": "ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C07_FIX_02_COORDINATOR_REVIEW.json"
+    },
+    {
+      "c": "C08",
+      "r": "R20",
+      "synthetic": "DESKTOP_ACCEPTED_IN_VERIFIED_SCOPE",
+      "actual": "NOT_STARTED",
+      "evidence": "C08_COORDINATOR_REVIEW.json"
+    }
+  ],
+  "snapshotInventory": {
+    "historicalDirectories": 11,
+    "declaredSourceIdentitiesMatched": 351,
+    "historicalTotalBlobs": 362,
+    "currentOmittedBinaryPaths": 7,
+    "entries": [
+      {
+        "path": "verification/railway/c04-baseline",
+        "treeSha": "e32763ca896ceee5c4ea687d5455718f0589e5e9",
+        "manifestBlob": "a29fcb79b92f8d214f1aecd67f73e65b1e23280e",
+        "sourceFiles": 49,
+        "matched": 49,
+        "historicalBlobCount": 50,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c04-fix-01",
+        "treeSha": "9214f55538cbd8f44ac987b0ee0d4c452a9c80d7",
+        "manifestBlob": "5da6a4ed86eb40ba325ca2c3b7d3a25909befcc4",
+        "sourceFiles": 50,
+        "matched": 50,
+        "historicalBlobCount": 51,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c05-region-install",
+        "treeSha": "69f446eae0a57cd2604981900471b8df9d7d5d50",
+        "manifestBlob": "540f9b46eb1b8b14133cad164f587b555262963a",
+        "sourceFiles": 19,
+        "matched": 19,
+        "historicalBlobCount": 20,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c05-fix-01",
+        "treeSha": "f25632dd6274fbff2ab9b57efe2045185a339939",
+        "manifestBlob": "4ff98db0f3a5b7b8ba5bdf30e38be154f5a70980",
+        "sourceFiles": 21,
+        "matched": 21,
+        "historicalBlobCount": 22,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c05-fix-02",
+        "treeSha": "6d016193a2882fba166dda8604dfcffe33ca2ba0",
+        "manifestBlob": "9bf634d8670aa9698727c660e8280e5382088e53",
+        "sourceFiles": 21,
+        "matched": 21,
+        "historicalBlobCount": 22,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c06-strict-oracle",
+        "treeSha": "15ce13482bec85132f635a13bdeace2b65a72f86",
+        "manifestBlob": "27d9425859dfa1b702075f0b18c0c48f4b5043a2",
+        "sourceFiles": 21,
+        "matched": 21,
+        "historicalBlobCount": 22,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c06-fix-01",
+        "treeSha": "ea617c7f7ea30e83d70ad82cbe71cc1686cf0635",
+        "manifestBlob": "2157cc9f41df9920600cca1db6a8e647c379efee",
+        "sourceFiles": 25,
+        "matched": 25,
+        "historicalBlobCount": 26,
+        "removedFromCurrentTree": 0,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c07-route-calibration",
+        "treeSha": "a9108e8aca20789b62ce701b3891bb9e50759b24",
+        "manifestBlob": "52cbf788ec36c62e883cec69f89ceb48dcc70650",
+        "sourceFiles": 33,
+        "matched": 33,
+        "historicalBlobCount": 34,
+        "removedFromCurrentTree": 1,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c07-fix-01",
+        "treeSha": "9a167ae5a5927f6ee1904bcdbba4969441d4debc",
+        "manifestBlob": "2c56c14a45faa75385ab99dbec43ade4592d8719",
+        "sourceFiles": 33,
+        "matched": 33,
+        "historicalBlobCount": 34,
+        "removedFromCurrentTree": 1,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c07-fix-02",
+        "treeSha": "a2b6fc386654cd8df5c7f550406b6437b25d2264",
+        "manifestBlob": "0eefdf3e68f77618d171eec5b7eadb11074373c6",
+        "sourceFiles": 33,
+        "matched": 33,
+        "historicalBlobCount": 34,
+        "removedFromCurrentTree": 1,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      },
+      {
+        "path": "verification/railway/c08-performance",
+        "treeSha": "a98e3a44973d68d4e7309055365b65e6d182f6d4",
+        "manifestBlob": "900e92ab079620957688a7fb8beb6ee70028b97f",
+        "sourceFiles": 46,
+        "matched": 46,
+        "historicalBlobCount": 47,
+        "removedFromCurrentTree": 4,
+        "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+      }
+    ]
+  },
+  "rootAdoption": {
+    "c08Modules": [
+      {
+        "path": "src/domain/units.ts",
+        "snapshotBlob": "d156d59b73cbcb51d3e307492799c77c51f4a11f",
+        "rootBlob": "8d78150ccc7c453f154d4943048e30ef07de5570",
+        "status": "DIFFERS_FROM_ROOT"
+      },
+      {
+        "path": "src/rail/compatibility/index.ts",
+        "snapshotBlob": "4592ac373a4af6ded11ef1b3335a1df49de6a36e",
+        "rootBlob": "6bb7ddbb39434e0bccc05bd22f2c7ac10b29bb73",
+        "status": "DIFFERS_FROM_ROOT"
+      },
+      {
+        "path": "src/rail/graph/index.ts",
+        "snapshotBlob": "238aea07e1fc365840caea50c11455fee3401bdd",
+        "rootBlob": "416169eb7d364e7d5eea37ac77366b17c24a3ed0",
+        "status": "DIFFERS_FROM_ROOT"
+      },
+      {
+        "path": "src/rail/map/contracts.ts",
+        "snapshotBlob": "08dc2dd3220a579165f9dca7f6412fa0f1c6649b",
+        "rootBlob": null,
+        "status": "ABSENT_IN_ROOT"
+      },
+      {
+        "path": "src/rail/map/pmtiles-adapter.ts",
+        "snapshotBlob": "becd3c1f5a7824697ab1b91afd05d4814c9aff28",
+        "rootBlob": null,
+        "status": "ABSENT_IN_ROOT"
+      },
+      {
+        "path": "src/rail/map/renderer.ts",
+        "snapshotBlob": "dad36a06d34faf6fe008dbddd9053a527091ad08",
+        "rootBlob": null,
+        "status": "ABSENT_IN_ROOT"
+      },
+      {
+        "path": "src/rail/regions/portals.ts",
+        "snapshotBlob": "fd97a88c17b78d643ea37b7ae2bb77f710a46ed6",
+        "rootBlob": null,
+        "status": "ABSENT_IN_ROOT"
+      },
+      {
+        "path": "src/rail/routing/index.ts",
+        "snapshotBlob": "be51a38d82af42cdb6430042c807160e15c9b85a",
+        "rootBlob": "b33136abca29448e9e6b66cd5e37bf31b8340890",
+        "status": "DIFFERS_FROM_ROOT"
+      },
+      {
+        "path": "src/rail/spatial/index.ts",
+        "snapshotBlob": "b5c116af1872ab3b637f88be91502c7e83a857ab",
+        "rootBlob": null,
+        "status": "ABSENT_IN_ROOT"
+      },
+      {
+        "path": "src/rail/topology/index.ts",
+        "snapshotBlob": "419f0b8e9506744d11f6fb7d950f9b77c16ae397",
+        "rootBlob": null,
+        "status": "ABSENT_IN_ROOT"
+      },
+      {
+        "path": "src/worker/rail-routing.ts",
+        "snapshotBlob": "647c9abdcc2eca858ac4ced859fd3aacaffc445f",
+        "rootBlob": "06750726c0974ecb40fde7efbf4d17ba60eb187b",
+        "status": "DIFFERS_FROM_ROOT"
+      }
+    ],
+    "c06RootModules": 0,
+    "c07RootModules": 0,
+    "productionIntegration": "NOT_STARTED"
+  },
+  "privateRecovery": {
+    "folder": "Railway CEO Recovery",
+    "observedEntries": 20,
+    "priorDigestsRetained": true,
+    "notRehashedThisTurn": true
+  },
+  "next": "START C09 only for non-region-dependent policy/visual draft after separate owner authorization; actual region and release gates retained",
+  "realPbfProcessed": false,
+  "realRouteComparisonsCompleted": 0,
+  "releaseAllowed": false
+}
