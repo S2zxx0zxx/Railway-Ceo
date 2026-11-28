@@ -1,21 +1,17 @@
 {
-  "name": "the-ceo-company-simulator",
+  "name": "railway-ceo",
   "private": true,
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "node scripts/generate-icons.mjs && node scripts/runtime-licenses.mjs && tsc --noEmit && vite build",
+    "dev": "vite --config vite.railway.config.ts",
+    "build": "tsc --noEmit && vite build --config vite.railway.config.ts",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "android:sync": "npm run build && node scripts/prepare-android.mjs",
     "audit:resources": "node scripts/resource-inventory.mjs",
-    "audit:bundle": "node scripts/audit-bundle.mjs",
-    "android:apk": "npm run android:sync && node scripts/android-build.mjs assembleDebug",
-    "android:aab": "npm run android:sync && node scripts/android-build.mjs bundleRelease",
     "audit:licenses": "node scripts/runtime-licenses.mjs",
-    "android:sign": "node scripts/sign-android.mjs",
-    "audit:source": "node scripts/release-source-audit.mjs"
+    "audit:source": "node scripts/release-source-audit.mjs",
+    "qa:android:r40": "node tools/qa/r40/prepare-android.mjs"
   },
   "dependencies": {
     "@capacitor/core": "8.6.2",

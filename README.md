@@ -1,5 +1,3 @@
-# The CEO: Company Simulator
+# Railway CEO V5
 
-An offline-first management game about rescuing a distressed single-product manufacturer. Premium static isometric office, landscape-first controls and interconnected business decisions. One React/TypeScript codebase for PWA and Android (Capacitor).
-
-Development baseline: [master specification](docs/MASTER_BUILD_SPEC.md) · [execution ledger](docs/EXECUTION_LEDGER.md). This repository is in development; not a verified release.
+Railway management simulator under development. The active web entry is `railway-app/`; use `npm ci`, `npm run typecheck`, `npm test`, and `npm run build` (output `railway-dist/`). The current unconfigured development shell is not a production playable release. Dedicated railway QA workflows remain separate. See `docs/railway/STATE.md` and `docs/railway/OWNER_EXECUTION_PROTOCOL.md`. Production identity, approved data, actual integration, physical-device acceptance and release signing remain gated.
