@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.516Z",
+  "physicalDeviceVerificationStatus": "BLOCKED",
+  "physicalDeviceVerified": false,
+  "actualC08MobileAcceptanceClaimed": false,
+  "reason": "NO_PHYSICAL_ANDROID_DEVICE_CONNECTED",
+  "adbProbeOutput": {
+    "schemaVersion": 1,
+    "task": "C08",
+    "status": "BLOCKED",
+    "reason": "NO_PHYSICAL_ANDROID_DEVICE_CONNECTED",
+    "actualC08MobileAcceptanceClaimed": false,
+    "adbDevicesOutput": [
+      "* daemon not running; starting now at tcp:5037",
+      "* daemon started successfully",
+      "List of devices attached",
+      ""
+    ],
+    "emulatorsDetectedButExcludedFromPhysicalAcceptance": [],
+    "capturedAtUtc": "2026-11-28T16:50:49.2849151Z"
+  },
+  "capacitorAndAndroidToolingObserved": {
+    "appId": "app.theceo.companysimulator",
+    "capacitorCoreVersion": "8.6.2",
+    "capacitorAndroidVersion": "8.6.2",
+    "capacitorFilesystemVersion": "8.0.0",
+    "nativeAndroidDirectoryPresentInRepo": false,
+    "signedOrPublishedApk": false,
+    "emulatorsDetectedOnHostExcludedFromPhysicalAcceptance": [
+      "Chess_Test_API36",
+      "DragonArena_QA_API36",
+      "Medium_Phone_API_36.1",
+      "Pixel_9a",
+      "Satzzxzxx_9pro"
+    ]
+  },
+  "reproducibleHarness": {
+    "script": "android_benchmark_harness.ps1",
+    "invocation": "powershell -ExecutionPolicy Bypass -File ./android_benchmark_harness.ps1 -OutJson ANDROID_BENCHMARK_OUTPUT.json",
+    "failClosedBehavior": "Exits with code 2 and status=BLOCKED whenever no non-emulator physical Android device is attached in adb devices -l.",
+    "collectedWhenConnected": [
+      "device model/manufacturer/SDK/ABI via getprop",
+      "WebView/Capacitor GFX framestats via dumpsys gfxinfo",
+      "Native/GL/EGL memory via dumpsys meminfo",
+      "On-device storage free space via df -k /data"
+    ]
+  }
+}

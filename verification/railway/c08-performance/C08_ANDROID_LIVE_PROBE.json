@@ -1,0 +1,17 @@
+{
+    "schemaVersion":  1,
+    "task":  "C08",
+    "status":  "BLOCKED",
+    "reason":  "NO_PHYSICAL_ANDROID_DEVICE_CONNECTED",
+    "actualC08MobileAcceptanceClaimed":  false,
+    "adbDevicesOutput":  [
+                             "* daemon not running; starting now at tcp:5037",
+                             "* daemon started successfully",
+                             "List of devices attached",
+                             ""
+                         ],
+    "emulatorsDetectedButExcludedFromPhysicalAcceptance":  [
+
+                                                           ],
+    "capturedAtUtc":  "2026-11-28T16:50:49.2849151Z"
+}

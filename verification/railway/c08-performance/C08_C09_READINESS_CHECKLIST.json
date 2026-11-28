@@ -1,0 +1,36 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "readiness": {
+    "C01": {
+      "status": "BLOCKED",
+      "reason": "Awaiting DST/self-certification, territorial boundary SoI assets, and R51 clearances."
+    },
+    "C02_C07": {
+      "status": "SYNTHETIC_VERIFIED_PRESERVED",
+      "reason": "All C02-C07 synthetic suites (including C05 FIX-01/02, C06 FIX-01, C07 FIX-02 and 5 open C07 discrepancies) pass after C08 optimizations."
+    },
+    "C08_DESKTOP_SYNTHETIC": {
+      "status": "PASS",
+      "summary": "All 100..5000 node packs pass <=50 MB and <=300ms p95 routing (56.85ms p95 on 5000 nodes), 291/291 exact equivalence, ANGLE D3D11 WebGL2 60 FPS, strict tsc 0 errors."
+    },
+    "C08_PHYSICAL_ANDROID": {
+      "status": "BLOCKED",
+      "reason": "No physical Android device attached over ADB; android/ native directory absent. Use android_benchmark_harness.ps1 on device.",
+      "blockers": [
+        "Connect physical Android device via USB debugging",
+        "Run npm run android:sync / cap add android and execute debug WebView benchmark without signing/publishing"
+      ]
+    },
+    "C09_AND_RELEASE": {
+      "status": "GATED",
+      "blockers": [
+        "C01 clearances",
+        "Physical Android validation",
+        "C07 tolerance lock",
+        "C40 100/1000/10000-train stress"
+      ]
+    }
+  }
+}

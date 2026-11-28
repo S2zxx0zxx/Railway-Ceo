@@ -1,0 +1,106 @@
+{
+  "status": "STATIC_SPECIMENS_BROWSER_VERIFIED_NOT_APPROVED",
+  "file": "docs/railway/c09-visual/index.html",
+  "specimens": [
+    {
+      "id": "cover",
+      "type": "original vector menu composition"
+    },
+    {
+      "id": "locomotives",
+      "type": "two original fictional vector locomotive concepts, not final 3D renders"
+    },
+    {
+      "id": "map-hud",
+      "type": "synthetic nongeographic map layout"
+    },
+    {
+      "id": "route-modal",
+      "type": "disabled quote-dependent creation mockup"
+    },
+    {
+      "id": "finance-sheet",
+      "type": "empty-state accounting mockup"
+    }
+  ],
+  "origin": "New original code-authored SVG/CSS; no external imagery, proprietary APK content or actual geography",
+  "creator": "ChatGPT-authored for Railway CEO C09",
+  "rights": "Owner review required before production adoption; no third-party art/fonts embedded",
+  "dimensions": "Responsive HTML/CSS; inline SVG locomotive 320x150 and map 320x280 viewBoxes",
+  "approval": null,
+  "referenceComparison": {
+    "originalExpected": 23,
+    "originalMatched": 0,
+    "supplemental": [
+      {
+        "filename": "94593.jpg",
+        "sha256": "9765413b9ec2061e052c1f73dae603a9136a2574b28a50ed55e0629ae32279bc",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94594.jpg",
+        "sha256": "3c1a876b8370fa7a593116925e58dca392355b434e0b77b0a6ae00502c497903",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94627.jpg",
+        "sha256": "f516551f079e6f9a1cb2f889728cb832adf3a61d84ac2396f70b05862ad1518b",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94628.jpg",
+        "sha256": "0c60eeae833ce6d1173204c1b7863845bb3d304c64cca564a9da7beeb2acaa7a",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94629.jpg",
+        "sha256": "326d5aa779201a4ec6c9c0a5fcdd96b8781bb176942f88ea2d4ccc40d54c87b6",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94630.jpg",
+        "sha256": "64c9507d12036a146957d79784d0645c0cf26851797496f9a6dd11f2c7691a19",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94631.jpg",
+        "sha256": "e26edbb2bb2f99b54117118f87e819185be3ebf08b79b77b341cc77c202030e3",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      }
+    ],
+    "otherMountedJpgExcluded": 3,
+    "observations": "Seven supplemental actual game map images show navy HUD, colored routes, station markers, distinct management column, bottom map tools. Three excluded images relate to portal, not gameplay. No raw images or geographical data added to Git.",
+    "limitation": "Original 936xx.jpg files absent from mounted files and immutable ZIPs; previous focused file search had no matches; supplemental images cannot replace original hash evidence."
+  },
+  "validation": {
+    "specimenIds": 5,
+    "externalRequests": false,
+    "script": false,
+    "liveGameplay": false,
+    "productionAsset": false,
+    "renderedBrowserTest": "PASS_5_VIEWPORTS_STATIC_CONCEPT_ONLY",
+    "testedBlob": "3db139de264cfffde580cc966c926080b78c4cf4",
+    "sha256": "f29ddb40ab5f975df6dfdd819e73cfe20797dc473fe5ddc4770e6d9feb0b4a26"
+  }
+}

@@ -1,0 +1,148 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.511Z",
+  "syntheticOnly": true,
+  "realPbfProcessed": false,
+  "actualC08MobileAcceptanceClaimed": false,
+  "targetMinFps": 30,
+  "spatialIndexNodeBenchmarks": {
+    "historicalGrid500": {
+      "bboxQueryP95MsBefore": 0.33,
+      "bboxQueryP95MsAfter": 0.201,
+      "mapLibreViewportP95MsBefore": 1.957,
+      "mapLibreViewportP95MsAfter": 0.678,
+      "viewportSpeedupFactor": 2.89
+    },
+    "spatialInitMsByScale": {
+      "grid_100": {
+        "beforeMs": 2.8,
+        "afterMs": 3.38
+      },
+      "grid_500": {
+        "beforeMs": 9.97,
+        "afterMs": 5.97
+      },
+      "grid_1000": {
+        "beforeMs": 8.23,
+        "afterMs": 7.93
+      },
+      "grid_2000": {
+        "beforeMs": 13.33,
+        "afterMs": 15.61
+      },
+      "grid_5000": {
+        "beforeMs": 29.16,
+        "afterMs": 30.15
+      }
+    }
+  },
+  "browserEnvironments": {
+    "swiftshaderSoftwareWebGL2": {
+      "renderer": "ANGLE (Google, Vulkan 1.3.0 (SwiftShader Device (Subzero) (0x0000C0DE)), SwiftShader driver)",
+      "isSoftwareSwiftShader": true,
+      "initialLoadToReadyMs": {
+        "before": 2105.74,
+        "after": 2451.97
+      },
+      "offlineReloadReadyMs": {
+        "before": 954.08,
+        "after": 1000.17
+      },
+      "idleFps": {
+        "before": 60,
+        "after": 60
+      },
+      "continuousPanFps": {
+        "before": 27,
+        "after": 32.3
+      },
+      "continuousPanDroppedFrames": {
+        "before": 43,
+        "after": 19
+      },
+      "continuousZoomFps": {
+        "before": 26.7,
+        "after": 27.1
+      },
+      "combinedPanZoomFps": {
+        "before": 28.4,
+        "after": 28.9
+      },
+      "pureTrainProjectionFps": {
+        "before": 23.3,
+        "after": 23.6
+      },
+      "coupledTrainRenderFps": {
+        "before": 23.1,
+        "after": 23.3
+      },
+      "longMainThreadTaskCount": {
+        "before": 7,
+        "after": 5
+      },
+      "longMainThreadMaxDurationMs": {
+        "before": 336,
+        "after": 196
+      },
+      "note": "SwiftShader pan improved from 27.0 to 32.3 FPS (>= 30 target), while full-screen software rasterizer zoom (27.1 FPS) and coupled WebGL redraw (23.3 FPS) remain CPU-rasterizer bound."
+    },
+    "angleD3d11HardwareGpuProbe": {
+      "renderer": "ANGLE (AMD, AMD Radeon (TM) Graphics (0x000015E7) Direct3D11 vs_5_0 ps_5_0, D3D11)",
+      "isSoftwareSwiftShader": false,
+      "initialLoadToReadyMs": {
+        "before": 1419.1,
+        "after": 1374.97
+      },
+      "offlineReloadReadyMs": {
+        "before": 517.54,
+        "after": 507.16
+      },
+      "idleFps": {
+        "before": 60,
+        "after": 60
+      },
+      "continuousPanFps": {
+        "before": 60,
+        "after": 60
+      },
+      "continuousZoomFps": {
+        "before": 60,
+        "after": 60
+      },
+      "combinedPanZoomFps": {
+        "before": 60,
+        "after": 60
+      },
+      "pureTrainProjectionFps": {
+        "before": 61.8,
+        "after": 61
+      },
+      "coupledTrainRenderFps": {
+        "before": 61.1,
+        "after": 60.1
+      },
+      "droppedFramesOver33_3MsOptimized": {
+        "idle": 0,
+        "pan": 0,
+        "zoom": 0,
+        "combinedPanZoom": 0
+      },
+      "longMainThreadMaxDurationMs": {
+        "before": 526,
+        "after": 328
+      },
+      "note": "Hardware ANGLE D3D11 AMD Radeon Graphics desktop GPU sustains 60.0-61.0 FPS with 0 dropped frames across all test phases."
+    }
+  },
+  "rendererLifecycleVerification": {
+    "case": "c08_04_memory_mount_unmount_cache_eviction_and_listener_cleanup",
+    "passed": true,
+    "elapsedMs": 1007.76,
+    "mountUnmountCycles": 20,
+    "mapRemoveCalls": 20,
+    "mapListenersRegisteredTotal": 140,
+    "heapGrowthMb": 0.06
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.520Z",
+  "openRailRoutingPin": {
+    "repoUrl": "https://github.com/geofabrik/OpenRailRouting",
+    "commit": "e5112194fde4cc8ec36e2b0093e250df89ef4845",
+    "license": "Apache-2.0",
+    "licenseBlob": "5471dc10377b76db85a2feca7a99a7eef4980ba8",
+    "graphHopperVersion": "11.1-osm-reader-callbacks-1",
+    "docApiSubmodulePin": "4edcc9b85834a0ad75ff6ebe646e7a0c09e939d7"
+  },
+  "c06AdapterJarSha256": "34e81249ceb940008fc87545608549e34e3201bd33e251f4405f8eedca7091eb",
+  "runtimeToolsVerified": {
+    "nodeVersion": "v24.10.0",
+    "typescriptVersion": "6.0.3",
+    "pythonVersion": "3.13.0",
+    "osmiumVersion": "1.19.0 (libosmium 2.23.1)",
+    "openjdkVersion": "21.0.8",
+    "maplibreGlVersion": "6.18.0",
+    "playwrightVersion": "1.51.1",
+    "pmtilesVersion": "4.5.0",
+    "capacitorCoreVersion": "8.6.2",
+    "androidAdbVersion": "1.0.41 (36.0.0-13206524)"
+  },
+  "fixtureManifestShaInputs": {
+    "grid500Sha256": "39a036100fb908ddbabfa8970827a0135ddbe59d885fea9287c92036a5893b0b",
+    "generatedGzipFixtures": [
+      {
+        "id": "grid_100",
+        "gzipSha256": "4b8364c8498dd94dc9d02727777a99adbd9754282bb8f97dc5c28c98a4961022",
+        "graphSha256": "ccc412ae1a04e6d74c102ed0ea46121c01cba4037feff292c4f7453234e8f5cc"
+      },
+      {
+        "id": "grid_1000",
+        "gzipSha256": "fa175ec7c2501fb9293abc51d4856b110ffa3b183e2e2171189b430ba4182f60",
+        "graphSha256": "841c1d0c2032a7a59b664d1caeab8be58aea7f0b9af52e18e696cb79e58c341a"
+      },
+      {
+        "id": "grid_2000",
+        "gzipSha256": "3ff72457c49db6505d560d011526bbab5161e5180bfeed187cffb7261e744928",
+        "graphSha256": "2be74cfef7326434fa9d276146da91d051ae2441ce6f8025ce835c55757436e4"
+      },
+      {
+        "id": "grid_5000",
+        "gzipSha256": "2f34a943ed784555e7e62ef84d605312c0c79c9bbad0beb4bc7aca25c7fb6f4c",
+        "graphSha256": "9c9004d306c8dbdfe74a60c54b6d81751895e9309bd3fbf5bad13b95a5f830a5"
+      }
+    ]
+  }
+}

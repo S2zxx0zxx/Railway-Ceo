@@ -1,0 +1,288 @@
+{
+  "schemaVersion": 1,
+  "task": "C08",
+  "originalTask": "R20",
+  "masterRequirements": [
+    "MR-009",
+    "MR-012",
+    "MR-011"
+  ],
+  "coordinatorCheckpoint": "13081aacaac1cd5ad14fd6b46aedaa6227dcabab",
+  "generatedAtUtc": "2026-11-28T16:57:25.507Z",
+  "syntheticOnly": true,
+  "realPbfProcessed": false,
+  "actualC08MobileAcceptanceClaimed": false,
+  "hardwareEnvironment": {
+    "platform": "win32 10.0.26300 (x64)",
+    "osVersion": "Windows 11 Pro",
+    "cpuModel": "AMD Ryzen 5 7530U with Radeon Graphics         ",
+    "logicalThreads": 12,
+    "totalRamBytes": 14877257728,
+    "nodeVersion": "v24.10.0",
+    "tsExecution": "--experimental-transform-types"
+  },
+  "historicalC03Grid500": {
+    "fixtureId": "grid_500",
+    "sampleCount": 25,
+    "baselineRouteP95Ms": 478.074,
+    "optimizedRouteP95Ms": 10.132,
+    "speedupFactor": 47.18,
+    "targetP95Ms": 300,
+    "meetsTargetOptimized": true
+  },
+  "phaseProfilerBaselineGrid500": {
+    "fixtureId": "grid_500",
+    "iterations": 25,
+    "canonicalRequestTotalMs": 1.534,
+    "profilePlusPolicyHashTotalMs": 7.25,
+    "railCompatibilityConstructTotalMs": 0.495,
+    "endToEndFindRouteTotalMs": 4453.778,
+    "endToEndP95Ms": 478.074
+  },
+  "phaseProfilerOptimizedGrid500": {
+    "fixtureId": "grid_500",
+    "iterations": 25,
+    "canonicalRequestTotalMs": 1.779,
+    "profilePlusPolicyHashTotalMs": 10.372,
+    "railCompatibilityConstructTotalMs": 0.78,
+    "endToEndFindRouteTotalMs": 87.165,
+    "endToEndP95Ms": 10.132
+  },
+  "persistentWorkerSessionGrid500": {
+    "firstQueryColdActivateMs": 484.5,
+    "subsequentCachedEpochQueryMs": 4.53,
+    "spawnsUsed": 1
+  },
+  "scalingComparison": {
+    "grid_100": {
+      "nodeCount": 100,
+      "edgeCount": 360,
+      "stationCount": 34,
+      "turnRuleCount": 1328,
+      "rawGraphPackBytes": 357676,
+      "rawGraphPackMiB": 0.34,
+      "under50MbTarget": true,
+      "baseline": {
+        "shaVerifyMs": 102.5,
+        "graphInitMs": 37.88,
+        "coldRouteP50Ms": 25.873,
+        "coldRouteP95Ms": 102.652,
+        "coldRouteMaxMs": 121.518,
+        "warmDirectP95Ms": 102.472,
+        "multiStopP95Ms": 363.003,
+        "alternativeK3P95Ms": 97.189,
+        "workerPerQueryColdP95Ms": 396.472,
+        "workerPerQueryCacheHitP50Ms": 259.244,
+        "cancellationP95Ms": 6.594
+      },
+      "optimized": {
+        "shaVerifyMs": 58.98,
+        "graphInitMs": 45.56,
+        "coldRouteP50Ms": 1.282,
+        "coldRouteP95Ms": 4.164,
+        "coldRouteMaxMs": 4.875,
+        "warmDirectP95Ms": 2.799,
+        "multiStopP95Ms": 3.699,
+        "alternativeK3P95Ms": 3.781,
+        "workerPerQueryColdP95Ms": 348.316,
+        "workerPerQueryCacheHitP50Ms": 274.116,
+        "cancellationP95Ms": 7.733
+      },
+      "speedups": {
+        "coldRouteP95Factor": 24.65,
+        "warmDirectP95Factor": 36.61,
+        "multiStopP95Factor": 98.14,
+        "alternativeK3P95Factor": 25.7,
+        "workerPerQueryColdP95Factor": 1.14,
+        "shaVerifyFactor": 1.74
+      },
+      "meetsWindows300MsTargetOptimized": true
+    },
+    "grid_500": {
+      "nodeCount": 500,
+      "edgeCount": 1910,
+      "stationCount": 167,
+      "turnRuleCount": 7378,
+      "rawGraphPackBytes": 1876759,
+      "rawGraphPackMiB": 1.79,
+      "under50MbTarget": true,
+      "baseline": {
+        "shaVerifyMs": 341.53,
+        "graphInitMs": 145.08,
+        "coldRouteP50Ms": 43.102,
+        "coldRouteP95Ms": 717.218,
+        "coldRouteMaxMs": 927.074,
+        "warmDirectP95Ms": 678.226,
+        "multiStopP95Ms": 873.447,
+        "alternativeK3P95Ms": 547.082,
+        "workerPerQueryColdP95Ms": 1310.478,
+        "workerPerQueryCacheHitP50Ms": 422.112,
+        "cancellationP95Ms": 36.823
+      },
+      "optimized": {
+        "shaVerifyMs": 208.01,
+        "graphInitMs": 163.35,
+        "coldRouteP50Ms": 1.251,
+        "coldRouteP95Ms": 8.667,
+        "coldRouteMaxMs": 12.445,
+        "warmDirectP95Ms": 8.739,
+        "multiStopP95Ms": 10.613,
+        "alternativeK3P95Ms": 6.85,
+        "workerPerQueryColdP95Ms": 482.006,
+        "workerPerQueryCacheHitP50Ms": 426.406,
+        "cancellationP95Ms": 33.618
+      },
+      "speedups": {
+        "coldRouteP95Factor": 82.75,
+        "warmDirectP95Factor": 77.61,
+        "multiStopP95Factor": 82.3,
+        "alternativeK3P95Factor": 79.87,
+        "workerPerQueryColdP95Factor": 2.72,
+        "shaVerifyFactor": 1.64
+      },
+      "meetsWindows300MsTargetOptimized": true
+    },
+    "grid_1000": {
+      "nodeCount": 1000,
+      "edgeCount": 3870,
+      "stationCount": 334,
+      "turnRuleCount": 15098,
+      "rawGraphPackBytes": 3918369,
+      "rawGraphPackMiB": 3.74,
+      "under50MbTarget": true,
+      "baseline": {
+        "shaVerifyMs": 686.71,
+        "graphInitMs": 298.59,
+        "coldRouteP50Ms": 6.104,
+        "coldRouteP95Ms": 1828.787,
+        "coldRouteMaxMs": 1902.712,
+        "warmDirectP95Ms": 1728.305,
+        "multiStopP95Ms": 3574.735,
+        "alternativeK3P95Ms": 1362.731,
+        "workerPerQueryColdP95Ms": 2597.754,
+        "workerPerQueryCacheHitP50Ms": 0.188,
+        "cancellationP95Ms": 54.714
+      },
+      "optimized": {
+        "shaVerifyMs": 414.22,
+        "graphInitMs": 315.48,
+        "coldRouteP50Ms": 0.968,
+        "coldRouteP95Ms": 23.366,
+        "coldRouteMaxMs": 44.238,
+        "warmDirectP95Ms": 24.864,
+        "multiStopP95Ms": 58.004,
+        "alternativeK3P95Ms": 22.234,
+        "workerPerQueryColdP95Ms": 696.801,
+        "workerPerQueryCacheHitP50Ms": 0.222,
+        "cancellationP95Ms": 51.311
+      },
+      "speedups": {
+        "coldRouteP95Factor": 78.27,
+        "warmDirectP95Factor": 69.51,
+        "multiStopP95Factor": 61.63,
+        "alternativeK3P95Factor": 61.29,
+        "workerPerQueryColdP95Factor": 3.73,
+        "shaVerifyFactor": 1.66
+      },
+      "meetsWindows300MsTargetOptimized": true
+    },
+    "grid_2000": {
+      "nodeCount": 2000,
+      "edgeCount": 7820,
+      "stationCount": 667,
+      "turnRuleCount": 30748,
+      "rawGraphPackBytes": 7944995,
+      "rawGraphPackMiB": 7.58,
+      "under50MbTarget": true,
+      "baseline": {
+        "shaVerifyMs": 1320.68,
+        "graphInitMs": 573.21,
+        "coldRouteP50Ms": 19.726,
+        "coldRouteP95Ms": 3481.219,
+        "coldRouteMaxMs": 3695.748,
+        "warmDirectP95Ms": 3508.23,
+        "multiStopP95Ms": 3616.495,
+        "alternativeK3P95Ms": 8381.274,
+        "workerPerQueryColdP95Ms": 4558.038,
+        "workerPerQueryCacheHitP50Ms": 1058.117,
+        "cancellationP95Ms": 118.371
+      },
+      "optimized": {
+        "shaVerifyMs": 775.23,
+        "graphInitMs": 604.32,
+        "coldRouteP50Ms": 1.173,
+        "coldRouteP95Ms": 48.613,
+        "coldRouteMaxMs": 49,
+        "warmDirectP95Ms": 42.559,
+        "multiStopP95Ms": 49.22,
+        "alternativeK3P95Ms": 187.177,
+        "workerPerQueryColdP95Ms": 1105.716,
+        "workerPerQueryCacheHitP50Ms": 1022.176,
+        "cancellationP95Ms": 99.832
+      },
+      "speedups": {
+        "coldRouteP95Factor": 71.61,
+        "warmDirectP95Factor": 82.43,
+        "multiStopP95Factor": 73.48,
+        "alternativeK3P95Factor": 44.78,
+        "workerPerQueryColdP95Factor": 4.12,
+        "shaVerifyFactor": 1.7
+      },
+      "meetsWindows300MsTargetOptimized": true
+    },
+    "grid_5000": {
+      "nodeCount": 5000,
+      "edgeCount": 19700,
+      "stationCount": 1667,
+      "turnRuleCount": 77908,
+      "rawGraphPackBytes": 20064563,
+      "rawGraphPackMiB": 19.14,
+      "under50MbTarget": true,
+      "baseline": {
+        "shaVerifyMs": 3367.83,
+        "graphInitMs": 1479.17,
+        "coldRouteP50Ms": 2744.635,
+        "coldRouteP95Ms": 3639.846,
+        "coldRouteMaxMs": 3639.846,
+        "warmDirectP95Ms": 3633.263,
+        "multiStopP95Ms": 3261.536,
+        "alternativeK3P95Ms": 3347.854,
+        "workerPerQueryColdP95Ms": 5851.465,
+        "workerPerQueryCacheHitP50Ms": 2220.882,
+        "cancellationP95Ms": 278.79
+      },
+      "optimized": {
+        "shaVerifyMs": 2077.03,
+        "graphInitMs": 1507.13,
+        "coldRouteP50Ms": 41.362,
+        "coldRouteP95Ms": 56.849,
+        "coldRouteMaxMs": 56.849,
+        "warmDirectP95Ms": 53.753,
+        "multiStopP95Ms": 50.956,
+        "alternativeK3P95Ms": 68.643,
+        "workerPerQueryColdP95Ms": 2389.516,
+        "workerPerQueryCacheHitP50Ms": 2250.017,
+        "cancellationP95Ms": 279.434
+      },
+      "speedups": {
+        "coldRouteP95Factor": 64.03,
+        "warmDirectP95Factor": 67.59,
+        "multiStopP95Factor": 64.01,
+        "alternativeK3P95Factor": 48.77,
+        "workerPerQueryColdP95Factor": 2.45,
+        "shaVerifyFactor": 1.62
+      },
+      "meetsWindows300MsTargetOptimized": true
+    }
+  },
+  "goldenOracleEquivalence": {
+    "referenceCheckedCount": 291,
+    "failuresCount": 0,
+    "exactParity": true
+  },
+  "unrelaxedSearchLimitsPreserved": {
+    "maxLabels": 10000,
+    "maxWork": 50000,
+    "constraintChecksPreserved": true
+  }
+}

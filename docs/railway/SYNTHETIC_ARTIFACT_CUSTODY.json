@@ -1,0 +1,72 @@
+{
+  "schemaVersion": 1,
+  "basis": "c17f2f745c2f4578e47566048dd457e367146fba",
+  "scope": "Remove only seven exact synthetic verification fixture paths from current tracked tree in compliance with existing R02 guard. Historical commit, manifests and original private archives remain preserved. No audit exception, no real-data processing, no history rewrite.",
+  "entries": [
+    {
+      "path": "verification/railway/c07-route-calibration/fixtures/c07_calibration/c07_synthetic_corridor.osm.pbf",
+      "archiveMember": "fixtures/c07_calibration/c07_synthetic_corridor.osm.pbf",
+      "bytes": 1018,
+      "gitBlobSha1": "32c1916e47f4eb50292866203d9b4d5eea196e54",
+      "sha256": "210888924fa983d5fafcfea40519bb37d91bac3d4299c8160ec0b84572d78c00",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    },
+    {
+      "path": "verification/railway/c07-fix-01/fixtures/c07_calibration/c07_synthetic_corridor.osm.pbf",
+      "archiveMember": "fixtures/c07_calibration/c07_synthetic_corridor.osm.pbf",
+      "bytes": 1018,
+      "gitBlobSha1": "32c1916e47f4eb50292866203d9b4d5eea196e54",
+      "sha256": "210888924fa983d5fafcfea40519bb37d91bac3d4299c8160ec0b84572d78c00",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    },
+    {
+      "path": "verification/railway/c07-fix-02/fixtures/c07_calibration/c07_synthetic_corridor.osm.pbf",
+      "archiveMember": "fixtures/c07_calibration/c07_synthetic_corridor.osm.pbf",
+      "bytes": 1018,
+      "gitBlobSha1": "32c1916e47f4eb50292866203d9b4d5eea196e54",
+      "sha256": "210888924fa983d5fafcfea40519bb37d91bac3d4299c8160ec0b84572d78c00",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    },
+    {
+      "path": "verification/railway/c08-performance/fixtures/c08_benchmarks/c08_grid_100.json.gz",
+      "archiveMember": "fixtures/c08_benchmarks/c08_grid_100.json.gz",
+      "bytes": 16483,
+      "gitBlobSha1": "075818c020d117cbcd83d7b4d78d2f7550cd4e5e",
+      "sha256": "4b8364c8498dd94dc9d02727777a99adbd9754282bb8f97dc5c28c98a4961022",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    },
+    {
+      "path": "verification/railway/c08-performance/fixtures/c08_benchmarks/c08_grid_1000.json.gz",
+      "archiveMember": "fixtures/c08_benchmarks/c08_grid_1000.json.gz",
+      "bytes": 177074,
+      "gitBlobSha1": "c40798c68f838638e7f6135e3681ab0f10993022",
+      "sha256": "fa175ec7c2501fb9293abc51d4856b110ffa3b183e2e2171189b430ba4182f60",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    },
+    {
+      "path": "verification/railway/c08-performance/fixtures/c08_benchmarks/c08_grid_2000.json.gz",
+      "archiveMember": "fixtures/c08_benchmarks/c08_grid_2000.json.gz",
+      "bytes": 355568,
+      "gitBlobSha1": "91d5cd0691f9cea2d4aa0f13cb96d39143786ac8",
+      "sha256": "3ff72457c49db6505d560d011526bbab5161e5180bfeed187cffb7261e744928",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    },
+    {
+      "path": "verification/railway/c08-performance/fixtures/c08_benchmarks/c08_grid_5000.json.gz",
+      "archiveMember": "fixtures/c08_benchmarks/c08_grid_5000.json.gz",
+      "bytes": 859545,
+      "gitBlobSha1": "e2a2cc92d549067d43bacab745e0996c73655bbb",
+      "sha256": "2f34a943ed784555e7e62ef84d605312c0c79c9bbad0beb4bc7aca25c7fb6f4c",
+      "historicalCommit": "c17f2f745c2f4578e47566048dd457e367146fba"
+    }
+  ],
+  "restore": {
+    "method": "Extract the original verified private ZIP in a separate local verification workspace. Validate archive and each omitted member against exact size/SHA256/Git blob. Alternatively reconstruct historical snapshot at basis using git archive in separate checkout. Never recommit opaque fixture payloads. Current snapshot manifests are historical; use basis for exact historical validation.",
+    "archives": [
+      "RAILWAY_CEO_C07_ROUTE_CALIBRATION_VERIFICATION.zip",
+      "RAILWAY_CEO_C07_FIX_01_VERIFICATION.zip",
+      "RAILWAY_CEO_C07_FIX_02_VERIFICATION.zip",
+      "RAILWAY_CEO_C08_PERFORMANCE_VERIFICATION.zip"
+    ]
+  }
+}
