@@ -1,0 +1,202 @@
+{
+  "schemaVersion": 1,
+  "task": "C09",
+  "basis": "f020a01be83c6511554c40e1b8b0ed7847795f95",
+  "classification": "NON_REGION_DRAFT_PREPARATION_VERIFIED_IN_BOUNDED_SCOPE__FINAL_ACCEPTANCE_BLOCKED",
+  "archive": {
+    "master": "3a81934f8ec798af7128d968d58ca059e43d7c99421dd3e43f619e8543795154",
+    "v4": "ebd171202005b8a680540c7f9add297298feb69ea11acc1b36f5c86c46b9f4ea",
+    "v5": "ba177fb4ecbc7247696459e4794fec878adf2c0f0b6ebc07903339653376e41d",
+    "crc": "PASS"
+  },
+  "sourceTupleValidation": {
+    "fields": "id, exact source label, original R-task IDs; UI additionally filename",
+    "gp": {
+      "matched": 35,
+      "canonicalSha256": "c1c051ba86ff2e2a93404118fb1be0952396e2312105491f2ef5a21d28607b4e"
+    },
+    "economy": {
+      "matched": 28,
+      "canonicalSha256": "d9be5366c8c5e24e6811ac903b8e57d851fb0ba16dcf4ddfa6abf59ee3aedc72"
+    },
+    "ui": {
+      "matched": 23,
+      "canonicalSha256": "f45310fe61e967bf0b48d94714a12e1c297c72a350d528b91e9dd7efa612bd56"
+    },
+    "method": "Python CSV extraction from reopened exact immutable V5, connector exact string equality against all sourceRows; not formula behavior tests."
+  },
+  "referenceRecovery": {
+    "originalExpected": 23,
+    "originalMatched": 0,
+    "supplemental": [
+      {
+        "filename": "94593.jpg",
+        "sha256": "9765413b9ec2061e052c1f73dae603a9136a2574b28a50ed55e0629ae32279bc",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94594.jpg",
+        "sha256": "3c1a876b8370fa7a593116925e58dca392355b434e0b77b0a6ae00502c497903",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94627.jpg",
+        "sha256": "f516551f079e6f9a1cb2f889728cb832adf3a61d84ac2396f70b05862ad1518b",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94628.jpg",
+        "sha256": "0c60eeae833ce6d1173204c1b7863845bb3d304c64cca564a9da7beeb2acaa7a",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94629.jpg",
+        "sha256": "326d5aa779201a4ec6c9c0a5fcdd96b8781bb176942f88ea2d4ccc40d54c87b6",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94630.jpg",
+        "sha256": "64c9507d12036a146957d79784d0645c0cf26851797496f9a6dd11f2c7691a19",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      },
+      {
+        "filename": "94631.jpg",
+        "sha256": "e26edbb2bb2f99b54117118f87e819185be3ebf08b79b77b341cc77c202030e3",
+        "width": 702,
+        "height": 1536,
+        "disposition": "PRIVATE_SUPPLEMENTAL_VISUAL_REFERENCE_ONLY",
+        "originalManifestMatch": false
+      }
+    ],
+    "otherMountedJpgExcluded": 3,
+    "observations": "Seven supplemental actual game map images show navy HUD, colored routes, station markers, distinct management column, bottom map tools. Three excluded images relate to portal, not gameplay. No raw images or geographical data added to Git.",
+    "limitation": "Original 936xx.jpg files absent from mounted files and immutable ZIPs; previous focused file search had no matches; supplemental images cannot replace original hash evidence."
+  },
+  "visual": {
+    "gitBlob": "3db139de264cfffde580cc966c926080b78c4cf4",
+    "sha256": "f29ddb40ab5f975df6dfdd819e73cfe20797dc473fe5ddc4770e6d9feb0b4a26",
+    "browser": "Chromium 144.0.7559.96",
+    "method": "Python Playwright set_content from exact tested local HTML; offline browser; initial direct file navigation administratively blocked, resolved using local trusted document content; no production game tests.",
+    "results": [
+      {
+        "width": 320,
+        "height": 700,
+        "pass": true,
+        "scrollWidth": 320,
+        "clipped": [],
+        "pageErrors": [],
+        "externalHttpRequests": [],
+        "managementControls": 7,
+        "mapTools": 4,
+        "measuredHeightAtLeast44": true,
+        "createRouteDisabled": true,
+        "specimenGroups": 5
+      },
+      {
+        "width": 360,
+        "height": 800,
+        "pass": true,
+        "scrollWidth": 360,
+        "clipped": [],
+        "pageErrors": [],
+        "externalHttpRequests": [],
+        "managementControls": 7,
+        "mapTools": 4,
+        "measuredHeightAtLeast44": true,
+        "createRouteDisabled": true,
+        "specimenGroups": 5
+      },
+      {
+        "width": 390,
+        "height": 844,
+        "pass": true,
+        "scrollWidth": 390,
+        "clipped": [],
+        "pageErrors": [],
+        "externalHttpRequests": [],
+        "managementControls": 7,
+        "mapTools": 4,
+        "measuredHeightAtLeast44": true,
+        "createRouteDisabled": true,
+        "specimenGroups": 5
+      },
+      {
+        "width": 702,
+        "height": 1536,
+        "pass": true,
+        "scrollWidth": 702,
+        "clipped": [],
+        "pageErrors": [],
+        "externalHttpRequests": [],
+        "managementControls": 7,
+        "mapTools": 4,
+        "measuredHeightAtLeast44": true,
+        "createRouteDisabled": true,
+        "specimenGroups": 5
+      },
+      {
+        "width": 1280,
+        "height": 900,
+        "pass": true,
+        "scrollWidth": 1280,
+        "clipped": [],
+        "pageErrors": [],
+        "externalHttpRequests": [],
+        "managementControls": 7,
+        "mapTools": 4,
+        "measuredHeightAtLeast44": true,
+        "createRouteDisabled": true,
+        "specimenGroups": 5
+      }
+    ],
+    "staticOnly": true,
+    "final3DArtworkApproved": false
+  },
+  "priorExactHeadCI": {
+    "sha": "f020a01be83c6511554c40e1b8b0ed7847795f95",
+    "success": 20,
+    "inProgress": 1,
+    "pendingJob": "https://github.com/S2zxx0zxx/Railway-Ceo-/actions/runs/46194641581/job/141132970341",
+    "freshCommitRequiresCI": true
+  },
+  "decisionCount": 14,
+  "ownerApprovedPolicies": false,
+  "finalAccepted": false,
+  "c10Allowed": false,
+  "blockers": [
+    {
+      "id": "C09-REFERENCE-ORIGINALS",
+      "requirement": "Recover 23 exact reference bytes or obtain explicit owner change to comparison requirement; current supplemental set is not equivalent."
+    },
+    {
+      "id": "C09-POLICY-APPROVAL",
+      "requirement": "Owner review P01-P14; approved policy/calibration inputs, no unverified economic values promoted."
+    },
+    {
+      "id": "C09-REGION-DEPENDENCY",
+      "requirement": "C01 and actual graph/territory evidence for region-dependent base/starter/OD and compatibility acceptance."
+    },
+    {
+      "id": "C09-VISUAL-APPROVAL",
+      "requirement": "Owner approval of original theme, menu, train concept/render direction and map, modal/data sheet, not static browser PASS alone."
+    }
+  ]
+}

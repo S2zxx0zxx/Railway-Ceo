@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "task": "C09",
   "basis": "96627fcd780dd0f6cbf146b69da12de23964602c",
-  "status": "NON_REGION_DRAFT_PREPARATION_IMPLEMENTED_UNVERIFIED__APPROVAL_AND_REFERENCE_BYTES_PENDING",
+  "status": "NON_REGION_DRAFT_PREPARATION_VERIFIED_IN_BOUNDED_SCOPE__FINAL_ACCEPTANCE_BLOCKED",
   "productionAccepted": false,
   "realGeographyProcessed": false,
   "source": {
@@ -499,9 +499,9 @@
     "layout": "map beneath overlays; compact HUD, side controls, bottom train drawer; sticky modal heading/actions, safe insets, scroll; no website navbar",
     "assetRule": "original or licensed; no source screenshot as game background; no raw evidence shipped",
     "samplesPending": [
-      "Owner-approved final main menu",
-      "Final locomotive render approval",
-      "Reference comparison"
+      "Owner visual approval",
+      "Final original train render direction/asset approval",
+      "Original reference comparison"
     ],
     "comparisonPending": "23 actual screenshot bytes not in current mounted named files; verify exact original manifest before visual comparison; no pixel-parity claim",
     "preview": {
@@ -537,7 +537,8 @@
       "referenceComparison": {
         "expected": 23,
         "verified": 0,
-        "reason": "Exact 936xx.jpg screenshot bytes not located in mounted files or archive; V5 manifest explicitly excludes them; focused Library/conversation title search returned none"
+        "supplemental": 7,
+        "reason": "Original bytes missing, supplemental map observations only"
       },
       "validation": {
         "specimenIds": 5,
@@ -545,7 +546,8 @@
         "script": false,
         "liveGameplay": false,
         "productionAsset": false,
-        "renderedBrowserTest": "NOT_RUN"
+        "renderedBrowserTest": "PASS_5_VIEWPORTS_STATIC_CONCEPT_ONLY",
+        "testedBlob": "3db139de264cfffde580cc966c926080b78c4cf4"
       }
     }
   },
@@ -575,6 +577,22 @@
     "mr": {
       "expected": 18,
       "covered": 18
+    },
+    "exactSourceTuples": {
+      "fields": "id, exact source label, original R-task IDs; UI additionally filename",
+      "gp": {
+        "matched": 35,
+        "canonicalSha256": "c1c051ba86ff2e2a93404118fb1be0952396e2312105491f2ef5a21d28607b4e"
+      },
+      "economy": {
+        "matched": 28,
+        "canonicalSha256": "d9be5366c8c5e24e6811ac903b8e57d851fb0ba16dcf4ddfa6abf59ee3aedc72"
+      },
+      "ui": {
+        "matched": 23,
+        "canonicalSha256": "f45310fe61e967bf0b48d94714a12e1c297c72a350d528b91e9dd7efa612bd56"
+      },
+      "method": "Python CSV extraction from reopened exact immutable V5, connector exact string equality against all sourceRows; not formula behavior tests."
     }
   },
   "sourceRows": {
