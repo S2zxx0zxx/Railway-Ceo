@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
   "task": "C09",
-  "basis": "3622d011f839a9e958f009ae5f19009289a69af1",
-  "status": "DRAFT_PREPARATION_NOT_OWNER_APPROVED",
+  "basis": "96627fcd780dd0f6cbf146b69da12de23964602c",
+  "status": "NON_REGION_DRAFT_PREPARATION_IMPLEMENTED_UNVERIFIED__APPROVAL_AND_REFERENCE_BYTES_PENDING",
   "productionAccepted": false,
   "realGeographyProcessed": false,
   "source": {
@@ -18,9 +18,8 @@
   "groups": [
     {
       "key": "territory",
-      "contract": "India-only supported pilot; Eastern Zone candidate; disclose unavailable regions; actual stations and base selection require approved graph and data rights. No invented map or count.",
+      "contract": "India-only supported pilot; Eastern Zone candidate; disclose unavailable regions; actual stations and base selection require approved graph and data rights. No invented map or count. GP-034 Locate selects train; terrain toggle changes rendering only.",
       "gp": [
-        "GP-002",
         "GP-013",
         "GP-025",
         "GP-034",
@@ -29,8 +28,6 @@
       "economy": [],
       "ui": [
         "UI-05",
-        "UI-06",
-        "UI-08",
         "UI-12"
       ],
       "mr": [
@@ -53,17 +50,16 @@
     },
     {
       "key": "onboarding",
-      "contract": "Guest-first company/name/difficulty/base and compatible starter choice, attainable first positive-margin route; operating rights are not real station ownership. INR minor units; initial funds, base, roster and starter parameters unset.",
+      "contract": "Guest-first company/name/difficulty/base and compatible starter choice, attainable first positive-margin route; operating rights are not real station ownership. INR minor units; initial funds, base, roster and starter parameters unset. GP-016 ownership changes atomic; GP-023 historical model values reference only; GP-021 published count not launch roster.",
       "gp": [
         "GP-014",
         "GP-015",
+        "GP-016",
         "GP-021",
-        "GP-023",
-        "GP-024"
+        "GP-023"
       ],
       "economy": [],
       "ui": [
-        "UI-01",
         "UI-02",
         "UI-03",
         "UI-04",
@@ -93,13 +89,9 @@
       "contract": "Canonical route/quote/dispatch/settlement; route licence charged atomically; existing route worker and one authoritative engine; configurable bulk cap, no promotion values adopted; no teleport or bypass.",
       "gp": [
         "GP-001",
+        "GP-002",
         "GP-003",
-        "GP-006",
         "GP-007",
-        "GP-011",
-        "GP-016",
-        "GP-020",
-        "GP-031",
         "GP-032",
         "GP-033"
       ],
@@ -108,11 +100,7 @@
         "UI-06",
         "UI-07",
         "UI-08",
-        "UI-09",
-        "UI-11",
-        "UI-12",
-        "UI-13",
-        "UI-17"
+        "UI-09"
       ],
       "mr": [],
       "stages": [
@@ -143,10 +131,7 @@
         "E02",
         "E03"
       ],
-      "ui": [
-        "UI-07",
-        "UI-10"
-      ],
+      "ui": [],
       "mr": [
         "MR-019",
         "MR-033"
@@ -165,7 +150,7 @@
       "key": "revenue",
       "contract": "Explicit fare classes/discount/cap, earned ticket receipts, delivered cargo once, capped delay penalty, refunds separate; missed revenue not an actual expense.",
       "gp": [
-        "GP-008"
+        "GP-020"
       ],
       "economy": [
         "E04",
@@ -174,8 +159,7 @@
         "E07"
       ],
       "ui": [
-        "UI-10",
-        "UI-11"
+        "UI-10"
       ],
       "mr": [],
       "stages": [
@@ -200,11 +184,7 @@
         "E09",
         "E10"
       ],
-      "ui": [
-        "UI-11",
-        "UI-18",
-        "UI-20"
-      ],
+      "ui": [],
       "mr": [
         "MR-021"
       ],
@@ -247,8 +227,10 @@
     },
     {
       "key": "operations",
-      "contract": "Separate track access/terminal charges, crew shifts and payroll paid once; wear bounded; service locks dispatch; depreciation noncash, disposal separately recorded.",
+      "contract": "Separate track access/terminal charges, crew shifts and payroll paid once; wear bounded; service locks dispatch; depreciation noncash, disposal separately recorded. GP-006 excludes out-of-service trains and GP-011 clears route before authorized relocation.",
       "gp": [
+        "GP-006",
+        "GP-011",
         "GP-017",
         "GP-019"
       ],
@@ -260,9 +242,7 @@
         "E16"
       ],
       "ui": [
-        "UI-13",
-        "UI-17",
-        "UI-23"
+        "UI-13"
       ],
       "mr": [
         "MR-023"
@@ -282,21 +262,18 @@
     },
     {
       "key": "incentives",
-      "contract": "Earned grants with program cap and window, seeded actual fare inspections/fines, diminishing campaign effects and expiry; no repeated claim.",
+      "contract": "Earned grants with program cap and window, seeded actual fare inspections/fines, diminishing campaign effects and expiry; no repeated claim. GP-008 belongs here; inspections alter bounded fare evasion and actual detections.",
       "gp": [
         "GP-004",
-        "GP-005"
+        "GP-005",
+        "GP-008"
       ],
       "economy": [
         "E17",
         "E18",
         "E19"
       ],
-      "ui": [
-        "UI-07",
-        "UI-10",
-        "UI-11"
-      ],
+      "ui": [],
       "mr": [
         "MR-024"
       ],
@@ -312,17 +289,15 @@
     },
     {
       "key": "liquidity",
-      "contract": "Ordinary lender offers; principal and interest separated; repayment schedule, credit, rounding and explicit overrun policy; unaffordable commands atomic reject.",
-      "gp": [],
+      "contract": "Ordinary lender offers; principal and interest separated; repayment schedule, credit, rounding and explicit overrun policy; unaffordable commands atomic reject. GP-031 rejects route creation if funds insufficient.",
+      "gp": [
+        "GP-031"
+      ],
       "economy": [
         "E20",
         "E21"
       ],
-      "ui": [
-        "UI-09",
-        "UI-11",
-        "UI-23"
-      ],
+      "ui": [],
       "mr": [
         "MR-025"
       ],
@@ -376,8 +351,7 @@
       ],
       "ui": [
         "UI-14",
-        "UI-22",
-        "UI-23"
+        "UI-22"
       ],
       "mr": [
         "MR-027"
@@ -405,10 +379,8 @@
         "E28"
       ],
       "ui": [
-        "UI-14",
         "UI-15",
-        "UI-16",
-        "UI-22"
+        "UI-16"
       ],
       "mr": [
         "MR-028",
@@ -455,9 +427,10 @@
     },
     {
       "key": "optional",
-      "contract": "First release guest/offline; no mandatory login, ads, billing, online alliances, real-money equity or fake online ranks; historical promotion and tourism caps reference only, optional activation requires explicit approval.",
+      "contract": "First release guest/offline; no mandatory login, ads, billing, online alliances, real-money equity or fake online ranks; historical promotion and tourism caps reference only, optional activation requires explicit approval. Tourism is reference-only candidate, not core launch requirement.",
       "gp": [
         "GP-018",
+        "GP-024",
         "GP-028",
         "GP-029"
       ],
@@ -526,42 +499,1107 @@
     "layout": "map beneath overlays; compact HUD, side controls, bottom train drawer; sticky modal heading/actions, safe insets, scroll; no website navbar",
     "assetRule": "original or licensed; no source screenshot as game background; no raw evidence shipped",
     "samplesPending": [
-      "main menu cover",
-      "original locomotive renders",
-      "map HUD mockup",
-      "route modal",
-      "data sheet"
+      "Owner-approved final main menu",
+      "Final locomotive render approval",
+      "Reference comparison"
     ],
-    "comparisonPending": "23 actual screenshot bytes not in current mounted named files; verify exact original manifest before visual comparison; no pixel-parity claim"
+    "comparisonPending": "23 actual screenshot bytes not in current mounted named files; verify exact original manifest before visual comparison; no pixel-parity claim",
+    "preview": {
+      "status": "CONCEPT_ONLY_NOT_APPROVED",
+      "file": "docs/railway/c09-visual/index.html",
+      "specimens": [
+        {
+          "id": "cover",
+          "type": "original vector menu composition"
+        },
+        {
+          "id": "locomotives",
+          "type": "two original fictional vector locomotive concepts, not final 3D renders"
+        },
+        {
+          "id": "map-hud",
+          "type": "synthetic nongeographic map layout"
+        },
+        {
+          "id": "route-modal",
+          "type": "disabled quote-dependent creation mockup"
+        },
+        {
+          "id": "finance-sheet",
+          "type": "empty-state accounting mockup"
+        }
+      ],
+      "origin": "New original code-authored SVG/CSS; no external imagery, proprietary APK content or actual geography",
+      "creator": "ChatGPT-authored for Railway CEO C09",
+      "rights": "Owner review required before production adoption; no third-party art/fonts embedded",
+      "dimensions": "Responsive HTML/CSS; inline SVG locomotive 320x150 and map 320x280 viewBoxes",
+      "approval": null,
+      "referenceComparison": {
+        "expected": 23,
+        "verified": 0,
+        "reason": "Exact 936xx.jpg screenshot bytes not located in mounted files or archive; V5 manifest explicitly excludes them; focused Library/conversation title search returned none"
+      },
+      "validation": {
+        "specimenIds": 5,
+        "externalRequests": false,
+        "script": false,
+        "liveGameplay": false,
+        "productionAsset": false,
+        "renderedBrowserTest": "NOT_RUN"
+      }
+    }
   },
   "validation": {
     "coverage": {
       "gp": {
         "expected": 35,
-        "covered": 35,
+        "unique": 35,
         "missing": [],
-        "unexpected": []
+        "duplicate": []
       },
       "economy": {
         "expected": 28,
-        "covered": 28,
+        "unique": 28,
         "missing": [],
-        "unexpected": []
+        "duplicate": []
       },
       "ui": {
         "expected": 23,
-        "covered": 23,
+        "unique": 23,
         "missing": [],
-        "unexpected": []
-      },
-      "mr": {
-        "expected": 18,
-        "covered": 18,
-        "missing": [],
-        "unexpected": []
+        "duplicate": []
       }
     },
     "existingPathsVerified": 22,
-    "method": "exact ID coverage and current Git tree path existence; no semantic runtime acceptance or gameplay test claim"
-  }
+    "method": "Source labels and original task IDs transcribed against reopened exact CSV; unique single group coverage checked; no runtime acceptance.",
+    "mr": {
+      "expected": 18,
+      "covered": 18
+    }
+  },
+  "sourceRows": {
+    "gp": [
+      {
+        "id": "GP-001",
+        "name": "Route editor",
+        "originalTasks": [
+          "R10",
+          "R43"
+        ],
+        "group": "routing",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-002",
+        "name": "Track graph",
+        "originalTasks": [
+          "R10",
+          "R43"
+        ],
+        "group": "routing",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-003",
+        "name": "Dispatch",
+        "originalTasks": [
+          "R33",
+          "R34"
+        ],
+        "group": "routing",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-004",
+        "name": "Subsidy",
+        "originalTasks": [
+          "R27"
+        ],
+        "group": "incentives",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-005",
+        "name": "Subsidy",
+        "originalTasks": [
+          "R27"
+        ],
+        "group": "incentives",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-006",
+        "name": "Fleet state",
+        "originalTasks": [
+          "R36"
+        ],
+        "group": "operations",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-007",
+        "name": "Bulk dispatch",
+        "originalTasks": [
+          "R34"
+        ],
+        "group": "routing",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-008",
+        "name": "Ticket inspection",
+        "originalTasks": [
+          "R27"
+        ],
+        "group": "incentives",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-009",
+        "name": "Diesel economy",
+        "originalTasks": [
+          "R23",
+          "R24"
+        ],
+        "group": "energy",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-010",
+        "name": "Electric economy",
+        "originalTasks": [
+          "R23",
+          "R24"
+        ],
+        "group": "energy",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-011",
+        "name": "Parking",
+        "originalTasks": [
+          "R36"
+        ],
+        "group": "operations",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-012",
+        "name": "IPO",
+        "originalTasks": [
+          "R30",
+          "R45"
+        ],
+        "group": "company",
+        "scope": "LOCAL_SIMULATED_IPO; reciprocal online investment deferred"
+      },
+      {
+        "id": "GP-013",
+        "name": "World map",
+        "originalTasks": [
+          "R42"
+        ],
+        "group": "territory",
+        "scope": "INDIA_ONLY; worldwide deferred"
+      },
+      {
+        "id": "GP-014",
+        "name": "Difficulty",
+        "originalTasks": [
+          "R31"
+        ],
+        "group": "onboarding",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-015",
+        "name": "Fleet types",
+        "originalTasks": [
+          "R12",
+          "R23"
+        ],
+        "group": "onboarding",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-016",
+        "name": "Fleet trading",
+        "originalTasks": [
+          "R12",
+          "R43"
+        ],
+        "group": "onboarding",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-017",
+        "name": "Staff",
+        "originalTasks": [
+          "R25",
+          "R44"
+        ],
+        "group": "operations",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-018",
+        "name": "Alliances",
+        "originalTasks": [
+          "R45"
+        ],
+        "group": "optional",
+        "scope": "DEFER_ONLINE_ALLIANCES; no fake social player data"
+      },
+      {
+        "id": "GP-019",
+        "name": "Maintenance",
+        "originalTasks": [
+          "R26",
+          "R36"
+        ],
+        "group": "operations",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-020",
+        "name": "Economy",
+        "originalTasks": [
+          "R12",
+          "R22"
+        ],
+        "group": "revenue",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-021",
+        "name": "Fleet catalogue",
+        "originalTasks": [
+          "R12",
+          "R46"
+        ],
+        "group": "onboarding",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-022",
+        "name": "Achievements",
+        "originalTasks": [
+          "R31",
+          "R45"
+        ],
+        "group": "progression",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-023",
+        "name": "Train spec example",
+        "originalTasks": [
+          "R12"
+        ],
+        "group": "onboarding",
+        "scope": "REFERENCE_ONLY historical specs; independent catalog"
+      },
+      {
+        "id": "GP-024",
+        "name": "Tourism fleet",
+        "originalTasks": [
+          "R12",
+          "R31"
+        ],
+        "group": "optional",
+        "scope": "REFERENCE_ONLY cap; tourism optional after core scope review"
+      },
+      {
+        "id": "GP-025",
+        "name": "Map visuals",
+        "originalTasks": [
+          "R42"
+        ],
+        "group": "territory",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-026",
+        "name": "Seasonal demand",
+        "originalTasks": [
+          "R21",
+          "R45"
+        ],
+        "group": "demand",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-027",
+        "name": "Speed booster",
+        "originalTasks": [
+          "R32",
+          "R45"
+        ],
+        "group": "progression",
+        "scope": "LOCAL_BOOST_CANDIDATE; no store promotion copied"
+      },
+      {
+        "id": "GP-028",
+        "name": "Reward ads",
+        "originalTasks": [
+          "R48"
+        ],
+        "group": "optional",
+        "scope": "DEFER_ADS until explicit authorization"
+      },
+      {
+        "id": "GP-029",
+        "name": "Reward ads",
+        "originalTasks": [
+          "R48"
+        ],
+        "group": "optional",
+        "scope": "DEFER_ADS until explicit authorization"
+      },
+      {
+        "id": "GP-030",
+        "name": "Guest saves",
+        "originalTasks": [
+          "R39",
+          "R47"
+        ],
+        "group": "transfer",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-031",
+        "name": "Route economy validation",
+        "originalTasks": [
+          "R28",
+          "R34"
+        ],
+        "group": "liquidity",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-032",
+        "name": "Circle lines",
+        "originalTasks": [
+          "R10",
+          "R36"
+        ],
+        "group": "routing",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-033",
+        "name": "Train modification",
+        "originalTasks": [
+          "R12",
+          "R10",
+          "R43"
+        ],
+        "group": "routing",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-034",
+        "name": "Map navigation",
+        "originalTasks": [
+          "R42"
+        ],
+        "group": "territory",
+        "scope": "CORE_INDEPENDENT_ADAPTATION; validate balance and scope"
+      },
+      {
+        "id": "GP-035",
+        "name": "Coverage",
+        "originalTasks": [
+          "R19",
+          "R42"
+        ],
+        "group": "territory",
+        "scope": "INDIA_SUPPORTED_REGION_DISCLOSURE"
+      }
+    ],
+    "economy": [
+      {
+        "id": "E01",
+        "name": "OD demand",
+        "originalTasks": [
+          "R21"
+        ],
+        "group": "demand",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E02",
+        "name": "Market share",
+        "originalTasks": [
+          "R21"
+        ],
+        "group": "demand",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E03",
+        "name": "Boarding",
+        "originalTasks": [
+          "R21"
+        ],
+        "group": "demand",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E04",
+        "name": "Ticket price",
+        "originalTasks": [
+          "R22"
+        ],
+        "group": "revenue",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E05",
+        "name": "Ticket revenue",
+        "originalTasks": [
+          "R22"
+        ],
+        "group": "revenue",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E06",
+        "name": "Cargo revenue",
+        "originalTasks": [
+          "R22"
+        ],
+        "group": "revenue",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E07",
+        "name": "Delay penalty",
+        "originalTasks": [
+          "R22"
+        ],
+        "group": "revenue",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E08",
+        "name": "Diesel energy",
+        "originalTasks": [
+          "R23"
+        ],
+        "group": "energy",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E09",
+        "name": "Electricity",
+        "originalTasks": [
+          "R23"
+        ],
+        "group": "energy",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E10",
+        "name": "Energy cost",
+        "originalTasks": [
+          "R23"
+        ],
+        "group": "energy",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E11",
+        "name": "Dynamic market",
+        "originalTasks": [
+          "R24"
+        ],
+        "group": "market",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E12",
+        "name": "Track access",
+        "originalTasks": [
+          "R25"
+        ],
+        "group": "operations",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E13",
+        "name": "Payroll",
+        "originalTasks": [
+          "R25"
+        ],
+        "group": "operations",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E14",
+        "name": "Wear",
+        "originalTasks": [
+          "R25"
+        ],
+        "group": "operations",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E15",
+        "name": "Maintenance",
+        "originalTasks": [
+          "R26"
+        ],
+        "group": "operations",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E16",
+        "name": "Depreciation",
+        "originalTasks": [
+          "R26"
+        ],
+        "group": "operations",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E17",
+        "name": "Subsidy",
+        "originalTasks": [
+          "R27"
+        ],
+        "group": "incentives",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E18",
+        "name": "Fare evasion",
+        "originalTasks": [
+          "R27"
+        ],
+        "group": "incentives",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E19",
+        "name": "Marketing",
+        "originalTasks": [
+          "R27"
+        ],
+        "group": "incentives",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E20",
+        "name": "Loan",
+        "originalTasks": [
+          "R28"
+        ],
+        "group": "liquidity",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E21",
+        "name": "Liquidity",
+        "originalTasks": [
+          "R28"
+        ],
+        "group": "liquidity",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E22",
+        "name": "Ledger",
+        "originalTasks": [
+          "R29"
+        ],
+        "group": "accounting",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E23",
+        "name": "Profit",
+        "originalTasks": [
+          "R29"
+        ],
+        "group": "accounting",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E24",
+        "name": "Inflation",
+        "originalTasks": [
+          "R30"
+        ],
+        "group": "company",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E25",
+        "name": "Expansion",
+        "originalTasks": [
+          "R30"
+        ],
+        "group": "company",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E26",
+        "name": "Company equity",
+        "originalTasks": [
+          "R30"
+        ],
+        "group": "company",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E27",
+        "name": "Progression",
+        "originalTasks": [
+          "R31"
+        ],
+        "group": "progression",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      },
+      {
+        "id": "E28",
+        "name": "Bankruptcy",
+        "originalTasks": [
+          "R31"
+        ],
+        "group": "progression",
+        "formulaAuthority": "Immutable V4/V5 economy CSV; not replaced by draft values"
+      }
+    ],
+    "ui": [
+      {
+        "id": "UI-01",
+        "filename": "93608.jpg",
+        "name": "Guest/login",
+        "originalTasks": [
+          "R45",
+          "R47"
+        ],
+        "group": "transfer",
+        "acceptance": "Guest offline; optional Google; help/language",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-02",
+        "filename": "93610.jpg",
+        "name": "Create company",
+        "originalTasks": [
+          "R12",
+          "R31",
+          "R43",
+          "R47"
+        ],
+        "group": "onboarding",
+        "acceptance": "Name/base/difficulty; starter reachable",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-03",
+        "filename": "93612.jpg",
+        "name": "Electric starter",
+        "originalTasks": [
+          "R12",
+          "R43",
+          "R46"
+        ],
+        "group": "onboarding",
+        "acceptance": "Specs and compatible selection",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-04",
+        "filename": "93613.jpg",
+        "name": "Diesel starter",
+        "originalTasks": [
+          "R12",
+          "R43",
+          "R46"
+        ],
+        "group": "onboarding",
+        "acceptance": "Specs and compatible selection",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-05",
+        "filename": "93615.jpg",
+        "name": "Map home",
+        "originalTasks": [
+          "R19",
+          "R42",
+          "R44"
+        ],
+        "group": "territory",
+        "acceptance": "Offline India pan/zoom/HUD/controls",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-06",
+        "filename": "93617.jpg",
+        "name": "Destination selection",
+        "originalTasks": [
+          "R09",
+          "R10",
+          "R42",
+          "R43"
+        ],
+        "group": "routing",
+        "acceptance": "Valid path suggestion; PAX/freight lock",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-07",
+        "filename": "93618.jpg",
+        "name": "Passenger route",
+        "originalTasks": [
+          "R09",
+          "R10",
+          "R21",
+          "R27",
+          "R42"
+        ],
+        "group": "routing",
+        "acceptance": "Distance/stops/demand/time/subsidy; valid toggles",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-08",
+        "filename": "93619.jpg",
+        "name": "Alternate track preview",
+        "originalTasks": [
+          "R09",
+          "R10",
+          "R42"
+        ],
+        "group": "routing",
+        "acceptance": "Distinct feasible paths/map focus",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-09",
+        "filename": "93620.jpg",
+        "name": "New route modal",
+        "originalTasks": [
+          "R10",
+          "R28",
+          "R34",
+          "R43"
+        ],
+        "group": "routing",
+        "acceptance": "Name/color/licence, stop strip, atomic create",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-10",
+        "filename": "93621.jpg",
+        "name": "Ticketing continued",
+        "originalTasks": [
+          "R22",
+          "R27",
+          "R43"
+        ],
+        "group": "revenue",
+        "acceptance": "Classes, inspectors, fines, auto-set, validation",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-11",
+        "filename": "93623.jpg",
+        "name": "Departure summary",
+        "originalTasks": [
+          "R29",
+          "R34",
+          "R35",
+          "R43",
+          "R44"
+        ],
+        "group": "accounting",
+        "acceptance": "Itemized receipts/energy; missed revenue separate",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-12",
+        "filename": "93624.jpg",
+        "name": "Active map",
+        "originalTasks": [
+          "R33",
+          "R42"
+        ],
+        "group": "territory",
+        "acceptance": "Colored paths and correct positions",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-13",
+        "filename": "93622.jpg",
+        "name": "Train management",
+        "originalTasks": [
+          "R36",
+          "R43"
+        ],
+        "group": "operations",
+        "acceptance": "Depart/service/stops/reroute/park/terminus, valid counts",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-14",
+        "filename": "93628.jpg",
+        "name": "Company highscore",
+        "originalTasks": [
+          "R30",
+          "R31",
+          "R45"
+        ],
+        "group": "company",
+        "acceptance": "Simulated rankings labeled and filters",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-15",
+        "filename": "93629.jpg",
+        "name": "Checklist top",
+        "originalTasks": [
+          "R31",
+          "R45"
+        ],
+        "group": "progression",
+        "acceptance": "One-time claim and unfinished tasks",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-16",
+        "filename": "93630.jpg",
+        "name": "Checklist continued",
+        "originalTasks": [
+          "R31",
+          "R45"
+        ],
+        "group": "progression",
+        "acceptance": "Advanced and finished milestones",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-17",
+        "filename": "93631.jpg",
+        "name": "Yard",
+        "originalTasks": [
+          "R12",
+          "R36",
+          "R43"
+        ],
+        "group": "onboarding",
+        "acceptance": "Fleet/routes/order, filters/capacity/freight lock",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-18",
+        "filename": "93634.jpg",
+        "name": "Electricity capacity",
+        "originalTasks": [
+          "R23",
+          "R24",
+          "R44"
+        ],
+        "group": "market",
+        "acceptance": "Capacity/prepaid holding/quantity/cost",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-19",
+        "filename": "93633.jpg",
+        "name": "Fuel price history",
+        "originalTasks": [
+          "R24",
+          "R44"
+        ],
+        "group": "market",
+        "acceptance": "Actual history/countdown/consultant",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-20",
+        "filename": "93632.jpg",
+        "name": "Fuel capacity",
+        "originalTasks": [
+          "R23",
+          "R24",
+          "R44"
+        ],
+        "group": "market",
+        "acceptance": "Tank holdings/capacity/atomic purchase",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-21",
+        "filename": "93635.jpg",
+        "name": "Spot price history",
+        "originalTasks": [
+          "R24",
+          "R44"
+        ],
+        "group": "market",
+        "acceptance": "Locked quantity/price, chart/expiry",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-22",
+        "filename": "93636.jpg",
+        "name": "IPO eligibility",
+        "originalTasks": [
+          "R30",
+          "R31",
+          "R44",
+          "R45"
+        ],
+        "group": "company",
+        "acceptance": "Fictional IPO gates/no real money",
+        "referenceBytesVerified": false
+      },
+      {
+        "id": "UI-23",
+        "filename": "93637.jpg",
+        "name": "Finance summary",
+        "originalTasks": [
+          "R29",
+          "R30",
+          "R44"
+        ],
+        "group": "accounting",
+        "acceptance": "7-day ledger results/filter/cash vs profit",
+        "referenceBytesVerified": false
+      }
+    ]
+  },
+  "decisionRegister": [
+    {
+      "id": "P01",
+      "topic": "Territory and coverage",
+      "status": "SOURCE_FIXED",
+      "policy": "India-only; Eastern Zone source candidate; no worldwide release; no fictitious real map.",
+      "requiredEvidence": "C01 actual geography/territorial approval, actual region/base data",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P02",
+      "topic": "Difficulty",
+      "status": "SOURCE_FIXED_WITH_CALIBRATION_PENDING",
+      "policy": "Easy/Realism separate immutable configs; neither bypasses known compatibility; explicit simplifications only.",
+      "requiredEvidence": "Owner-approved profile values and 30/90-day outcome targets",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P03",
+      "topic": "Company and starter",
+      "status": "PROPOSED_PENDING",
+      "policy": "Guest-first name/base/difficulty; validated compatible starter; first route attainable without infinite grants.",
+      "requiredEvidence": "Actual supported base, catalog and starting budget/price; no assumed numbers",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P04",
+      "topic": "Demand/fare/freight",
+      "status": "PROPOSED_PENDING",
+      "policy": "E01–07 exact formula contracts; recurring demand conservation, fare classes and unique delivery; atomic reservations.",
+      "requiredEvidence": "Approved references/elasticity/replenishment, fares, caps and cargo rates",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P05",
+      "topic": "Energy/spot/capacity",
+      "status": "PROPOSED_PENDING",
+      "policy": "E08–11 separate mL/Wh, locked prices, seeded bounded market; prepaid electricity per V5, no retroactive rate change.",
+      "requiredEvidence": "Exact contract stock-draw/commitment semantics, capacity/cost, consultant policy and calibration",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P06",
+      "topic": "Access/payroll/wear/service",
+      "status": "PROPOSED_PENDING",
+      "policy": "E12–16 charges, one-time payroll, maintenance locks and noncash depreciation.",
+      "requiredEvidence": "Region/access rates, crew assignments/shift policy, maintenance intervals, residual/useful life",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P07",
+      "topic": "Subsidy/inspection/marketing",
+      "status": "PROPOSED_PENDING",
+      "policy": "E17–19 capped eligible grant, actual seeded detections, diminishing expiring campaigns.",
+      "requiredEvidence": "Eligibility, budget/grant rate, fine/campaign parameters",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P08",
+      "topic": "Debt/tax/accounting",
+      "status": "PROPOSED_PENDING",
+      "policy": "E20–23 balanced journal, explicit principal/interest, reserved cash; missed revenue not expense.",
+      "requiredEvidence": "Loan terms, credit/rounding/overrun, tax included/excluded and ordering decision",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P09",
+      "topic": "Inflation/ROI/IPO/rivals",
+      "status": "SOURCE_FIXED_WITH_CALIBRATION_PENDING",
+      "policy": "E24–26 fictional local equity/rank labeled simulated, losses allowed, no real-money trading.",
+      "requiredEvidence": "Thresholds, price bands, issuance/dilution, NPC investment scope and inflation coefficients",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P10",
+      "topic": "Progression/insolvency",
+      "status": "PROPOSED_PENDING",
+      "policy": "E27–28 earned once, reliability/liquidity/milestones, grace/restructuring/liquidation/restart; no silent cash creation.",
+      "requiredEvidence": "Reward/event thresholds, grace and restructuring policy; optional local boost approval",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P11",
+      "topic": "Guest save and transfer",
+      "status": "PROPOSED_PENDING",
+      "policy": "Separate rail DB; versioned checksum envelope; device-bound reference behavior not copied; no fake encryption.",
+      "requiredEvidence": "Authenticated portable transfer vs device-bound release decision and 2-device proof",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P12",
+      "topic": "Optional systems",
+      "status": "SOURCE_FIXED_OWNER_CONFIRMATION_PENDING",
+      "policy": "Ads/billing/online alliances/social disabled; no fake login/leaderboard. Tourism historical reference only.",
+      "requiredEvidence": "Explicit release scope confirmation; optional earned boost decision",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P13",
+      "topic": "Visual direction",
+      "status": "PROPOSED_PENDING",
+      "policy": "Original portrait-first theme; cover, vector locomotive concepts, map, route and finance specimens.",
+      "requiredEvidence": "Owner visual approval; 23 reference bytes missing; later action/device QA",
+      "approvedValue": null,
+      "ownerDecision": null
+    },
+    {
+      "id": "P14",
+      "topic": "Identity and rights",
+      "status": "PROPOSED_PENDING",
+      "policy": "Working Railway CEO title; no inherited APK/QA brand or proprietary assets.",
+      "requiredEvidence": "Final app name/package/version/rights/signing; C41/C43",
+      "approvedValue": null,
+      "ownerDecision": null
+    }
+  ]
 }

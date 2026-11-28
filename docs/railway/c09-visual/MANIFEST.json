@@ -1,0 +1,44 @@
+{
+  "status": "CONCEPT_ONLY_NOT_APPROVED",
+  "file": "docs/railway/c09-visual/index.html",
+  "specimens": [
+    {
+      "id": "cover",
+      "type": "original vector menu composition"
+    },
+    {
+      "id": "locomotives",
+      "type": "two original fictional vector locomotive concepts, not final 3D renders"
+    },
+    {
+      "id": "map-hud",
+      "type": "synthetic nongeographic map layout"
+    },
+    {
+      "id": "route-modal",
+      "type": "disabled quote-dependent creation mockup"
+    },
+    {
+      "id": "finance-sheet",
+      "type": "empty-state accounting mockup"
+    }
+  ],
+  "origin": "New original code-authored SVG/CSS; no external imagery, proprietary APK content or actual geography",
+  "creator": "ChatGPT-authored for Railway CEO C09",
+  "rights": "Owner review required before production adoption; no third-party art/fonts embedded",
+  "dimensions": "Responsive HTML/CSS; inline SVG locomotive 320x150 and map 320x280 viewBoxes",
+  "approval": null,
+  "referenceComparison": {
+    "expected": 23,
+    "verified": 0,
+    "reason": "Exact 936xx.jpg screenshot bytes not located in mounted files or archive; V5 manifest explicitly excludes them; focused Library/conversation title search returned none"
+  },
+  "validation": {
+    "specimenIds": 5,
+    "externalRequests": false,
+    "script": false,
+    "liveGameplay": false,
+    "productionAsset": false,
+    "renderedBrowserTest": "NOT_RUN"
+  }
+}

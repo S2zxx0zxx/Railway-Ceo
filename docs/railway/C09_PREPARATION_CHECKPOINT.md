@@ -1,0 +1,19 @@
+# C09 — non-region-dependent preparation checkpoint
+
+Basis: 96627fcd780dd0f6cbf146b69da12de23964602c. Owner instruction: finish C09 to final acceptance before START C10; no automatic next task. Actual C09 remains NOT_STARTED in acceptance ledger, with bounded draft preparation implemented. Do not infer approval from the START instruction.
+
+## Source reconciliation
+- Fresh container re-read: master ZIP SHA256 3a81934f8ec798af7128d968d58ca059e43d7c99421dd3e43f619e8543795154; V4 ebd171202005b8a680540c7f9add297298feb69ea11acc1b36f5c86c46b9f4ea (3059 file members); V5 ba177fb4ecbc7247696459e4794fec878adf2c0f0b6ebc07903339653376e41d (15 file members); all CRC clean. V4/V5 GP/E/task ledger bytes equal, hashes 34481b87632ad0fb48efe0ec457e1078443d73be20072dd7962ef0dbcc98063b / d634a4f5a3e3bb8d0787365d4ff2318cf624171eda9e957f79c1fe7de8c78a87 / aa768a3f7e6c5d57ca6334e5a59ec4850d15d136f27ab687e5a0b681a09422b3. V5 UI SHA 694a41d063481df58a13c6feddc91b58ea43660374b199d534ff90ad688b1481 and scope SHA efb8494acfa819fdd4c1b23e845de910136b4ab9cb0606019865b3ffb1fdaaa9. V5 master SHA 59cbcf1dd381a69362f1de9daf27e2dc1b0bcdd8114a2f45c37b1c8cefefd4fa.
+- Corrected prior coverage-only grouping. GP-008 inspection → incentives, GP-016 fleet trading → catalog/onboarding, GP-006/011 → operations, GP-031 → liquidity, GP-034 → territory, GP-024 → optional. UI-11 → accounting, UI-18–21 → market, UI-23 → accounting. Full 35 GP, 28 E, 23 UI labels and original R task IDs now explicit, not just counts. All 18 MR retained. Source table remains authority; formulas never replaced by invented values.
+- Exact reference bytes 0/23 located in current mounted files (hash scan), no matching member in either immutable ZIP; V5 INPUT_MANIFEST says images excluded. Focused filename search in Library/conversation yielded no results. Not a proof that user has lost files. Do not claim actual screenshot comparison. Use only proposed V5 composition.
+
+## Deliverables
+[C09_POLICY_CROSSWALK.json](C09_POLICY_CROSSWALK.json) includes 14 decision records, source labels, stage/path links, scope dispositions and explicit approval/null evidence. [Preview](c09-visual/index.html) includes original main menu, two fictional vector locomotive concepts, synthetic map HUD, route modal and finance sheet. [Specimen manifest](c09-visual/MANIFEST.json) records origin and limits. No final 3D art, no actual gameplay, no live figures or geographic claims. Visual source is static mockup; not connected to app or packaged as game assets. Owner visual approval and actual screenshot comparison required before final visual direction acceptance. Use C36 for final catalog render production.
+
+## Required before C09 final acceptance
+- Owner review P01–P14; confirm draft direction and choices, provide or approve calibrated coefficients/inputs with provenance, not hidden source values. No numeric policy has been approved. Actual region-dependent base/starter and demand/route inputs need C01/C03. No guessed values, no source APK asset copying.
+- Recover 23 exact reference JPGs from V5 manifest and verify hashes; review composition, not pixel-copy; approve visual specimens and final brand direction. Final 3D model sample required if owner requires that render style; vector concept alone not final artwork.
+- Preserve real geography, physical Android, five C07 discrepancies and remaining prior verification gates; C10 HOLD until C09 accepted, per latest owner instruction. No merge/release/R54. Original R ledger unchanged; C09 draft is supplemental, no artificial PASS count.
+
+## Verification scope
+Fresh container archive hashes/CRC and row labels read. JS structural checks: GP 35/E 28/UI 23 exactly once, five visual specimen IDs, no scripts/network dependencies, 14 decision records; source code review only, no live browser render or gameplay tests. Resulting CI pending until checked. Actual final acceptance NOT claimed.
