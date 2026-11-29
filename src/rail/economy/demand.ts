@@ -123,7 +123,7 @@ function partialQuantities(t:Trip):Map<string,number>{
   const n=q.get(c.bucketId);if(n===undefined||n>c.allocated||(n>0&&c.alightIndex>e!.stopIndex))fail('invalid delivered claim quantity or stop');
   delivered+=BigInt(n!);released+=BigInt(c.allocated-n!);
  }
- if(delivered===0n||released===0n)fail('partial outcome requires both delivered and released quantities');
+ if(delivered===0n||released===0n&&e!.stopIndex===t.stopIds.length-1)fail('partial outcome requires delivery and an unfinished route or released quantities');
  return q;
 }
 export function deliveredDemandQuantity(t:DemandBook['trips'][number],bucketId:string):number{

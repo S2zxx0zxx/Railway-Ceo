@@ -14,7 +14,8 @@ const reference=object({catalogId:id,catalogRevision:positive,catalogSha256:sha2
 const fare=object({baseMinor:minor,rateMinorPerKm:minor,discountBps:basisPoints,capMinor:minor});
 export const routeSettings=object({name:text(80),color:text(7,/^#[0-9a-f]{6}$/),serviceId:id,fares:distinct(list(object({classId:id,policy:fare}),0,128),x=>x.classId),inspection:object({mode:enumeration(['none','configured']),checkedBps:basisPoints,collectedBps:basisPoints})});
 const settings=(v:unknown,p='settings')=>{const s=routeSettings(v,p);s.fares.sort((a,b)=>order(a.classId,b.classId));if(s.inspection.mode==='none'&&(s.inspection.checkedBps||s.inspection.collectedBps))fail('disabled inspection must have zero coverage');return s;};
-const descriptor=object({routeId:id,version:positive,settings,catalogReference:reference,request:canonicalRequest,route:(v,p='route')=>structuredClone(record(v,p)),routeSha256:sha256,requestSha256:sha256,distanceM:positive,expectedDurationS:positive});
+function stable(v:unknown):unknown{if(Array.isArray(v))return v.map(stable);if(v!==null&&typeof v==='object'){const r=record(v,'route JSON');return Object.fromEntries(Object.keys(r).sort(order).map(k=>[k,stable(r[k])]));}return v;}
+const descriptor=object({routeId:id,version:positive,settings,catalogReference:reference,request:canonicalRequest,route:(v,p='route')=>stable(record(v,p)) as Record<string,unknown>,routeSha256:sha256,requestSha256:sha256,distanceM:positive,expectedDurationS:positive});
 const quoteBody={schemaVersion:version1,quoteId:id,operation:enumeration(['create','edit']),expectedRouteRevision:integer,expectedAccountingRevision:integer,accountingSha256:sha256,policySha256:sha256,issuedAtSimS:integer,expiresAtSimS:integer,feeMinor:minor,descriptor};
 export const routeQuote=object({...quoteBody,quoteSha256:sha256});
 const put=object({type:enumeration(['put']),eventId:id,atSimS:integer,quote:routeQuote});
