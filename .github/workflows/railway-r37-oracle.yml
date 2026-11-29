@@ -1,10 +1,11 @@
 name: R37 pinned ALTRIOS research oracle
 on:
   push:
-    branches: [feat/railway-manager-v5]
+    branches: [feat/railway-manager-v5, feat/railway-c10-catalog-preparation]
     paths:
       - 'tools/calibration/altrios/**'
       - 'tests/railway-r37.test.ts'
+      - 'tests/railway-c27.test.ts'
       - '.github/workflows/railway-r37-oracle.yml'
   workflow_dispatch:
 permissions:
@@ -75,6 +76,11 @@ jobs:
           python -m pip install "$RUNNER_TEMP"/r37-wheels/*.whl
           python -m pip freeze --all | tee "$RUNNER_TEMP/r37-evidence/python-freeze.txt"
           python -m pip check
+      - name: Recover exact pinned missing workbook in isolated wheel
+        shell: bash
+        run: |
+          set -euo pipefail
+          python tools/calibration/altrios/recover_resource.py --checkout _r37_oracle --out "$RUNNER_TEMP/r37-evidence" 2>&1 | tee "$RUNNER_TEMP/r37-evidence/resource-recovery.log"
       - name: Official Python tests and small corridor demo
         shell: bash
         working-directory: _r37_oracle
@@ -100,7 +106,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          R37_ORACLE_DIR="$RUNNER_TEMP/r37-evidence/results" npx vitest run tests/railway-r37.test.ts 2>&1 | tee "$RUNNER_TEMP/r37-evidence/comparison.log"
+          R37_ORACLE_DIR="$RUNNER_TEMP/r37-evidence/results" npx vitest run tests/railway-r37.test.ts tests/railway-c27.test.ts 2>&1 | tee "$RUNNER_TEMP/r37-evidence/comparison.log"
       - name: Hash evidence
         if: always()
         shell: bash
