@@ -136,7 +136,7 @@ export function evaluateExpansionScenario(input:unknown){
 }
 function completeSources(v:Awaited<ReturnType<typeof inspectAccountingBook>>,c:AccountingSources){
   const p=v.pending;
-  return !(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length)&&!inspectOperatingBook(c.catalog,c.operations).maintenance.some(t=>t.asset===null);
+  return !(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)&&!inspectOperatingBook(c.catalog,c.operations).maintenance.some(t=>t.asset===null);
 }
 export async function evaluatePurchase(input:unknown,c:AccountingSources,scenario:unknown){
   const x=await inspectAccountingBook(input,c),result=evaluateExpansionScenario(scenario),free=BigInt(x.liquidityView.availableCashMinor),cost=BigInt(result.capexMinor);
@@ -184,7 +184,7 @@ export async function valueCompany(input:unknown,c:AccountingSources,request:unk
   const q=equityRequest(request),o=decodeOperatingBook(c.catalog,c.operations);
   if(o.companyId!==q.companyId)fail('company identity mismatch');
   const v=await inspectAccountingBook(input,c),p=v.pending,l=v.liquidityView;
-  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length)fail('unrecognized accounting sources');
+  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)fail('unrecognized accounting sources');
   if(inspectOperatingBook(c.catalog,o).maintenance.some(t=>t.asset===null))fail('unconfigured asset basis');
   const bal=(accountId:string)=>BigInt(v.balances.find(x=>x.accountId===accountId)?.debitBalanceMinor??fail('missing ledger account'));
   const cash=bal('cash'),inventory=bal('energy-inventory'),basis=bal('train-assets'),accumulated=-bal('accumulated-depreciation'),principal=-bal('loan-principal'),interest=-bal('interest-payable');

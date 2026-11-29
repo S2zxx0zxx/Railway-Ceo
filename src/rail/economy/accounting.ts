@@ -9,6 +9,7 @@ import { decodeEnergyMarket, inspectEnergyMarket } from './market';
 import { decodeOperatingBook, inspectOperatingBook } from './operations';
 import { decodeIncentiveBook, inspectIncentiveBook } from './incentives';
 import {decodeFictionalEquityBook,inspectFictionalEquityBook} from './equity';
+import {decodeLicensedRouteBook,inspectLicensedRoutes} from '../dispatch/route-book';
 import { createLiquidityBook, applyLiquidityEvent, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow, type LiquidityBook } from './liquidity';
 import { basisPoints } from '../../domain/units';
 import type { RollingStockCatalog } from '../catalog';
@@ -20,13 +21,14 @@ const signed=(n:bigint)=>signedMinor(String(n));
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}return v as ReadonlyTree<T>;}
 async function digest(v:unknown){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(v)));return sha256(Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join(''));}
-const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense'] as const;
+const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense','route-licence'] as const;
 const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
 const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss'] as const;
 type Account=typeof accounts[number];
 const financingPolicy=decodeFinancingPolicy;
 const advance=object({type:enumeration(['advance']),atSimS:seconds});
+const routeLicence=object({type:enumeration(['route-licence']),atSimS:seconds,eventId:id});
 const equityIssue=object({type:enumeration(['equity-issue']),atSimS:seconds,eventId:id});
 const borrow=decodeBorrowEvent;
 const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountMinor:minor});
@@ -47,7 +49,7 @@ const reclassify=object({type:enumeration(['reclassify']),atSimS:seconds,from:ex
 const reverse=object({type:enumeration(['reverse']),atSimS:seconds,targetCommandId:id,reasonId:id});
 function action(v:unknown,path='action'){
   switch(record(v,path).type){
-    case 'equity-issue':return equityIssue(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
+    case 'route-licence':return routeLicence(v,path);case 'equity-issue':return equityIssue(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
     case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'maintenance':return service(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
@@ -59,8 +61,8 @@ const transaction=object({commandId:id,action,payloadSha256:sha256});
 const book=object({schemaVersion:version1,revision:integer,openingCashMinor:minor,startSimS:seconds,policy:financingPolicy,transactions:list(transaction,0,10000)});
 const versionShape={demand:integer,revenue:integer,energy:integer,operations:integer,incentives:integer};
 const legacyVersions=object(versionShape),marketVersions=object({...versionShape,market:integer}),equityVersions=object({...versionShape,equity:integer}),combinedVersions=object({...versionShape,market:integer,equity:integer});
-type SourceVersions=Decoded<typeof legacyVersions>&{market?:number;equity?:number};
-const versions=(v:unknown,p='sources'):SourceVersions=>{const x=record(v,p);return Object.hasOwn(x,'equity')?(Object.hasOwn(x,'market')?combinedVersions(v,p):equityVersions(v,p)):(Object.hasOwn(x,'market')?marketVersions(v,p):legacyVersions(v,p));};
+type SourceVersions=Decoded<typeof legacyVersions>&{market?:number;equity?:number;routes?:number};
+const versions=(v:unknown,p='sources'):SourceVersions=>{const x=record(v,p);if(Object.hasOwn(x,'routes'))return object({...versionShape,...(Object.hasOwn(x,'market')?{market:integer}:{}),...(Object.hasOwn(x,'equity')?{equity:integer}:{}),routes:integer})(v,p);return Object.hasOwn(x,'equity')?(Object.hasOwn(x,'market')?combinedVersions(v,p):equityVersions(v,p)):(Object.hasOwn(x,'market')?marketVersions(v,p):legacyVersions(v,p));};
 export const decodeAccountingSourceVersions=versions;
 const command=object({expectedRevision:integer,expectedSources:versions,commandId:id,action});
 type Book=Decoded<typeof book>;
@@ -70,7 +72,7 @@ export type AccountingBook=ReadonlyTree<Book>;
 /** Context is trusted authoritative aggregate state, not client-supplied receipts.
  * Caller must validate command authority and CAS all source revisions together
  * with the returned book (R34/R35/R39). Decoders validate every source history. */
-export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown;equity?:unknown};
+export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown;equity?:unknown;routes?:unknown};
 function sources(c:AccountingSources){
   const d=decodeDemandBook(c.demand),r=decodeRevenueBook(c.revenue,d),e=decodeEnergyBook(c.energy),o=decodeOperatingBook(c.catalog,c.operations),i=decodeIncentiveBook(c.incentives,d,r);
   const m=c.market===undefined?null:decodeEnergyMarket(c.market),market=m?inspectEnergyMarket(m):null;
@@ -78,7 +80,9 @@ function sources(c:AccountingSources){
   if(!market&&e.events.some(x=>x.type==='increase-capacity'))fail('capacity upgrade requires market source');
   const eq=c.equity===undefined?null:decodeFictionalEquityBook(c.equity),equity=eq?inspectFictionalEquityBook(eq):null;
   if(eq&&eq.policy.companyId!==o.companyId)fail('equity company identity mismatch');
-  return {d,r,e,o,i,m,market,eq,equity,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{})}};
+  const rb=c.routes===undefined?null:decodeLicensedRouteBook(c.routes),routes=rb?inspectLicensedRoutes(rb):null;
+  if(rb&&rb.policy.companyId!==o.companyId)fail('route company identity mismatch');
+  return {d,r,e,o,i,m,market,eq,equity,rb,routes,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{}),...(rb?{routes:rb.revision}:{})}};
 }
 type Sources=ReturnType<typeof sources>;
 type Leg={accountId:Account;debitMinor:string;creditMinor:string;currency:'INR'};
@@ -247,6 +251,11 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       evidence.push({id:l.lot.id,unit:l.lot.energy.unit,quantity:l.originalQuantity,cost:l.originalCostMinor,source:l.source});
       const n=BigInt(l.originalCostMinor);
       cashOut('energy-inventory',n);lots.set(a.lotId,{cost:n,quantity:BigInt(l.originalQuantity),usedCost:0n,usedQuantity:0n});
+    }else if(a.type==='route-licence'){
+      use('route-licence',a.eventId);const fee=c.routes?.fees.find(x=>x.eventId===a.eventId)??fail('missing route licence source');
+      const event=c.rb?.events.find(x=>x.eventId===a.eventId);if(!event||event.type!=='put'||fee.atSimS!==now||event.quote.expectedAccountingRevision!==idx)fail('route licence recognition basis mismatch');
+      if(event.quote.accountingSha256!==await digest({...s,revision:idx,transactions:[...commands.values()]}))fail('route licence opening digest mismatch');
+      evidence.push(c.rb!.policy,event,fee);cashOut('route-licence',BigInt(fee.feeMinor));
     }else if(a.type==='market-fee'){
       use('market-fee',a.kind,a.feeId);
       const fee=c.market?.procurement?.fees.find(x=>x.kind===a.kind&&x.id===a.feeId)??fail('missing market fee source');
@@ -381,13 +390,14 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   if(pendingAssets===0&&pendingOperations===0){
     for(const x of c.operations.maintenance){if(!x.asset)continue;const l=assets.get(x.trainId)??fail('missing asset');if(l.disposed!==(x.asset.disposedAtSimS!==null)||l.basis!==BigInt(x.asset.purchaseMinor)||l.accumulated!==BigInt(x.asset.accumulatedDepreciationMinor))fail('source asset balance mismatch');}
   }
+  const pendingRouteFees=c.routes?.fees.filter(x=>!claims.has(key('route-licence',x.eventId))).map(x=>x.eventId)??[];
   const pendingEquityIssues=c.equity?.receipts.filter(x=>x.type==='issue'&&!claims.has(key('equity-issue',x.eventId))).map(x=>x.eventId)??[];
   if(c.equity&&pendingEquityIssues.length===0&&-balance('issued-equity')!==BigInt(c.equity.companyContributionsMinor))fail('equity capital reconciliation mismatch');
   const assetTotal=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation'),liabilityTotal=-balance('loan-principal')-balance('interest-payable');
   if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
   const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
   const out={...s,revision:commands.size,transactions:[...commands.values()]};
-  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{})}}};
+  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}}};
 }
 export async function createAccountingBook(openingCashMinor:unknown,startSimS:unknown,policy:unknown,c:AccountingSources):Promise<AccountingBook>{
   return decodeAccountingBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy,transactions:[]},c);
@@ -464,7 +474,7 @@ export async function prepareAccountingBatch(input:unknown,c:AccountingSources,c
   ids.add(row.commandId);
   next=await applyAccountingCommand(next,c,{expectedRevision:next.revision,expectedSources:q.expectedSources,commandId:row.commandId,action:row.action});
  }
- const v=await inspectAccountingBook(next,c),sourceSha256=await digest({demand:ctx.d,revenue:ctx.r,energy:ctx.e,operations:ctx.o,incentives:ctx.i,market:ctx.m,...(ctx.eq?{equity:ctx.eq}:{})});
+ const v=await inspectAccountingBook(next,c),sourceSha256=await digest({demand:ctx.d,revenue:ctx.r,energy:ctx.e,operations:ctx.o,incentives:ctx.i,market:ctx.m,...(ctx.eq?{equity:ctx.eq}:{}),...(ctx.rb?{routes:ctx.rb}:{})});
  const result={schemaVersion:1 as const,openingSha256:q.openingSha256,sourceSha256,expectedSources:q.expectedSources,accounting:next,balanceSheet:v.balanceSheet,pending:v.pending,availableCashMinor:v.liquidityView.availableCashMinor};
  return freeze({...result,sha256:await digest(result)});
 }

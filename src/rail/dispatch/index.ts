@@ -18,6 +18,7 @@ import {valueCompany} from '../economy/company';
 import { decodeEnergyMarket, inspectEnergyMarket, applyMarketAction, type EnergyMarketBook } from '../economy/market';
 
 import {decodeEventWindows,projectEventWindows} from '../progression';
+import {decodeLicensedRouteBook,inspectLicensedRoutes,verifyLicensedRoutes,type LicensedRouteBook} from './route-book';
 import {prepareFleet,fleetCommand,fleetCompletion,fleetRecord,type FleetRecord} from '../fleet';
 
 type Movement=Awaited<ReturnType<typeof prepareMovement>>;
@@ -65,13 +66,13 @@ const terminalCommand=object({commandId:id,tripId:id});
 const terminalEvent=object({commandId:id,tripId:id,outcome:enumeration(['settled','cancelled']),cancelEventId:nullable(id)});
 const terminalReceipt=object({commandId:id,tripId:id,outcome:enumeration(['settled','cancelled']),atSimS:integer,arrivalSimS:nullable(integer),nodeId:id,phaseIndex:(v,p)=>integer(v,p,-1),distanceM:integer,accountingCommandId:id});
 export type TerminalReceipt=ReturnType<typeof terminalReceipt>;
-type Opening={demand:DemandBook;revenue:RevenueBook;energy:EnergyBook;operations:OperatingBook;incentives:IncentiveBook;accounting:AccountingBook;market:EnergyMarketBook|null};
+type Opening={demand:DemandBook;revenue:RevenueBook;energy:EnergyBook;operations:OperatingBook;incentives:IncentiveBook;accounting:AccountingBook;market:EnergyMarketBook|null;routes?:LicensedRouteBook};
 export type DispatchState=Opening&{schemaVersion:1;revision:number;movement:MovementBook;receipts:DispatchReceipt[];closures:TerminalReceipt[];fleetHistory:FleetRecord[]};
 export type Offer={templateId:string;quote:QuoteEnvelope;quoteSha256:string;allocationSha256:string};
 export type DispatchSnapshot=SchedulerSnapshot<DispatchState>;
 type Snapshot=DispatchSnapshot;
 const persistedOffer=object({templateId:id,quote:(v:unknown)=>record(v,'quote') as unknown as QuoteEnvelope,quoteSha256:sha256,allocationSha256:sha256});
-const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision});
+const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision,...(s.routes?{routes:s.routes.revision}:{})});
 const sortedIds=(xs:readonly string[])=>[...xs].sort(cmp);
 const allocationKey=(claims:DemandBook['trips'][number]['claims'])=>claims.map(c=>({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:c.alightIndex,requested:c.requested,allocated:c.allocated,unmet:c.unmet}));
 const reason=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -90,14 +91,18 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   const fleet=fleetInput===undefined?null:prepareFleet(graph,cfg.governance.companyId,fleetInput);
   if(fleet&&!life)fail('fleet requires lifecycle configuration');
   const movementDecoder=fleet?movement.decodeFleetBook:movement.decodeBook;
-  const src=(s:Opening)=>({catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives});
-  const openingDecoder=object({demand:decodeDemandBook,revenue:raw,energy:decodeEnergyBook,operations:(v:unknown)=>decodeOperatingBook(catalog,v),incentives:raw,accounting:(v:unknown)=>record(v,'accounting') as unknown as AccountingBook,market:nullable(decodeEnergyMarket)});
+  const src=(s:Opening)=>({catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives,...(s.routes?{routes:s.routes}:{})});
+  const openingShape={demand:decodeDemandBook,revenue:raw,energy:decodeEnergyBook,operations:(v:unknown)=>decodeOperatingBook(catalog,v),incentives:raw,accounting:(v:unknown)=>record(v,'accounting') as unknown as AccountingBook,market:nullable(decodeEnergyMarket)};
+  const legacyOpening=object(openingShape),licensedOpening=object({...openingShape,routes:decodeLicensedRouteBook});
+  const openingDecoder=(v:unknown)=>Object.hasOwn(record(v,'opening'),'routes')?licensedOpening(v):legacyOpening(v);
   function opening(v:unknown):Opening{
     const b=openingDecoder(v),revenue=decodeRevenueBook(b.revenue,b.demand),incentives=decodeIncentiveBook(b.incentives,b.demand,revenue);
     if(b.market&&!same(inspectEnergyMarket(b.market).energy,b.energy))fail('market energy projection mismatch');
     return {...b,revenue,incentives};
   }
-  const stateRaw=object({schemaVersion:version1,revision:integer,movement:movementDecoder,receipts:distinct(list(receiptDecoder,0,cfg.maxReceipts),r=>r.commandId),closures:distinct(list(terminalReceipt,0,cfg.maxReceipts),r=>r.tripId),fleetHistory:list(fleetRecord,0,fleet?.config.maxHistory??0),demand:raw,revenue:raw,energy:raw,operations:raw,incentives:raw,accounting:raw,market:raw});
+  const stateShape={schemaVersion:version1,revision:integer,movement:movementDecoder,receipts:distinct(list(receiptDecoder,0,cfg.maxReceipts),r=>r.commandId),closures:distinct(list(terminalReceipt,0,cfg.maxReceipts),r=>r.tripId),fleetHistory:list(fleetRecord,0,fleet?.config.maxHistory??0),demand:raw,revenue:raw,energy:raw,operations:raw,incentives:raw,accounting:raw,market:raw};
+  const legacyState=object(stateShape),licensedState=object({...stateShape,routes:decodeLicensedRouteBook});
+  const stateRaw=(v:unknown)=>Object.hasOwn(record(v,'state'),'routes')?licensedState(v):legacyState(v);
   const decodeState:Decoder<DispatchState>=v=>{
     const b=stateRaw(v),{schemaVersion,revision,movement:m,receipts,closures,fleetHistory,...books}=b;
     if(new Set(receipts.map(r=>r.quoteId)).size!==receipts.length||new Set(receipts.map(r=>r.tripId)).size!==receipts.length||(!fleet&&new Set(receipts.map(r=>r.trainId)).size!==receipts.length))fail('duplicate dispatch receipt identity');
@@ -232,6 +237,15 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   async function preview(s:DispatchState,at:number,trainId:string,templateId:string,quoteId:string){
     const p=plan(templateId),t=p.settings;await ready(s,at,trainId,p);
+    if(s.routes){
+      const registry=inspectLicensedRoutes(s.routes),r=registry.routes.find(x=>x.routeId===p.route.route.id)??fail('route licence missing');
+      if(!registry.assignments.some(x=>x.trainId===trainId&&x.routeId===r.routeId)||r.routeSha256!==p.movement.routeSha256||r.catalogReference.modelId!==p.reference.modelId||r.settings.serviceId!==t.serviceId)fail('registered route or assignment mismatch');
+      const f=r.settings.fares;
+      if(t.claims.some(x=>x.pricing.kind==='passenger'&&!f.some(y=>x.pricing.kind==='passenger'&&y.classId===x.pricing.classId&&same(y.policy,x.pricing.policy))))fail('registered fare mismatch');
+      const inspection=life?terminalPolicy(templateId):null;
+      if(inspection?(inspection.inspectionMode!==r.settings.inspection.mode||inspection.checkedBps!==r.settings.inspection.checkedBps||inspection.collectedBps!==r.settings.inspection.collectedBps):r.settings.inspection.mode!=='none')fail('registered inspection mismatch');
+      if(s.receipts.some(x=>plan(x.templateId).route.route.id===r.routeId&&at-x.atSimS<s.routes!.policy.minDepartureGapS))fail('minimum departure gap');
+    }
     const tid=await tripId(quoteId);
     const demand=reserveDemand(s.demand,{expectedRevision:s.demand.revision,trip:{tripId:tid,serviceId:t.serviceId,dispatchSimS:at,stopIds:p.route.route.stopIds,capacitySeats:p.capacitySeats,cargoCapacityKg:p.cargoCapacityKg,claims:t.claims.map(({pricing:_,...c})=>c)}});
     const allocated=demand.trips.find(x=>x.tripId===tid)??fail('missing candidate OD trip');
@@ -491,8 +505,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }});
   async function verify(input:unknown):Promise<Snapshot>{
     const s=await scheduler.restore(input),b=s.state;
+    if(b.routes){await verifyLicensedRoutes(graph,catalog,b.routes);if(b.routes.policy.companyId!==cfg.governance.companyId||inspectLicensedRoutes(b.routes).simTimeS>s.simTimeS)fail('route registry company or clock mismatch');}
     await decodeAccountingBook(b.accounting,src(b));
     const a=await inspectAccountingBook(b.accounting,src(b)),energy=inspectEnergyBook(b.energy);
+    if(a.pending.routeFees?.length)fail('unrecognized route licence fees');
     const {due}=await financialBoundary(b);
     if(a.liquidityView.simTimeS>s.simTimeS||(due!==null&&(life?s.simTimeS>due:s.simTimeS>=due)))fail('unreconciled financial clock');
     if(b.market&&inspectEnergyMarket(b.market).simTimeS>s.simTimeS)fail('market clock ahead of simulation');

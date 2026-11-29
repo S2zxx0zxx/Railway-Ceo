@@ -27,7 +27,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  const entered=!!view;
  useEffect(()=>{if(!session||!entered||view?.recoveryRequired)return;let gone=false;let stop:(()=>Promise<void>)|undefined;
   activeRef.current=true;
-  void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,canHeartbeat:()=>!lock.current,onProgress:v=>{if(!gone)acceptView(v);},onError:e=>{if(!gone)report(e);}}).then(b=>{if(gone)void b.dispose();else{stop=b.dispose;wakeRef.current=b.wake;}}).catch(e=>{if(!gone)report(e);});
+  void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,canHeartbeat:()=>!lock.current&&!document.querySelector('main[aria-busy="true"],.rf-confirm'),onProgress:v=>{if(!gone)acceptView(v);},onError:e=>{if(!gone)report(e);}}).then(b=>{if(gone)void b.dispose();else{stop=b.dispose;wakeRef.current=b.wake;}}).catch(e=>{if(!gone)report(e);});
   return()=>{gone=true;activeRef.current=false;wakeRef.current=undefined;if(stop)void stop();};
  },[session,entered,view?.recoveryRequired]);
  useEffect(()=>{if(!Capacitor.isNativePlatform())return;let gone=false;let h:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;

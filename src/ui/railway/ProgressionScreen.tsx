@@ -10,7 +10,7 @@ export function RailwayProgressionScreen({store,onExit}:{store:Store;onExit?:()=
  async function claim(missionId:string){
   if(!data||busy)return;
   setBusy(true);setError('');
-  try{await store.execute({requestId:'r45:'+crypto.randomUUID(),kind:'achievement',input:{missionId}},{revision:data.view.revision,tag:data.view.tag});await refresh();}
+  try{const fresh=await store.progressionView();const mission=fresh.missions.find(m=>m.id===missionId);if(!mission?.claimable||fresh.view.recoveryRequired||fresh.view.catchupPending)throw Error('Milestone no longer claimable; refresh.');const command={requestId:'r45:'+crypto.randomUUID(),kind:'achievement',input:{missionId}};try{await store.execute(command,{revision:fresh.view.revision,tag:fresh.view.tag});}catch(e){if(!String(e).includes('STALE_DURABLE_REVISION'))throw e;const latest=await store.progressionView();if(!latest.missions.some(m=>m.id===missionId&&m.claimable)||latest.view.recoveryRequired||latest.view.catchupPending)throw e;await store.execute(command,{revision:latest.view.revision,tag:latest.view.tag});}await refresh();}
   catch(e){setError(String(e));await refresh();}finally{setBusy(false);}
  }
  return <main className="rf" aria-label="Railway progression" aria-busy={busy}>
