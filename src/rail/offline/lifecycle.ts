@@ -3,6 +3,7 @@ import {nativePlatform} from '../../platform/native';
 import {integer} from '../../domain/units';
 import {createWakeCoalescer} from './wake-coalescer';
 import {decodeOfflinePolicy,decodeClockSample,type ClockSample} from './index';
+import {catchupResumeSample,isDefiniteStaleRevision} from './resume';
 import {createRailwayStore} from '../persistence';
 import type {prepareDispatch} from '../dispatch';
 import type {CatchupWorkerRequest,CatchupWorkerReply} from './catchup.worker';
@@ -40,11 +41,32 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
   const job=tail.then(async()=>{
    if(closed)throw Error('R40: runner closed');
    let view=await store.open();if(view.recoveryRequired)throw Error('R40: recover save first');
+   // Only a definite CAS rejection proves a proposal did not commit.
+   // Recover at most once per wake; never retry an ambiguous worker outcome.
+   let retried=false;
    for(let i=0;i<policy.maxBatchesPerWake;i++){
     if(closed)throw Error('R40: runner closed');
     if(i>0&&!view.catchupPending)break;
-    const r=await batch({requestId:'r40:'+crypto.randomUUID(),kind:'catchup',input:{sample:i===0?sample:null}},cursor(view));
-    view=r.view;onProgress?.(view);
+    let observed:ClockSample|null=i===0?sample:null;
+    for(;;){
+     try{
+      if(closed)throw Error('R40: runner closed');
+      if(view.recoveryRequired)throw Error('R40: recover save first');
+      // Existing R39 lossless checkpoint, only at the active entry cap.
+      // Total history and byte limits remain authoritative and fail closed.
+      if(view.journalCheckpointRequired)view=await store.checkpointJournal(cursor(view));
+      if(closed)throw Error('R40: runner closed');
+      const r=await batch({requestId:'r40:'+crypto.randomUUID(),kind:'catchup',input:{sample:observed}},cursor(view));
+      view=r.view;break;
+     }catch(e){
+      if(closed||retried||!isDefiniteStaleRevision(e))throw e;
+      retried=true;view=await store.open();
+      if(view.recoveryRequired)throw Error('R40: recover save first');
+      observed=catchupResumeSample(observed,view.clock);
+      if(!observed&&view.clock&&!view.catchupPending)break;
+     }
+    }
+    if(!closed)onProgress?.(view);
    }
    return view;
   });tail=job.then(()=>undefined,()=>undefined);return job;

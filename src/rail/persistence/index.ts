@@ -108,7 +108,7 @@ class RailwayDB extends Dexie {
   constructor(name:string){super(name);this.version(1).stores({heads:'companyId',slots:'key',keys:'companyId'});this.version(2).stores({heads:'companyId',slots:'key',keys:'companyId',archives:'key'});}
 }
 type Read={head:Head|undefined;active:Slot|undefined;mirror:Slot|undefined;key:KeyRow|undefined};
-type View={revision:number;tag:string;snapshot:DispatchSnapshot;recoveryRequired:boolean;clock?:OfflineClock;catchupPending?:boolean};
+type View={revision:number;tag:string;snapshot:DispatchSnapshot;recoveryRequired:boolean;clock?:OfflineClock;catchupPending?:boolean;journalCheckpointRequired?:boolean};
 type Loaded={read:Read;body:SaveBody;seal:SealedRailwaySave;controller:Controller;view:View;history:Journal[]};
 const cursor=object({revision:pos,tag:sha256});
 /** One authoritative railway namespace, not the manufacturing game's legacy DB.
@@ -154,7 +154,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     // history; the durable wrapper journal adds identity for quote/bulk/advance.
     return {body,seal,controller,history};
   }
-  const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
+  const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(body.journal.length>=limits.maxJournalEntries?{journalCheckpointRequired:true}:{}),...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
   async function load(r:Read):Promise<Loaded>{
     checkHead(r);
     let active:Awaited<ReturnType<typeof decode>>|undefined,mirror:Awaited<ReturnType<typeof decode>>|undefined;

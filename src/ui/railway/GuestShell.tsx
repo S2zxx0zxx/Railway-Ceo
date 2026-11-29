@@ -16,7 +16,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>('loading'),[view,setView]=useState<View>(),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [licenses,setLicenses]=useState(''),[licenseError,setLicenseError]=useState('');
  async function showLicenses(){setLicenseError('');try{const response=await fetch('./licenses/RUNTIME_LICENSES.txt');if(!response.ok)throw Error('Local license notices unavailable');setLicenses(await response.text());}catch(e){setLicenseError(String(e));}}
- const wakeRef=useRef<(()=>void)|undefined>(undefined);const activeRef=useRef(false),lock=useRef(false);
+ const wakeRef=useRef<(()=>void)|undefined>(undefined);const [lifecycleReady,setLifecycleReady]=useState(false);const lock=useRef(false);
  const homeRef=useRef<()=>void>(()=>{});
  const acceptView=(v:View)=>setView(old=>!old||v.revision>=old.revision?v:old);
  const report=(e:unknown)=>setError(e instanceof Error?e.message:String(e));
@@ -26,9 +26,9 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  },[session]);
  const entered=!!view;
  useEffect(()=>{if(!session||!entered||view?.recoveryRequired)return;let gone=false;let stop:(()=>Promise<void>)|undefined;
-  activeRef.current=true;
-  void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,canHeartbeat:()=>!lock.current&&!document.querySelector('main[aria-busy="true"],.rf-confirm'),onProgress:v=>{if(!gone)acceptView(v);},onError:e=>{if(!gone)report(e);}}).then(b=>{if(gone)void b.dispose();else{stop=b.dispose;wakeRef.current=b.wake;}}).catch(e=>{if(!gone)report(e);});
-  return()=>{gone=true;activeRef.current=false;wakeRef.current=undefined;if(stop)void stop();};
+  setLifecycleReady(false);
+  void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,canHeartbeat:()=>!lock.current&&!document.querySelector('main[aria-busy="true"],.rf-confirm'),onProgress:v=>{if(!gone)acceptView(v);},onError:e=>{if(!gone)report(e);}}).then(b=>{if(gone)void b.dispose();else{stop=b.dispose;wakeRef.current=b.wake;setLifecycleReady(true);}}).catch(e=>{if(!gone)report(e);});
+  return()=>{gone=true;setLifecycleReady(false);wakeRef.current=undefined;if(stop)void stop();};
  },[session,entered,view?.recoveryRequired]);
  useEffect(()=>{if(!Capacitor.isNativePlatform())return;let gone=false;let h:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;
   void NativeApp.addListener('backButton',()=>{if(!document.querySelector('main[aria-busy="true"]'))homeRef.current();}).then(x=>{if(gone)void x.remove();else h=x;}).catch(report);
@@ -53,7 +53,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  {entered&&view&&<><p>Company: {session?.companyId} · saved revision <span data-testid="revision">{view.revision}</span></p>
  <p>{view.recoveryRequired?'Save recovery required':!view.clock?'Anchoring offline clock':view.catchupPending?'Offline catch-up pending':'Guest company ready'}</p>
  {view.recoveryRequired&&<button disabled={busy} onClick={()=>void recover()}>Recover latest mirror</button>}
- {!view.recoveryRequired&&<button disabled={busy||!activeRef.current} onClick={()=>wakeRef.current?.()}>Continue offline catch-up</button>}
+ {!view.recoveryRequired&&<button disabled={busy||!lifecycleReady} onClick={()=>wakeRef.current?.()}>Continue offline catch-up</button>}
  <button disabled={!ready||busy} onClick={()=>setTab('fleet')}>Operations</button><button disabled={!ready||busy} onClick={()=>setTab('finance')}>Finance</button><button disabled={!ready||busy} onClick={()=>setTab('progression')}>Progression</button>
  <button disabled={busy} onClick={()=>void exportSave()}>Export recovery file</button>
  </>}
