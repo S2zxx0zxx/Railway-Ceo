@@ -80,11 +80,31 @@ try {
   const done=await store.checkpointJournal(x.cursor(next.view));store.close();const reopened=x.mod.createRailwayStore(x.f.runtime,{maxJournalEntries:1,maxBytes:16000000},{databaseName:'c29-checkpoint-evidence'});x.check((await reopened.open()).tag===done.tag,'archive reload');reopened.close();
  });
  console.log('PASS C29 archive checkpoint cap transition, replay, stale CAS, interrupted write, reload');
- await page.evaluate(async()=>{const x=r39,v=await x.store.open(),cp=await x.store.checkpointJournal(x.cursor(v)),seal=await x.store.exportLatest(),body=JSON.parse(seal.payload),ref=body.archives[0],key='co:'+ref.sha256,row=await x.read('archives',key);
+ await page.evaluate(async()=>{const x=r39,v=await x.store.open(),cp=await x.store.checkpointJournal(x.cursor(v)),bundle=await x.store.exportCheckpoint(),seal=bundle.seal,body=JSON.parse(seal.payload),ref=body.archives[0],key='co:'+ref.sha256,row=await x.read('archives',key);
   await x.mutate(['archives'],t=>t.objectStore('archives').put({...row,payload:row.payload+' '}));await x.rejects(()=>x.store.open(),'no valid latest');await x.rejects(()=>x.store.recover(x.cursor(cp),seal),'archive');
-  await x.mutate(['archives'],t=>t.objectStore('archives').put(row));x.check((await x.store.open()).tag===cp.tag,'exact archive repair restores same head');
+  await x.rejects(()=>x.store.recoverCheckpoint(x.cursor(cp),{...bundle,archives:bundle.archives.map(z=>({...z,payload:z.payload+' '}))}));
+  await x.mutate(['archives','slots'],t=>{t.objectStore('archives').delete(key);t.objectStore('slots').delete('co:active');t.objectStore('slots').delete('co:mirror');});const repaired=await x.store.recoverCheckpoint(x.cursor(cp),bundle);x.check(repaired.tag===cp.tag&&(await x.store.open()).tag===cp.tag,'exact bundle restores same head and missing archives');
+  const advanced=await x.store.execute(x.cmd('after-cp-recovery','advance',{target:121,budget:20}),x.cursor(cp));await x.rejects(()=>x.store.recoverCheckpoint(x.cursor(advanced.view),bundle),'not latest');
  });
- console.log('PASS C29 corrupt archive fails closed; same exact segment repair');
+ console.log('PASS C29 corrupt archive fails closed; same-head bundle recovery; older bundle rejected');
+ // Seed an authenticated synthetic journal fixture, not 50001 simulated gameplay commands.
+ await page.evaluate(async()=>{const x=r39,limits={maxJournalEntries:60000,maxBytes:16000000},databaseName='c29-long-history',store=x.mod.createRailwayStore(x.f.runtime,limits,{databaseName}),v=await store.initialize(0,123,x.f.opening);
+  const db=await new Promise((resolve,reject)=>{const req=indexedDB.open(databaseName);req.onsuccess=()=>resolve(req.result);req.onerror=()=>reject(req.error);});
+  try{
+   const key=await new Promise((resolve,reject)=>{const req=db.transaction('keys').objectStore('keys').get('co');req.onsuccess=()=>resolve(req.result.key);req.onerror=()=>reject(req.error);});
+   const body=JSON.parse((await store.exportLatest()).payload);body.revision=50002;body.previousTag=v.tag;
+   body.journal=Array.from({length:50001},(_,i)=>({requestId:'fixture-'+i,kind:'advance',payload:'{"budget":1,"target":0}',committedRevision:i+2,result:{fixture:i}}));
+   const seal=await x.mod.sealRailwaySave(body,key);
+   await new Promise((resolve,reject)=>{const t=db.transaction(['heads','slots'],'readwrite');t.oncomplete=resolve;t.onabort=()=>reject(t.error);t.onerror=()=>reject(t.error);for(const suffix of ['active','mirror'])t.objectStore('slots').put({key:'co:'+suffix,seal});t.objectStore('heads').put({companyId:'co',revision:body.revision,tag:seal.tag});});
+  }finally{db.close();}
+  const current=await store.open(),cp=await store.checkpointJournal(x.cursor(current)),bundle=await store.exportCheckpoint(),body=JSON.parse(bundle.seal.payload);
+  x.check(body.archives.reduce((n,r)=>n+r.count,0)===50001&&body.journal.length===0&&cp.snapshot.checksum===v.snapshot.checksum,'50001 rows preserved in actual IDB');
+  store.close();const reopened=x.mod.createRailwayStore(x.f.runtime,limits,{databaseName});
+  for(const i of [0,25500,50000]){const replay=await reopened.execute(x.cmd('fixture-'+i,'advance',{target:0,budget:1}),x.cursor(v));x.check(replay.replayed&&replay.committedRevision===i+2&&replay.result.fixture===i,'long history exact replay');}
+  await x.rejects(()=>reopened.execute(x.cmd('fixture-0','advance',{target:1,budget:1}),x.cursor(cp)),'ID conflict');
+  const fresh=await reopened.execute(x.cmd('after-long-history','advance',{target:1,budget:20}),x.cursor(cp));x.check(fresh.view.revision===cp.revision+1&&!fresh.replayed,'new command after 50001 archived rows');reopened.close();
+ });
+ console.log('PASS C29 50001 synthetic authenticated journal rows persisted and replayed in native IndexedDB');
  await context.close();
  console.log('R39_BROWSER_ACCEPTANCE PASS');
 }finally{await browser.close();}
