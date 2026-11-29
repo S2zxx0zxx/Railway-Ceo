@@ -1,0 +1,40 @@
+name: C11 synthetic routing worker and quote acceptance
+on:
+  pull_request:
+    paths:
+      - 'src/rail/routing/**'
+      - 'src/rail/quotes/**'
+      - 'src/rail/catalog/**'
+      - 'src/worker/rail-routing*'
+      - 'tests/railway-c11.test.ts'
+      - 'tests/fixtures/railway-c11.ts'
+      - 'tools/qa/c11/**'
+      - '.github/workflows/railway-c11-worker.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  worker:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - run: npm exec vitest -- run tests/railway-c11.test.ts
+      - run: npm exec vite -- build --config tools/qa/c11/vite.config.ts
+      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
+      - run: npx playwright install --with-deps chromium
+      - run: |
+          set -euo pipefail
+          python -m http.server 4191 --bind 127.0.0.1 --directory c11-qa-dist >/tmp/c11-http.log 2>&1 &
+          trap 'kill $! 2>/dev/null || true' EXIT
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4191/ >/dev/null && break; sleep 1; done
+          node tools/qa/c11/browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c11-synthetic-worker-evidence
+          path: c11-evidence
+          if-no-files-found: warn
