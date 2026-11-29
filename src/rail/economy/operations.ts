@@ -486,3 +486,20 @@ export async function prepareActualOperatingTrip(catalog:RollingStockCatalog,inp
  const result={schemaVersion:1 as const,openingRevision:s.revision,openingSha256:await digest(s),routeSha256:await digest(r),requestSha256:await digest(requestCanonical),trackClassSha256:await digest([...classes].sort((a,b)=>order(a.edgeId,b.edgeId))),actual:q,operating:next};
  return freeze({...result,sha256:await digest(result)});
 }
+
+/** C26: extend the owned roster and configure actual acquisition basis in
+ * one R25/R26 revision. The trusted fleet/finance bridge validates the price
+ * lock, delivery location and cash; this primitive never posts or grants cash.
+ * The opening row carries its actual acquisition time, not scenario start.
+ * The C17 evidence ID is single-use across all historical acquisitions. */
+const acquiredTrainCommand=object({expectedRevision:integer,expectedOperatingSha256:sha256});
+export async function appendAcquiredTrain(catalog:RollingStockCatalog,input:unknown,cmd:unknown,trustedOpening:unknown,trustedConfiguration:unknown){
+ const s=replay(catalog,input).book,q=acquiredTrainCommand(cmd),o=opening(trustedOpening),e=configureEvent(trustedConfiguration);
+ if(s.revision!==q.expectedRevision||await digest(s)!==q.expectedOperatingSha256)fail('STALE_ACQUISITION_BASIS');
+ if(!s.policy.lifecycle||!e.evidence||e.trainId!==o.train.id||e.atSimS!==o.acquiredAtSimS||e.evidence.acquiredAtSimS!==o.acquiredAtSimS||e.asset.purchaseMinor!==e.evidence.paidMinor)fail('bound acquisition evidence required');
+ if(s.opening.some(x=>x.train.id===o.train.id)||o.train.companyId!==s.companyId||o.train.state!=='PARKED'||o.train.baseId===null||o.train.routeId!==null||o.odometerM!==0||o.ageAtAcquisitionS!==0)fail('invalid or duplicate acquisition opening');
+ if(s.events.some(x=>guarded(x)&&x.evidence?.evidenceId===e.evidence!.evidenceId))fail('acquisition evidence already consumed');
+ if(s.opening.length>=10000||s.events.length>=10000)fail('operating history limit');
+ s.opening.push(o);s.events.push(e);s.revision++;
+ return decodeOperatingBook(catalog,s);
+}

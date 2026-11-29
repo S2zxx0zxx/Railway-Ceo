@@ -14,6 +14,7 @@ export const fleetCommand=object({commandId:id,trainId:id,action:enumeration(['p
 export const fleetCompletion=object({trainId:id,jobId:id});
 export const fleetRecord=object({commandId:id,trainId:id,kind:enumeration(['dispatch','close','park','unpark','service','complete']),atSimS:integer,tripId:nullable(id),yardId:nullable(id),jobId:nullable(id)});
 export type FleetRecord=ReturnType<typeof fleetRecord>;
+export type FleetProjectionRow=Readonly<Row>;
 type Start={trainId:string;nodeId:string;state:string;baseId:string|null;routeId:string|null};
 type Row={trainId:string;nodeId:string;state:string;yardId:string|null;inboundYardId:string|null;routeId:string|null;tripId:string|null;jobId:string|null};
 type Trip={commandId:string;trainId:string;tripId:string;atSimS:number;origin:string;routeId:string;templateId:string};
@@ -101,5 +102,15 @@ export function prepareFleet(graph:RailGraph,companyId:string,input:unknown){
     if(started.size!==trips.length||finished.size!==closures.length||serviceStarted.size!==jobs.length||serviceFinished.size!==jobs.filter(j=>j.completedAtSimS!==null).length)fail('missing fleet transition evidence');
     return freezeResult(rows);
   }
-  return Object.freeze({config:freezeResult(config),yard,capacity,destination,project});
+  /** A future configuration candidate, not a replacement of an active
+   * scheduler. Uses existing owned-yard and aggregate capacity authority. */
+  function planRosterAddition(rows:readonly Row[],trainIdInput:unknown,yardIdInput:unknown){
+    const trainId=id(trainIdInput),yardId=id(yardIdInput);
+    if(config.opening.some(x=>x.trainId===trainId)||rows.some(x=>x.trainId===trainId))fail('duplicate train acquisition');
+    if(rows.length!==config.opening.length||config.opening.some(x=>!rows.some(r=>r.trainId===x.trainId)))fail('fleet projection coverage mismatch');
+    const y=capacity(rows,yardId);
+    const next=prepareFleet(graph,companyId,{...config,opening:[...config.opening,{trainId,yardId}]});
+    return freezeResult({config:next.config,placement:{trainId,yardId,baseId:y.base.id,nodeId:y.nodeId,state:'PARKED' as const}});
+  }
+  return Object.freeze({config:freezeResult(config),yard,capacity,destination,project,planRosterAddition});
 }
