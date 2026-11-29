@@ -83,6 +83,33 @@ try{
  await page.evaluate(async()=>{if(c30life.errors.length)throw Error(c30life.errors.join(';'));await c30life.h.dispose();});
  const disposed=await page.evaluate(()=>c30life.calls);await page.waitForTimeout(1200);assert.equal(await page.evaluate(()=>c30life.calls),disposed);
  console.log('PASS C30 actual foreground heartbeat, busy suppression, pause/resume and disposal');
+ // Actual durable 90-day aggregate replay, using the existing R41 synthetic
+ // 30-day period profile. This is not a calibrated economy or real region.
+ const long=await page.evaluate(async()=>{const x=r40,{fixture}=await import('/tests/fixtures/railway-r39.ts'),{createRailwayStore}=await import('/src/rail/persistence/index.ts'),{createOfflineRunner}=await import('/src/rail/offline/lifecycle.ts'),{encodeRecoveryFile,readRecoveryFile}=await import('/src/rail/persistence/import.ts');
+  const day=86400,horizon=90*day,lab={seed:123,periodS:30*day,demandWindowS:horizon+1,maintenanceIntervalS:horizon+1,assetLifeS:180*day,freight:100,marketShock:true,inspectionEvasionBps:0};
+  const f=await fixture({lab,market:true,staff:'1'}),limits={maxJournalEntries:3,maxBytes:16000000};
+  async function simulate(name,step){
+   const policy={...x.policy,maxWallDeltaMs:horizon*1000,maxBacklogSimS:horizon,maxBatchSimS:horizon,maxBatchEvents:100,maxBatchesPerWake:2},options={databaseName:name,offlinePolicy:policy};
+   let store=createRailwayStore(f.runtime,limits,options),v=await store.initialize(0,123,f.opening);
+   v=(await store.execute(x.cmd('anchor','catchup',{sample:x.sample(1000)}),x.cursor(v))).view;
+   v=(await store.execute(x.cmd('q','quote',{quoteId:'q1',trainId:'t1',templateId:'service-template'}),x.cursor(v))).view;
+   v=(await store.execute(x.cmd('d','dispatch',{commandId:'c1',quoteId:'q1'}),x.cursor(v))).view;
+   let runner=createOfflineRunner(f.runtime,limits,{...options,mode:'direct',workerTimeoutMs:30000});
+   for(let t=step;t<=horizon;t+=step){
+    const sample=x.sample(1000+t*1000);v=await runner.wake(sample);
+    for(let i=0;i<20&&v.catchupPending;i++)v=await runner.wake(sample);
+    x.check(!v.catchupPending&&v.snapshot.simTimeS===t,'90-day durable progression');
+    if(t===45*day){runner.close();store.close();store=createRailwayStore(f.runtime,limits,options);runner=createOfflineRunner(f.runtime,limits,{...options,mode:'direct',workerTimeoutMs:30000});x.check((await store.open()).tag===v.tag,'mid-horizon reopen');}
+   }
+   const bundle=await store.exportCheckpoint(),file=new File([encodeRecoveryFile(bundle)],'recovery.json'),decoded=await readRecoveryFile(file);
+   x.check(decoded.kind==='checkpoint','guest file includes full archive');const restored=await store.recoverCheckpoint(x.cursor(v),decoded.value);x.check(restored.tag===v.tag,'guest archive recovery same head');
+   x.check(v.snapshot.state.closures.length===1&&v.clock.creditedWallMs===horizon*1000,'no duplicate settlement or time');
+   runner.close();store.close();return {snapshot:v.snapshot,clock:v.clock};
+  }
+  return {wide:await simulate('c30-long-wide',horizon),narrow:await simulate('c30-long-narrow',15*day)};
+ });
+ assert.deepEqual(long.wide.snapshot,long.narrow.snapshot);assert.deepEqual(long.wide.clock,long.narrow.clock);
+ console.log('PASS C30 90-day synthetic market/payroll aggregate durable partition replay and archive file recovery');
  console.log('R40_BROWSER_ACCEPTANCE PASS');
  await ctx.close();
 }finally{await browser.close();}
