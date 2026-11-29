@@ -33,9 +33,12 @@ const roleRequirement=object({roleId:id,count:(v,p)=>integer(v,p,1,1000)});
 const staffing=object({modelId:id,roles:distinct(list(roleRequirement,1,1000),x=>x.roleId)});
 const workforcePolicy=object({roles:distinct(list(roleTerms,1,1000),r=>r.roleId),staffing:distinct(list(staffing,1,10000),r=>r.modelId)});
 const policyShape={id,trackRates:distinct(list(trackRate,0,10000),x=>key(x.regionId,x.trackClass)),terminalRates:distinct(list(terminalRate,0,10000),x=>key(x.stationId,x.activity)),crewRates:distinct(list(crewRate,0,10000),x=>x.roleId),crew:distinct(list(crewMember,0,10000),x=>x.employeeId),staff:distinct(list(staffMember,0,10000),x=>x.employeeId),payrollOriginSimS:seconds,payrollPeriodS:positiveS,wearRules:distinct(list(wearRule,1,10000),x=>x.modelId)};
-const legacyPolicy=object(policyShape),dynamicPolicy=object({...policyShape,workforce:workforcePolicy});
-type PolicyRow=Decoded<typeof legacyPolicy>&{workforce?:Decoded<typeof workforcePolicy>};
-const policy=(v:unknown,p='policy'):PolicyRow=>Object.hasOwn(record(v,p),'workforce')?dynamicPolicy(v,p):legacyPolicy(v,p);
+const depotRule=object({depotId:id,slots:(v,p)=>integer(v,p,1,1000),modelIds:distinct(list(id,1,10000),x=>x),feeMinor:minor});
+const resaleRule=refine(object({modelId:id,minProceedsMinor:minor,maxProceedsMinor:minor}),x=>BigInt(x.minProceedsMinor)<=BigInt(x.maxProceedsMinor),'resale bounds inverted');
+const lifecyclePolicy=object({depots:distinct(list(depotRule,1,10000),x=>x.depotId),resaleRules:distinct(list(resaleRule,1,10000),x=>x.modelId)});
+const legacyPolicy=object(policyShape),dynamicPolicy=object({...policyShape,workforce:workforcePolicy}),lifecycleOnly=object({...policyShape,lifecycle:lifecyclePolicy}),combinedPolicy=object({...policyShape,workforce:workforcePolicy,lifecycle:lifecyclePolicy});
+type PolicyRow=Decoded<typeof legacyPolicy>&{workforce?:Decoded<typeof workforcePolicy>;lifecycle?:Decoded<typeof lifecyclePolicy>};
+const policy=(v:unknown,p='policy'):PolicyRow=>{const x=record(v,p);return Object.hasOwn(x,'lifecycle')?(Object.hasOwn(x,'workforce')?combinedPolicy(v,p):lifecycleOnly(v,p)):(Object.hasOwn(x,'workforce')?dynamicPolicy(v,p):legacyPolicy(v,p));};
 const segment=object({edgeId:id,regionId:id,trackClass:id,distanceM:positiveM});
 const terminal=object({stopIndex:integer,activity});
 const shift=refine(object({shiftId:id,employeeId:id,startSimS:seconds,endSimS:seconds}),s=>s.endSimS>s.startSimS,'empty shift');
@@ -47,11 +50,28 @@ const opening=object({train:decodeOwnedTrain,catalogReference:ref,acquiredAtSimS
 const serviceRule=object({intervalS:positiveS,repairThresholdBps:basisPoints,restoreToBps:basisPoints,scheduledCostMinor:minor,repairMinorPerBps:minor,scheduledDurationS:positiveS,repairBaseDurationS:positiveS,repairSecondsPerBps:seconds});
 const assetTerms=object({purchaseMinor:minor,residualMinor:minor,usefulLifeS:positiveS});
 const serviceTerms=refine(serviceRule,x=>x.restoreToBps>x.repairThresholdBps,'restoration must exceed repair threshold');
-const configureEvent=object({type:enumeration(['configure-maintenance']),trainId:id,atSimS:seconds,service:serviceTerms,asset:assetTerms});
-const startEvent=object({type:enumeration(['service-start']),jobId:id,trainId:id,atSimS:seconds,availableCashMinor:minor});
-const finishEvent=object({type:enumeration(['service-complete']),jobId:id,trainId:id,atSimS:seconds});
+const evidenceBase={evidenceId:id,evidenceSha256:sha256};
+const acquisitionEvidence=object({...evidenceBase,acquiredAtSimS:seconds,paidMinor:minor});
+const startEvidence=object({...evidenceBase,depotId:id,atDepot:enumeration(['confirmed']),tripClearance:enumeration(['clear'])});
+const finishEvidence=object({...evidenceBase,depotId:id,inspectedConditionBps:basisPoints});
+const saleEvidence=object({...evidenceBase,buyerId:id,quoteId:id,issuedAtSimS:seconds,expiresAtSimS:seconds,quotedProceedsMinor:minor,tripClearance:enumeration(['clear']),encumbrance:enumeration(['clear'])});
+const configureShape={type:enumeration(['configure-maintenance']),trainId:id,atSimS:seconds,service:serviceTerms,asset:assetTerms};
+const startShape={type:enumeration(['service-start']),jobId:id,trainId:id,atSimS:seconds,availableCashMinor:minor};
+const finishShape={type:enumeration(['service-complete']),jobId:id,trainId:id,atSimS:seconds};
+const disposalShape={type:enumeration(['dispose']),trainId:id,atSimS:seconds,proceedsMinor:minor};
+const legacyConfigure=object(configureShape),boundConfigure=object({...configureShape,evidence:acquisitionEvidence});
+const legacyStart=object(startShape),boundStart=object({...startShape,evidence:startEvidence});
+const legacyFinish=object(finishShape),boundFinish=object({...finishShape,evidence:finishEvidence});
+const legacyDispose=object(disposalShape),boundDispose=object({...disposalShape,evidence:saleEvidence});
+type Configure=Decoded<typeof legacyConfigure>&{evidence?:Decoded<typeof acquisitionEvidence>};
+type Start=Decoded<typeof legacyStart>&{evidence?:Decoded<typeof startEvidence>};
+type Finish=Decoded<typeof legacyFinish>&{evidence?:Decoded<typeof finishEvidence>};
+type Dispose=Decoded<typeof legacyDispose>&{evidence?:Decoded<typeof saleEvidence>};
+const configureEvent=(v:unknown,p='configure'):Configure=>Object.hasOwn(record(v,p),'evidence')?boundConfigure(v,p):legacyConfigure(v,p);
+const startEvent=(v:unknown,p='start'):Start=>Object.hasOwn(record(v,p),'evidence')?boundStart(v,p):legacyStart(v,p);
+const finishEvent=(v:unknown,p='finish'):Finish=>Object.hasOwn(record(v,p),'evidence')?boundFinish(v,p):legacyFinish(v,p);
 const depreciationEvent=object({type:enumeration(['depreciate']),trainId:id,atSimS:seconds});
-const disposalEvent=object({type:enumeration(['dispose']),trainId:id,atSimS:seconds,proceedsMinor:minor});
+const disposalEvent=(v:unknown,p='dispose'):Dispose=>Object.hasOwn(record(v,p),'evidence')?boundDispose(v,p):legacyDispose(v,p);
 const tripEvent=object({type:enumeration(['trip']),trip});
 const payrollEvent=object({type:enumeration(['overhead']),period:overhead});
 const hireEvent=object({type:enumeration(['hire-staff']),employeeId:id,roleId:id,atSimS:seconds});
@@ -89,6 +109,7 @@ function canonical(s:Book){
   p.staff.sort((a,b)=>order(a.employeeId,b.employeeId));p.wearRules.sort((a,b)=>order(a.modelId,b.modelId));
   if(p.workforce){p.workforce.roles.sort((a,b)=>order(a.roleId,b.roleId));p.workforce.staffing.sort((a,b)=>order(a.modelId,b.modelId));for(const x of p.workforce.staffing)x.roles.sort((a,b)=>order(a.roleId,b.roleId));}
   for(const e of s.events)if(e.type==='assign-duty')e.members.sort((a,b)=>order(a.employeeId,b.employeeId));
+  if(p.lifecycle){p.lifecycle.depots.sort((a,b)=>order(a.depotId,b.depotId));for(const d of p.lifecycle.depots)d.modelIds.sort(order);p.lifecycle.resaleRules.sort((a,b)=>order(a.modelId,b.modelId));}
   s.opening.sort((a,b)=>order(a.train.id,b.train.id));
   for(const e of s.events)if(e.type==='trip'){
     e.trip.terminals.sort((a,b)=>a.stopIndex-b.stopIndex||order(a.activity,b.activity));
@@ -132,7 +153,7 @@ export function estimateTrainWear(input:unknown){
 }
 type ServicePolicy=Decoded<typeof serviceTerms>;
 type AssetTerms=Decoded<typeof assetTerms>;
-type ServiceRecord={job:Decoded<typeof decodeServiceJob>;scheduled:boolean;repair:boolean;conditionBeforeBps:number;targetConditionBps:number;scheduledCostMinor:string;repairCostMinor:string};
+type ServiceRecord={job:Decoded<typeof decodeServiceJob>;scheduled:boolean;repair:boolean;conditionBeforeBps:number;targetConditionBps:number;scheduledCostMinor:string;repairCostMinor:string;depotId?:string;depotFeeMinor?:string};
 type MaintenanceRuntime={service:ServicePolicy;asset:AssetTerms;lastServiceSimS:number;lastServiceOdometerM:number;active:ServiceRecord|null;depreciatedThroughSimS:number;disposedAtSimS:number|null};
 type TrainRuntime={opening:Decoded<typeof opening>;conditionBps:number;odometerM:number;lastArrivalSimS:number;lastActivitySimS:number;maintenance:MaintenanceRuntime|null};
 function cumulative(a:AssetTerms,elapsed:bigint){
@@ -183,6 +204,9 @@ function replay(catalog:RollingStockCatalog,input:unknown){
     for(const x of wf.staffing){catalog.entry(x.modelId);for(const r of x.roles)if(roles.get(r.roleId)?.kind!=='crew')fail('staffing requirement must be crew role');}
     for(const x of p.wearRules)if(!staffingByModel.has(x.modelId))fail('missing model staffing rule');
   }
+  const lifecycle=p.lifecycle,depots=new Map(lifecycle?.depots.map(d=>[d.depotId,d])??[]),resaleRules=new Map(lifecycle?.resaleRules.map(r=>[r.modelId,r])??[]);
+  const evidenceIds=new Set<string>(),saleQuoteIds=new Set<string>();
+  if(lifecycle){for(const d of lifecycle.depots)for(const modelId of d.modelIds)catalog.entry(modelId);for(const r of lifecycle.resaleRules)catalog.entry(r.modelId);for(const r of p.wearRules)if(!resaleRules.has(r.modelId)||!lifecycle.depots.some(d=>d.modelIds.includes(r.modelId)))fail('missing model lifecycle rule');}
   const rules=new Map(p.wearRules.map(r=>[r.modelId,r]));
   for(const r of p.wearRules)catalog.entry(r.modelId);
   const trains=new Map<string,TrainRuntime>(s.opening.map((x):[string,TrainRuntime]=>{
@@ -253,7 +277,12 @@ function replay(catalog:RollingStockCatalog,input:unknown){
       const tr=trains.get(e.trainId)??fail('unknown owned train');
       const r=rules.get(tr.opening.train.modelId)!;
       if(e.atSimS<tr.lastActivitySimS)fail('maintenance event before train activity');
+      if(e.type!=='depreciate'){
+        if(Boolean(e.evidence)!==Boolean(lifecycle))fail('lifecycle evidence policy mismatch');
+        if(e.evidence){if(evidenceIds.has(e.evidence.evidenceId))fail('duplicate lifecycle evidence');evidenceIds.add(e.evidence.evidenceId);}
+      }
       if(e.type==='configure-maintenance'){
+        if(e.evidence&&(e.evidence.paidMinor!==e.asset.purchaseMinor||e.evidence.acquiredAtSimS!==tr.opening.acquiredAtSimS||BigInt(e.asset.residualMinor)>BigInt(e.asset.purchaseMinor)))fail('acquisition basis mismatch');
         if(tr.maintenance)fail('maintenance already configured');
         // Opening baseline is acquisition, not an invented prior maintenance.
         // Existing R25 history is retained; depreciation begins at acquisition.
@@ -272,23 +301,39 @@ function replay(catalog:RollingStockCatalog,input:unknown){
         const scheduledCost=d.scheduled?BigInt(m.service.scheduledCostMinor):0n;
         const repairCost=d.repair?BigInt(deficit)*BigInt(m.service.repairMinorPerBps):0n;
         const duration=(d.scheduled?BigInt(m.service.scheduledDurationS):0n)+(d.repair?BigInt(m.service.repairBaseDurationS)+BigInt(deficit)*BigInt(m.service.repairSecondsPerBps):0n);
-        const end=BigInt(e.atSimS)+duration,cost=money(scheduledCost+repairCost);
+        const depot=e.evidence?(depots.get(e.evidence.depotId)??fail('unknown service depot')):undefined;
+        if(depot){
+          if(!depot.modelIds.includes(tr.opening.train.modelId))fail('depot incompatible with model');
+          if([...trains.values()].filter(t=>t.maintenance?.active?.depotId===depot.depotId).length>=depot.slots)fail('depot capacity exhausted');
+        }
+        // Even a delayed job holds its slot until explicit completion.
+        // Conservative: outstanding assigned duties must be cancelled first.
+        if([...duties.values()].some(d=>d.trainId===e.trainId&&d.status==='assigned'))fail('outstanding assigned duty blocks maintenance');
+        const end=BigInt(e.atSimS)+duration,cost=money(scheduledCost+repairCost+BigInt(depot?.feeMinor??'0'));
         if(end>BigInt(MAX_INTEGER))fail('service time overflow');
         if(BigInt(cost)>BigInt(e.availableCashMinor))fail('insufficient maintenance cash');
         const job=decodeServiceJob({id:e.jobId,trainId:e.trainId,startS:e.atSimS,endS:Number(end),costMinor:cost});
-        const locked={job,scheduled:d.scheduled,repair:d.repair,conditionBeforeBps:tr.conditionBps,targetConditionBps:target,scheduledCostMinor:money(scheduledCost),repairCostMinor:money(repairCost)};
+        const locked={job,scheduled:d.scheduled,repair:d.repair,conditionBeforeBps:tr.conditionBps,targetConditionBps:target,scheduledCostMinor:money(scheduledCost),repairCostMinor:money(repairCost),...(depot?{depotId:depot.depotId,depotFeeMinor:depot.feeMinor}:{})};
         m.active=locked;jobIds.add(e.jobId);tr.lastActivitySimS=e.atSimS;
         receipts.push({type:'service-start' as const,...locked,totalCostMinor:cost});
       }else if(e.type==='service-complete'){
         const a=m.active??fail('no active service job');
         if(a.job.id!==e.jobId)fail('service job identity mismatch');
         if(e.atSimS<a.job.endS)fail('service not complete');
+        if(e.evidence&&(e.evidence.depotId!==a.depotId||e.evidence.inspectedConditionBps!==a.targetConditionBps))fail('service inspection mismatch');
         tr.conditionBps=a.targetConditionBps;tr.lastActivitySimS=e.atSimS;
         if(a.scheduled){m.lastServiceSimS=e.atSimS;m.lastServiceOdometerM=tr.odometerM;}
         m.active=null;
         receipts.push({type:'service-complete' as const,jobId:e.jobId,trainId:e.trainId,completedAtSimS:e.atSimS,conditionBeforeBps:a.conditionBeforeBps,conditionAfterBps:tr.conditionBps,totalCostMinor:money(0n)});
       }else{
-        if(e.type==='dispose'&&m.active)fail('cannot dispose train in service');
+        if(e.type==='dispose'){
+          if(m.active)fail('cannot dispose train in service');
+          if([...duties.values()].some(d=>d.trainId===e.trainId&&d.status==='assigned'))fail('outstanding assigned duty blocks disposal');
+          if(e.evidence){const x=e.evidence,rule=resaleRules.get(tr.opening.train.modelId)??fail('missing resale rule');
+            if(x.issuedAtSimS>e.atSimS||x.expiresAtSimS<=e.atSimS||x.quotedProceedsMinor!==e.proceedsMinor||BigInt(e.proceedsMinor)<BigInt(rule.minProceedsMinor)||BigInt(e.proceedsMinor)>BigInt(rule.maxProceedsMinor))fail('invalid or expired resale quote');
+            if(saleQuoteIds.has(x.quoteId))fail('duplicate resale quote');saleQuoteIds.add(x.quoteId);
+          }
+        }
         if(e.type==='depreciate'&&e.atSimS<=m.depreciatedThroughSimS)fail('depreciation interval already recognized');
         const from=BigInt(m.depreciatedThroughSimS)-BigInt(tr.opening.acquiredAtSimS),to=BigInt(e.atSimS)-BigInt(tr.opening.acquiredAtSimS);
         const expense=money(cumulative(m.asset,to)-cumulative(m.asset,from)),value=assetView(m.asset,to);
@@ -346,7 +391,7 @@ function replay(catalog:RollingStockCatalog,input:unknown){
     const m=t.maintenance,at=Math.max(lastSettlement,t.lastActivitySimS),r=rules.get(t.opening.train.modelId)!;
     return {trainId,availability:availability(t,r,at),lastServiceSimS:m?.lastServiceSimS??null,lastServiceOdometerM:m?.lastServiceOdometerM??null,activeJob:m?.active??null,asset:m?{...assetView(m.asset,BigInt(m.depreciatedThroughSimS)-BigInt(t.opening.acquiredAtSimS)),depreciatedThroughSimS:m.depreciatedThroughSimS,disposedAtSimS:m.disposedAtSimS}:null};
   });
-  return {book:s,trains,rules,lastSettlement,view:{revision:s.revision,receipts,trains:[...trains].map(([trainId,t])=>({trainId,conditionBps:t.conditionBps,odometerM:t.odometerM,lastArrivalSimS:t.lastArrivalSimS})),maintenance,workforce:wf?{employees:[...employees.values()].sort((a,b)=>order(a.employeeId,b.employeeId)),duties:[...duties.values()].sort((a,b)=>order(a.tripId,b.tripId))}:null}};
+  return {book:s,trains,rules,lastSettlement,view:{revision:s.revision,receipts,trains:[...trains].map(([trainId,t])=>({trainId,conditionBps:t.conditionBps,odometerM:t.odometerM,lastArrivalSimS:t.lastArrivalSimS})),maintenance,lifecycle:lifecycle?{depots:lifecycle.depots.map(d=>{const jobs=[...trains.values()].flatMap(t=>t.maintenance?.active?.depotId===d.depotId?[t.maintenance.active.job.id]:[]).sort(order);return {depotId:d.depotId,slots:d.slots,occupied:jobs.length,available:d.slots-jobs.length,jobIds:jobs};})}:null,workforce:wf?{employees:[...employees.values()].sort((a,b)=>order(a.employeeId,b.employeeId)),duties:[...duties.values()].sort((a,b)=>order(a.tripId,b.tripId))}:null}};
 }
 /** Pure revisioned candidates, not journal postings. R26 service restoration,
  * R29 journal and R34 actual trip/crew event authority integrate downstream. */
@@ -361,11 +406,39 @@ export function inspectMaintenanceAvailability(catalog:RollingStockCatalog,input
   if(at<Math.max(q.lastSettlement,t.lastActivitySimS))fail('availability time before current history');
   return availability(t,q.rules.get(t.opening.train.modelId)!,at);
 }
-export function applyOperatingEvent(catalog:RollingStockCatalog,input:unknown,cmd:unknown):OperatingBook{
-  const q=command(cmd),s=replay(catalog,input).book;
+function appendOperatingEvent(catalog:RollingStockCatalog,input:unknown,q:Decoded<typeof command>):OperatingBook{
+  const s=replay(catalog,input).book;
   if(q.expectedRevision!==s.revision)fail('STALE_OPERATING_REVISION');
   s.events.push(q.event);s.revision++;
   return decodeOperatingBook(catalog,s);
+}
+function guarded(e:Decoded<typeof event>):e is Configure|Start|Finish|Dispose{return e.type==='configure-maintenance'||e.type==='service-start'||e.type==='service-complete'||e.type==='dispose';}
+export function applyOperatingEvent(catalog:RollingStockCatalog,input:unknown,cmd:unknown):OperatingBook{
+  const q=command(cmd),s=decodeOperatingBook(catalog,input);
+  if(guarded(q.event)&&(q.event.evidence||s.policy.lifecycle))fail('lifecycle action requires trusted candidate');
+  return appendOperatingEvent(catalog,s,q);
+}
+const lifecycleCommand=object({expectedRevision:integer,expectedOperatingSha256:sha256});
+const cashContext=object({ledgerRevision:integer,availableCashMinor:minor});
+export const operatingSnapshotHash=async(catalog:RollingStockCatalog,input:unknown)=>digest(decodeOperatingBook(catalog,input));
+/** Trusted caller supplies actual acquisition, depot/inspection or sale evidence.
+ * Candidate only; evidence digests are references, not signatures or authentication.
+ * At service start the full immutable cost/slot is reserved and charged through
+ * the existing R29 maintenance posting. No refund/cancellation after start until
+ * a policy is approved. Caller must atomically commit ledger, fleet and operating
+ * revisions; no production cash movement or independent journal. */
+export async function prepareLifecycleAction(catalog:RollingStockCatalog,input:unknown,trustedCash:unknown,cmd:unknown,trustedEvent:unknown){
+  const s=decodeOperatingBook(catalog,input),q=lifecycleCommand(cmd),cash=cashContext(trustedCash),e=event(trustedEvent);
+  if(!s.policy.lifecycle||!guarded(e)||!e.evidence)return fail('explicit lifecycle policy and trusted evidence required');
+  if(s.revision!==q.expectedRevision||await digest(s)!==q.expectedOperatingSha256)fail('STALE_LIFECYCLE_BASIS');
+  if(e.type==='service-start'&&e.availableCashMinor!==cash.availableCashMinor)fail('service cash basis mismatch');
+  const next=appendOperatingEvent(catalog,s,{expectedRevision:s.revision,event:e});
+  const view=inspectOperatingBook(catalog,next);
+  const receipt=e.type==='service-start'?view.receipts.find(x=>x.type==='service-start'&&x.job.id===e.jobId):e.type==='dispose'?view.receipts.find(x=>x.type==='disposal'&&x.trainId===e.trainId):e.type==='service-complete'?view.receipts.find(x=>x.type==='service-complete'&&x.jobId===e.jobId):undefined;
+  const expense=receipt?.type==='service-start'?BigInt(receipt.totalCostMinor):0n,proceeds=receipt?.type==='disposal'?BigInt(receipt.resaleProceedsMinor):0n;
+  if(expense>BigInt(cash.availableCashMinor))fail('insufficient lifecycle cash');
+  const result={schemaVersion:1 as const,openingSha256:q.expectedOperatingSha256,expectedLedgerRevision:cash.ledgerRevision,expenseMinor:money(expense),proceedsMinor:money(proceeds),cashAfterMinor:money(BigInt(cash.availableCashMinor)-expense+proceeds),receipt:receipt??null,operating:next};
+  return freeze({...result,sha256:await digest(result)});
 }
 
 /** C16 route-bound actual operating cost candidate. All route/classification,
