@@ -234,7 +234,11 @@ function windowEntry(s:Series,index:number,total:number):Bucket{
  * The caller supplies authoritative sim time and commits the result by R34/R39 CAS.
  * One revision per nonempty batch; bounded catch-up may resume from the same target.
  * Historic reservations remain valid for settlement after the interval ends. */
-export async function replenishDemand(input:unknown,trustedPolicy:unknown,command:unknown){
+/** Trusted window transform used by R27's campaign adapter. The same transform
+ * must be supplied during catch-up and restoration; existing totals are checked,
+ * never overwritten. This is not an untrusted UI command or cash authority. */
+export type RecurringWindowTransform=(window:Readonly<{kind:Series['kind'];origin:string;destination:string;intervalStartS:number;intervalEndS:number;baseDemand:number}>)=>number;
+export async function replenishDemand(input:unknown,trustedPolicy:unknown,command:unknown,transform?:RecurringWindowTransform){
   const q=replenishCommand(command),p=canonicalRecurringPolicy(trustedPolicy),s=current(input,q.expectedRevision);
   if(await digest(p)!==q.policySha256)fail('STALE_DEMAND_POLICY');
   const byId=new Map(s.buckets.map(e=>[e.bucket.id,e])),known=new Set<string>();
@@ -245,7 +249,8 @@ export async function replenishDemand(input:unknown,trustedPolicy:unknown,comman
     const totals=row.seasonCycleBps.map(seasonBps=>estimateDemand({...row.parameters,seasonBps}));
     let missing=false;
     for(let index=0;index<count;index++){
-      const key=windowId(row,index),start=row.startSimS+index*row.periodS,total=totals[index%totals.length],old=byId.get(key);
+      const key=windowId(row,index),start=row.startSimS+index*row.periodS,base=totals[index%totals.length],old=byId.get(key);
+      const total=transform?integer(transform({kind:row.kind,origin:row.origin,destination:row.destination,intervalStartS:start,intervalEndS:start+row.periodS,baseDemand:base})):base;
       if(old){
         known.add(key);
         if(missing||start>q.throughSimS)fail('noncontiguous or future recurring window');
