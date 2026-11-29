@@ -47,7 +47,7 @@ function parseTag(commandId:string){
 function reasons(p:GovernancePolicy,x:Snapshot){
   return [BigInt(x.availableCashMinor)<BigInt(p.minOperatingCashMinor)?'LOW_LIQUIDITY':null,BigInt(x.payoffAdjustedEquityMinor)<BigInt(p.minPayoffEquityMinor)?'LOW_EQUITY':null,x.overdueLoans?'OVERDUE_DEBT':null].filter((x):x is string=>x!==null);
 }
-const graceBlocked=new Set(['acquire-asset','campaign','borrow','write-off-energy','disposal']);
+const graceBlocked=new Set(['acquire-asset','campaign','borrow','write-off-energy','disposal','equity-issue']);
 const liquidationAllowed=new Set(['advance','repay','settle-trip','overhead','maintenance','depreciation','subsidy','fine','reclassify','reverse']);
 /** Replay the actual journal, not caller-submitted insolvency observations.
  * Require every periodic review boundary to be represented by an accounting

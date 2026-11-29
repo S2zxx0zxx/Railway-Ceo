@@ -8,6 +8,7 @@ import { decodeEnergyBook, inspectEnergyBook } from './energy';
 import { decodeEnergyMarket, inspectEnergyMarket } from './market';
 import { decodeOperatingBook, inspectOperatingBook } from './operations';
 import { decodeIncentiveBook, inspectIncentiveBook } from './incentives';
+import {decodeFictionalEquityBook,inspectFictionalEquityBook} from './equity';
 import { createLiquidityBook, applyLiquidityEvent, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow, type LiquidityBook } from './liquidity';
 import { basisPoints } from '../../domain/units';
 import type { RollingStockCatalog } from '../catalog';
@@ -22,10 +23,11 @@ async function digest(v:unknown){const b=await crypto.subtle.digest('SHA-256',ne
 const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense'] as const;
 const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
-const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss'] as const;
+const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss'] as const;
 type Account=typeof accounts[number];
 const financingPolicy=decodeFinancingPolicy;
 const advance=object({type:enumeration(['advance']),atSimS:seconds});
+const equityIssue=object({type:enumeration(['equity-issue']),atSimS:seconds,eventId:id});
 const borrow=decodeBorrowEvent;
 const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountMinor:minor});
 const reserve=object({type:enumeration(['reserve-trip']),atSimS:seconds,tripId:id,amountMinor:minor});
@@ -45,7 +47,7 @@ const reclassify=object({type:enumeration(['reclassify']),atSimS:seconds,from:ex
 const reverse=object({type:enumeration(['reverse']),atSimS:seconds,targetCommandId:id,reasonId:id});
 function action(v:unknown,path='action'){
   switch(record(v,path).type){
-    case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
+    case 'equity-issue':return equityIssue(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
     case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'maintenance':return service(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
@@ -56,9 +58,9 @@ function action(v:unknown,path='action'){
 const transaction=object({commandId:id,action,payloadSha256:sha256});
 const book=object({schemaVersion:version1,revision:integer,openingCashMinor:minor,startSimS:seconds,policy:financingPolicy,transactions:list(transaction,0,10000)});
 const versionShape={demand:integer,revenue:integer,energy:integer,operations:integer,incentives:integer};
-const legacyVersions=object(versionShape),marketVersions=object({...versionShape,market:integer});
-type SourceVersions=Decoded<typeof legacyVersions>&{market?:number};
-const versions=(v:unknown,p='sources'):SourceVersions=>Object.hasOwn(record(v,p),'market')?marketVersions(v,p):legacyVersions(v,p);
+const legacyVersions=object(versionShape),marketVersions=object({...versionShape,market:integer}),equityVersions=object({...versionShape,equity:integer}),combinedVersions=object({...versionShape,market:integer,equity:integer});
+type SourceVersions=Decoded<typeof legacyVersions>&{market?:number;equity?:number};
+const versions=(v:unknown,p='sources'):SourceVersions=>{const x=record(v,p);return Object.hasOwn(x,'equity')?(Object.hasOwn(x,'market')?combinedVersions(v,p):equityVersions(v,p)):(Object.hasOwn(x,'market')?marketVersions(v,p):legacyVersions(v,p));};
 const command=object({expectedRevision:integer,expectedSources:versions,commandId:id,action});
 type Book=Decoded<typeof book>;
 type Action=Decoded<typeof action>;
@@ -67,13 +69,15 @@ export type AccountingBook=ReadonlyTree<Book>;
 /** Context is trusted authoritative aggregate state, not client-supplied receipts.
  * Caller must validate command authority and CAS all source revisions together
  * with the returned book (R34/R35/R39). Decoders validate every source history. */
-export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown};
+export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown;equity?:unknown};
 function sources(c:AccountingSources){
   const d=decodeDemandBook(c.demand),r=decodeRevenueBook(c.revenue,d),e=decodeEnergyBook(c.energy),o=decodeOperatingBook(c.catalog,c.operations),i=decodeIncentiveBook(c.incentives,d,r);
   const m=c.market===undefined?null:decodeEnergyMarket(c.market),market=m?inspectEnergyMarket(m):null;
   if(market&&!same(market.energy,e))fail('market energy projection mismatch');
   if(!market&&e.events.some(x=>x.type==='increase-capacity'))fail('capacity upgrade requires market source');
-  return {d,r,e,o,i,m,market,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{})}};
+  const eq=c.equity===undefined?null:decodeFictionalEquityBook(c.equity),equity=eq?inspectFictionalEquityBook(eq):null;
+  if(eq&&eq.policy.companyId!==o.companyId)fail('equity company identity mismatch');
+  return {d,r,e,o,i,m,market,eq,equity,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{})}};
 }
 type Sources=ReturnType<typeof sources>;
 type Leg={accountId:Account;debitMinor:string;creditMinor:string;currency:'INR'};
@@ -126,7 +130,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       for(const r of delta)if(r.type==='interest')post(legs,'interest','interest-payable',BigInt(r.interestExpenseMinor));
       return delta;
     }
-    function cashIn(account:Account,n:bigint,category:'earned-revenue'|'subsidy'|'fine'|'resale',flow:Flow='operating'){
+    function cashIn(account:Account,n:bigint,category:'earned-revenue'|'subsidy'|'fine'|'resale'|'equity',flow:Flow='operating'){
       if(!n)return;
       liquid({type:'receipt',atSimS:now,sourceId:'r29-in-'+idx+'-'+serial,category,amountMinor:money(n)});
       post(legs,'cash',account,n);flows[flow].in+=n;
@@ -140,7 +144,18 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     liquid({type:'advance',atSimS:now});
     const before=captureTimeline?snapshot(inspectLiquidityBook(liquidity)):null;
     if(a.type==='advance'){}
-    else if(a.type==='borrow'){
+    else if(a.type==='equity-issue'){
+      use('equity-issue',a.eventId);
+      const source=c.eq??fail('missing fictional equity source'),event=source.events.find(e=>e.eventId===a.eventId),r=c.equity?.receipts.find(e=>e.eventId===a.eventId);
+      if(!event||event.type!=='issue'||!r||r.type!=='issue')return fail('missing equity issuance receipt');
+      const l=inspectLiquidityBook(liquidity),snap=snapshot(l),b=event.basis;
+      const priorEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
+      if(event.atSimS!==now||b.accountingRevision!==idx||b.bookEquityMinor!==signed(priorEquity)||b.payoffEquityMinor!==snap.payoffAdjustedEquityMinor||b.availableCashMinor!==snap.availableCashMinor||b.overdueLoans!==snap.overdueLoans)fail('equity issuance basis mismatch');
+      // Bind the exact prior accounting history, not just its net balance.
+      if(b.accountingSha256!==await digest({...s,revision:idx,transactions:[...commands.values()]}))fail('equity issuance opening digest mismatch');
+      evidence.push(source.policy,event,r);
+      cashIn('issued-equity',BigInt(r.companyContributionMinor),'equity','financing');
+    }else if(a.type==='borrow'){
       liquid(a);const n=BigInt(a.principalMinor);post(legs,'cash','loan-principal',n);flows.financing.in+=n;
     }else if(a.type==='repay'){
       const r=liquid(a).find(x=>x.type==='repay')??fail('missing repayment receipt');
@@ -345,7 +360,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   const cashDelta=Object.values(flows).reduce((n,x)=>n+x.in-x.out,0n);
   if(BigInt(s.openingCashMinor)+cashDelta!==BigInt(l.cashMinor))fail('cash flow mismatch');
   const equity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
-  if(equity!==BigInt(s.openingCashMinor)+profit)fail('equity reconciliation mismatch');
+  if(equity!==BigInt(s.openingCashMinor)+profit-balance('issued-equity'))fail('equity reconciliation mismatch');
   // Current upstream may be ahead of the ledger while preparing a pure
   // candidate. Explicit completeness flags, not false balance claims.
   const pendingEnergyLots=c.energy.lots.filter(x=>!lots.has(x.lot.id)).map(x=>x.lot.id);
@@ -365,11 +380,13 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   if(pendingAssets===0&&pendingOperations===0){
     for(const x of c.operations.maintenance){if(!x.asset)continue;const l=assets.get(x.trainId)??fail('missing asset');if(l.disposed!==(x.asset.disposedAtSimS!==null)||l.basis!==BigInt(x.asset.purchaseMinor)||l.accumulated!==BigInt(x.asset.accumulatedDepreciationMinor))fail('source asset balance mismatch');}
   }
+  const pendingEquityIssues=c.equity?.receipts.filter(x=>x.type==='issue'&&!claims.has(key('equity-issue',x.eventId))).map(x=>x.eventId)??[];
+  if(c.equity&&pendingEquityIssues.length===0&&-balance('issued-equity')!==BigInt(c.equity.companyContributionsMinor))fail('equity capital reconciliation mismatch');
   const assetTotal=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation'),liabilityTotal=-balance('loan-principal')-balance('interest-payable');
   if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
   const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
   const out={...s,revision:commands.size,transactions:[...commands.values()]};
-  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{})}}};
+  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{})}}};
 }
 export async function createAccountingBook(openingCashMinor:unknown,startSimS:unknown,policy:unknown,c:AccountingSources):Promise<AccountingBook>{
   return decodeAccountingBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy,transactions:[]},c);
@@ -446,7 +463,7 @@ export async function prepareAccountingBatch(input:unknown,c:AccountingSources,c
   ids.add(row.commandId);
   next=await applyAccountingCommand(next,c,{expectedRevision:next.revision,expectedSources:q.expectedSources,commandId:row.commandId,action:row.action});
  }
- const v=await inspectAccountingBook(next,c),sourceSha256=await digest({demand:ctx.d,revenue:ctx.r,energy:ctx.e,operations:ctx.o,incentives:ctx.i,market:ctx.m});
+ const v=await inspectAccountingBook(next,c),sourceSha256=await digest({demand:ctx.d,revenue:ctx.r,energy:ctx.e,operations:ctx.o,incentives:ctx.i,market:ctx.m,...(ctx.eq?{equity:ctx.eq}:{})});
  const result={schemaVersion:1 as const,openingSha256:q.openingSha256,sourceSha256,expectedSources:q.expectedSources,accounting:next,balanceSheet:v.balanceSheet,pending:v.pending,availableCashMinor:v.liquidityView.availableCashMinor};
  return freeze({...result,sha256:await digest(result)});
 }
