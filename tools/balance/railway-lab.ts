@@ -13,7 +13,12 @@ import type {DispatchSnapshot} from '../../src/rail/dispatch';
 export const DAY=86400;
 const PERIOD=30*DAY;
 export const CASES=['new-player','mixed-service-fleet','expansion-eligibility','rural-low-demand','city-high-demand','energy-shock','cancellation','maintenance-disruption','bankruptcy','idle-offline'] as const;
-type Case=typeof CASES[number];
+export type Case=typeof CASES[number];
+import {integer,minor,energyQuantity} from '../../src/domain/units';
+import {object,nullable} from '../../src/domain/validation';
+// Explicit research overrides only; no implicit production profile or runtime activation.
+export const decodeResearchOverrides=object({passengers:nullable(integer),freight:nullable(integer),trackRateMinor:nullable(minor),openingCashMinor:nullable(minor),energyQuantity:nullable(energyQuantity),staffMinor:nullable(minor),reserveMinor:nullable(minor)});
+export type ResearchOverrides=ReturnType<typeof decodeResearchOverrides>;
 export const PROFILE=Object.freeze({id:'r41-fictional-research-v1',approval:'NOT_APPROVED',currency:'INR-minor-fictional',horizonsDays:[30,90] as const,minimumSeedsPerHorizon:100,reviewPeriodS:PERIOD,scenarioCoverage:CASES,fixtureLimits:'Finite initial OD, stock and 3 same-model trains; no invented refresh, new assets or production prices'});
 const fail=(s:string):never=>{throw Error('R41: '+s);};
 function ensure(v:unknown,m:string):asserts v {if(!v)fail(m);}
@@ -60,9 +65,11 @@ function scenario(seed:number,kind:Case){
   default:return base;
  }
 }
-export async function runScenario(seed:number,days:30|90,kind:Case,partition:'wide'|'narrow'='wide'){
+export async function runScenario(seed:number,days:30|90,kind:Case,partition:'wide'|'narrow'='wide',overrides?:unknown){
  ensure(days===30||days===90,'unsupported horizon');
- const input=scenario(seed,kind),f=await fixture(input),c=f.authority;
+ const base=scenario(seed,kind),o=overrides===undefined?null:decodeResearchOverrides(overrides);
+ const input=o?{...base,lab:{...base.lab,...(o.freight===null?{}:{freight:o.freight})},...(o.passengers===null?{}:{passengers:o.passengers}),...(o.trackRateMinor===null?{}:{rate:o.trackRateMinor}),...(o.openingCashMinor===null?{}:{cash:o.openingCashMinor}),...(o.energyQuantity===null?{}:{energy:o.energyQuantity}),...(o.staffMinor===null?{}:{staff:o.staffMinor}),...(o.reserveMinor===null?{}:{reserve:o.reserveMinor})}:base;
+ const f=await fixture(input),c=f.authority;
  const policy={schemaVersion:1 as const,maxWallDeltaMs:90*DAY*1000,simSecondsPerWallSecond:1,maxBacklogSimS:90*DAY,maxBatchSimS:partition==='wide'?90*DAY:15*DAY,maxBatchEvents:partition==='wide'?100:1,maxBatchesPerWake:1,autoSettleArrivals:true};
  let clock=anchorClock(policy,{wallMs:1000,monotonicMs:0,sessionId:'lab'},0);
  const actions:{kind:string;atSimS:number;outcome:string;detail?:unknown;checksum:string}[]=[];
@@ -140,7 +147,7 @@ export async function runScenario(seed:number,days:30|90,kind:Case,partition:'wi
  const restored=await f.runtime.openPersisted(c.snapshot(),c.issuedQuotes());ensure(restored.snapshot().checksum===c.snapshot().checksum,'restore mismatch');
  return {profile:PROFILE.id,seed,days,kind,partition,policySha256:await digest(input),datasetSha256:f.g.graphSha256,configurationSha256:f.runtime.configurationSha256,clockPolicy:policy,clock,actions,audits,firstPositiveMarginS,firstPositiveMarginMinor,metrics,checksum:c.snapshot().checksum,productionAccepted:false};
 }
-type Result=Awaited<ReturnType<typeof runScenario>>;
+export type Result=Awaited<ReturnType<typeof runScenario>>;
 export function summarize(rows:readonly Result[],days:30|90){
  const data=rows.filter(x=>x.days===days);
  ensure(data.length>0&&unique(data.map(x=>String(x.seed))),'duplicate or absent seeds');
