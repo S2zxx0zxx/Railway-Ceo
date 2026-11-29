@@ -1,8 +1,8 @@
 // R28 E20/E21: fictional game financing and cash liquidity, not bank products.
 // The single replay projection is a pure transaction candidate for R29/R34/R39.
 import { decodeLoan } from '../../domain/models';
-import { integer, minor, seconds, basisPoints } from '../../domain/units';
-import { object, list, id, enumeration, refine, record, version1, type Decoded } from '../../domain/validation';
+import { integer, minor, seconds, basisPoints, MAX_INTEGER } from '../../domain/units';
+import { object, list, distinct, id, enumeration, refine, record, version1, type Decoded } from '../../domain/validation';
 import type { ReadonlyTree } from '../graph';
 
 const fail=(s:string):never=>{throw new TypeError('Liquidity: '+s);};
@@ -15,9 +15,20 @@ function freeze<T>(v:T):ReadonlyTree<T>{
   if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}
   return v as ReadonlyTree<T>;
 }
-const policy=object({creditLimitMinor:minor,maxInterestBps:basisPoints,interestPeriodS:period,maxTermS:period});
+const lenderOffer=refine(object({offerId:id,lenderId:id,validFromSimS:seconds,expiresAtSimS:seconds,minPrincipalMinor:positive,maxPrincipalMinor:positive,interestBps:basisPoints,termS:period,installmentPeriodS:period,earlyRepayment:enumeration(['allowed','due-only']),minAvailableCashMinor:minor}),x=>x.validFromSimS<x.expiresAtSimS&&BigInt(x.minPrincipalMinor)<=BigInt(x.maxPrincipalMinor)&&x.termS%x.installmentPeriodS===0&&x.termS/x.installmentPeriodS<=1000,'invalid lender offer bounds');
+const ordinaryPolicy=object({offers:distinct(list(lenderOffer,1,1000),x=>x.offerId),maxActiveLoans:(v,p)=>integer(v,p,1,1000),maxReservationOverrunMinor:minor});
+const policyShape={creditLimitMinor:minor,maxInterestBps:basisPoints,interestPeriodS:period,maxTermS:period};
+const legacyPolicy=object(policyShape),extendedPolicy=object({...policyShape,ordinary:ordinaryPolicy});
+type PolicyRow=Decoded<typeof legacyPolicy>&{ordinary?:Decoded<typeof ordinaryPolicy>};
+export const decodeFinancingPolicy=(v:unknown,p='policy'):PolicyRow=>Object.hasOwn(record(v,p),'ordinary')?extendedPolicy(v,p):legacyPolicy(v,p);
+const policy=decodeFinancingPolicy;
+type Offer=Decoded<typeof lenderOffer>;
 const clock=object({type:enumeration(['advance']),atSimS:seconds});
-const borrow=object({type:enumeration(['borrow']),atSimS:seconds,loanId:id,principalMinor:positive,maturityS:seconds,interestBps:basisPoints});
+const borrowShape={type:enumeration(['borrow']),atSimS:seconds,loanId:id,principalMinor:positive,maturityS:seconds,interestBps:basisPoints};
+const legacyBorrow=object(borrowShape),offerBorrow=object({...borrowShape,offerId:id});
+type Borrow=Decoded<typeof legacyBorrow>&{offerId?:string};
+export const decodeBorrowEvent=(v:unknown,p='borrow'):Borrow=>Object.hasOwn(record(v,p),'offerId')?offerBorrow(v,p):legacyBorrow(v,p);
+const borrow=decodeBorrowEvent;
 const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountMinor:positive});
 const reserve=object({type:enumeration(['reserve']),atSimS:seconds,reservationId:id,amountMinor:minor});
 const close=refine(object({type:enumeration(['close']),atSimS:seconds,reservationId:id,outcome:enumeration(['settled','released']),actualMinor:minor}),e=>e.outcome!=='released'||e.actualMinor==='0','release must not charge expense');
@@ -39,7 +50,7 @@ const book=object({schemaVersion:version1,revision:integer,openingCashMinor:mino
 const cmd=object({expectedRevision:integer,commandId:id,event});
 type Book=Decoded<typeof book>;
 type LoanTerms=Decoded<typeof decodeLoan>;
-type RuntimeLoan={terms:LoanTerms;principal:bigint;interest:bigint;interestRecognized:bigint;interestPaid:bigint;principalPaid:bigint;cursor:number;lastBoundary:number;pendingNumerator:bigint;closedAtSimS:number|null};
+type RuntimeLoan={terms:LoanTerms;principal:bigint;interest:bigint;interestRecognized:bigint;interestPaid:bigint;principalPaid:bigint;cursor:number;lastBoundary:number;pendingNumerator:bigint;closedAtSimS:number|null;offer:Offer|null};
 type Reservation={id:string;amountMinor:string;closed:null|{outcome:'settled'|'released';actualMinor:string;releasedMinor:string;additionalMinor:string}};
 export type LiquidityBook=ReadonlyTree<Book>;
 // Explicit discriminated type includes accruals pushed by nested recognize().
@@ -57,6 +68,9 @@ export type LiquidityReceipt=
 function replay(input:unknown){
   const s=book(input),p=s.policy;
   if(s.revision!==s.entries.length)fail('revision does not match history');
+  p.ordinary?.offers.sort((a,b)=>order(a.offerId,b.offerId));
+  const offers=new Map(p.ordinary?.offers.map(x=>[x.offerId,x])??[]),usedOffers=new Set<string>();
+  for(const o of offers.values())if(o.interestBps>p.maxInterestBps||o.termS>p.maxTermS||BigInt(o.maxPrincipalMinor)>BigInt(p.creditLimitMinor))fail('lender offer exceeds financing policy');
   const den=BigInt(p.interestPeriodS)*10000n;
   let cash=BigInt(s.openingCashMinor),locked=0n,now=Number(s.startSimS);
   const loans=new Map<string,RuntimeLoan>(),reservations=new Map<string,Reservation>();
@@ -88,6 +102,8 @@ function replay(input:unknown){
     now=at;
   }
   function principalTotal(){return [...loans.values()].reduce((n,l)=>n+l.principal,0n);}
+  function principalDue(l:RuntimeLoan,at:number){if(!l.offer)return 0n;const elapsed=Math.max(0,Math.min(at,l.terms.maturityS)-l.terms.openedS);const count=BigInt(Math.floor(elapsed/l.offer.installmentPeriodS));return BigInt(l.terms.principalMinor)*count/BigInt(l.offer.termS/l.offer.installmentPeriodS);}
+  function overdue(l:RuntimeLoan){return l.closedAtSimS===null&&(now>=l.terms.maturityS||principalDue(l,now)>l.principalPaid);}
   for(const x of s.entries){
     const e=x.event;
     if(commands.has(x.commandId))fail('duplicate command');
@@ -96,12 +112,20 @@ function replay(input:unknown){
     if(e.type==='borrow'){
       if(loans.has(e.loanId))fail('duplicate loan');
       if(e.interestBps>p.maxInterestBps||e.maturityS<=now||e.maturityS-now>p.maxTermS)fail('loan terms exceed policy');
-      if([...loans.values()].some(l=>l.closedAtSimS===null&&now>=l.terms.maturityS))fail('overdue debt blocks borrowing');
+      if([...loans.values()].some(overdue))fail('overdue debt blocks borrowing');
       const n=BigInt(e.principalMinor);
+      let offer:Offer|null=null;
+      if(p.ordinary){
+        offer=offers.get(e.offerId??'')??fail('authorized lender offer required');
+        if(usedOffers.has(offer.offerId))fail('lender offer already used');
+        if(now<offer.validFromSimS||now>=offer.expiresAtSimS||BigInt(e.maturityS)!==BigInt(now)+BigInt(offer.termS)||e.interestBps!==offer.interestBps||n<BigInt(offer.minPrincipalMinor)||n>BigInt(offer.maxPrincipalMinor))fail('loan terms mismatch or expired offer');
+        if(free()<BigInt(offer.minAvailableCashMinor)||[...loans.values()].filter(l=>l.closedAtSimS===null).length>=p.ordinary.maxActiveLoans)fail('borrower eligibility not met');
+        usedOffers.add(offer.offerId);
+      }else if(e.offerId!==undefined)fail('ordinary lending policy unavailable');
       if(principalTotal()+n>BigInt(p.creditLimitMinor))fail('credit limit exceeded');
       const terms=decodeLoan({id:e.loanId,principalMinor:e.principalMinor,remainingMinor:e.principalMinor,openedS:now,maturityS:e.maturityS,interestBps:e.interestBps});
       cash+=n;money(cash);
-      loans.set(e.loanId,{terms,principal:n,interest:0n,interestRecognized:0n,interestPaid:0n,principalPaid:0n,cursor:now,lastBoundary:now,pendingNumerator:0n,closedAtSimS:null});
+      loans.set(e.loanId,{terms,principal:n,interest:0n,interestRecognized:0n,interestPaid:0n,principalPaid:0n,cursor:now,lastBoundary:now,pendingNumerator:0n,closedAtSimS:null,offer});
       receipts.push({type:'borrow' as const,commandId:x.commandId,loanId:e.loanId,principalReceivedMinor:e.principalMinor});
     }else if(e.type==='repay'){
       const l=loans.get(e.loanId)??fail('unknown loan');
@@ -112,6 +136,7 @@ function replay(input:unknown){
       if(n>l.principal+l.interest)fail('repayment exceeds debt');
       pay(n);
       const interest=min(n,l.interest),principal=n-interest;
+      if(l.offer?.earlyRepayment==='due-only'&&now<l.terms.maturityS&&principal>principalDue(l,now)-min(principalDue(l,now),l.principalPaid))fail('early principal repayment not authorized');
       l.interest-=interest;l.principal-=principal;l.interestPaid+=interest;l.principalPaid+=principal;
       if(l.principal===0n&&l.interest===0n){l.closedAtSimS=now;l.pendingNumerator=0n;}
       receipts.push({type:'repay' as const,commandId:x.commandId,loanId:e.loanId,principalPaidMinor:money(principal),interestPaidMinor:money(interest),cashOutMinor:e.amountMinor});
@@ -126,6 +151,7 @@ function replay(input:unknown){
       if(r.closed)fail('reservation already closed');
       const n=BigInt(e.actualMinor),reserved=BigInt(r.amountMinor);
       // Release this reservation only, never raid another reservation.
+      if(p.ordinary&&n>reserved+BigInt(p.ordinary.maxReservationOverrunMinor))fail('reservation overrun exceeds policy');
       locked-=reserved;pay(n);
       const released=reserved>n?reserved-n:0n,additional=n>reserved?n-reserved:0n;
       r.closed={outcome:e.outcome,actualMinor:e.actualMinor,releasedMinor:money(released),additionalMinor:money(additional)};
@@ -149,7 +175,7 @@ function replay(input:unknown){
     const end=Math.min(now,l.terms.maturityS);
     // Unrecognized stub is an informational payoff estimate, not a second expense.
     const stub=l.closedAtSimS===null?(l.pendingNumerator+l.principal*BigInt(l.terms.interestBps)*BigInt(end-l.cursor))/den:0n;
-    return {loan:decodeLoan({...l.terms,remainingMinor:money(l.principal)}),status:l.closedAtSimS!==null?'repaid':now>=l.terms.maturityS?'matured-unpaid':'active',interestOutstandingMinor:money(l.interest),interestRecognizedMinor:money(l.interestRecognized),interestPaidMinor:money(l.interestPaid),principalPaidMinor:money(l.principalPaid),unrecognizedInterestMinor:money(stub),payoffMinor:money(l.principal+l.interest+stub),closedAtSimS:l.closedAtSimS};
+    return {loan:decodeLoan({...l.terms,remainingMinor:money(l.principal)}),status:l.closedAtSimS!==null?'repaid':now>=l.terms.maturityS?'matured-unpaid':'active',interestOutstandingMinor:money(l.interest),interestRecognizedMinor:money(l.interestRecognized),interestPaidMinor:money(l.interestPaid),principalPaidMinor:money(l.principalPaid),unrecognizedInterestMinor:money(stub),payoffMinor:money(l.principal+l.interest+stub),closedAtSimS:l.closedAtSimS,...(l.offer?{schedule:{offerId:l.offer.offerId,lenderId:l.offer.lenderId,installmentPeriodS:l.offer.installmentPeriodS,earlyRepayment:l.offer.earlyRepayment,principalDueMinor:money(principalDue(l,now)),overduePrincipalMinor:money(principalDue(l,now)-min(principalDue(l,now),l.principalPaid)),nextDueSimS:l.closedAtSimS!==null||now>=l.terms.maturityS?null:Number(BigInt(l.terms.openedS)+(BigInt(now-l.terms.openedS)/BigInt(l.offer.installmentPeriodS)+1n)*BigInt(l.offer.installmentPeriodS)),overdue:overdue(l)}}:{})};
   });
   const principal=principalTotal(),interest=loans.size===0?0n:[...loans.values()].reduce((n,l)=>n+l.interest,0n);
   const payoff=loanRows.reduce((n,l)=>n+BigInt(l.payoffMinor),0n);
@@ -173,4 +199,20 @@ export function applyLiquidityEvent(input:unknown,command:unknown):LiquidityBook
   if(q.expectedRevision!==s.revision)fail('STALE_LIQUIDITY_REVISION');
   s.entries.push({commandId:q.commandId,event:q.event});s.revision++;
   return decodeLiquidityBook(s);
+}
+
+/** Ordinary lender offers are immutable scenario terms, not real-world banking.
+ * Preview only; R28 replay independently enforces offer validity and eligibility.
+ * R29 must post the returned borrow action atomically with the authoritative
+ * aggregate revision. No independent cash or journal is created. */
+const offerRequest=object({offerId:id,loanId:id,atSimS:seconds,principalMinor:positive});
+export function prepareOrdinaryBorrow(input:unknown,request:unknown){
+ const q=offerRequest(request),s=decodeLiquidityBook(input),o=s.policy.ordinary?.offers.find(x=>x.offerId===q.offerId)??fail('authorized lender offer required');
+ const maturity=BigInt(q.atSimS)+BigInt(o.termS);
+ if(maturity>BigInt(MAX_INTEGER))fail('loan maturity overflow');
+ const action={type:'borrow' as const,atSimS:q.atSimS,loanId:q.loanId,principalMinor:q.principalMinor,maturityS:Number(maturity),interestBps:o.interestBps,offerId:o.offerId};
+ // A preview must not reuse a command ID; check with a distinct bounded ID.
+ let n=0,commandId='c19-preview-0';const existing=new Set(s.entries.map(x=>x.commandId));while(existing.has(commandId))commandId='c19-preview-'+(++n);
+ const candidate=applyLiquidityEvent(s,{expectedRevision:s.revision,commandId,event:action});
+ return freeze({action,expectedLiquidityRevision:s.revision,loan:inspectLiquidityBook(candidate).loans.find(x=>x.loan.id===q.loanId)??fail('missing preview loan')});
 }

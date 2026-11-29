@@ -7,7 +7,7 @@ import { decodeRevenueBook } from './revenue';
 import { decodeEnergyBook, inspectEnergyBook } from './energy';
 import { decodeOperatingBook, inspectOperatingBook } from './operations';
 import { decodeIncentiveBook, inspectIncentiveBook } from './incentives';
-import { createLiquidityBook, applyLiquidityEvent, inspectLiquidityBook, type LiquidityBook } from './liquidity';
+import { createLiquidityBook, applyLiquidityEvent, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow, type LiquidityBook } from './liquidity';
 import { basisPoints } from '../../domain/units';
 import type { RollingStockCatalog } from '../catalog';
 import type { ReadonlyTree } from '../graph';
@@ -23,9 +23,9 @@ const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
 const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss'] as const;
 type Account=typeof accounts[number];
-const financingPolicy=object({creditLimitMinor:minor,maxInterestBps:basisPoints,interestPeriodS:seconds,maxTermS:seconds});
+const financingPolicy=decodeFinancingPolicy;
 const advance=object({type:enumeration(['advance']),atSimS:seconds});
-const borrow=object({type:enumeration(['borrow']),atSimS:seconds,loanId:id,principalMinor:minor,maturityS:seconds,interestBps:basisPoints});
+const borrow=decodeBorrowEvent;
 const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountMinor:minor});
 const reserve=object({type:enumeration(['reserve-trip']),atSimS:seconds,tripId:id,amountMinor:minor});
 const settle=object({type:enumeration(['settle-trip']),atSimS:seconds,tripId:id});
@@ -97,7 +97,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   const timeline:FinancialPoint[]=[];
   function snapshot(l:ReturnType<typeof inspectLiquidityBook>):FinancialSnapshot{
     const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
-    return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.reservations.filter(x=>!x.closed).length,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.loans.filter(x=>x.status==='matured-unpaid').length};
+    return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.reservations.filter(x=>!x.closed).length,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.loans.filter(x=>x.status==='matured-unpaid'||x.schedule?.overdue).length};
   }
   const initial=captureTimeline?snapshot(inspectLiquidityBook(liquidity)):null;
   const rows=[...s.transactions,...(append?[{...append,payloadSha256:null}]:[])];
@@ -382,4 +382,16 @@ export async function reportAccountingPeriod(input:unknown,c:AccountingSources,r
     }
   }
   return freeze({...q,asOfSimS:x.liquidityView.simTimeS,complete:q.endSimS<=x.liquidityView.simTimeS,openingCashMinor:money(opening),closingCashMinor:money(opening+net),cashFlowNetMinor:signed(net),revenueMinor:signed(revenue),operatingCostsMinor:signed(cost),depreciationMinor:signed(depreciation),interestMinor:signed(interest),disposalGainLossMinor:signed(gainLoss),accountingProfitMinor:signed(revenue-cost-depreciation-interest+gainLoss)});
+}
+
+/** Prepare ordinary debt using the current R29 projection, then use its
+ * existing source-revision and balanced-posting authority. Pure candidate;
+ * caller still owns governance approval and atomic persistent CAS. */
+const ordinaryBorrowCommand=object({expectedRevision:integer,expectedSources:versions,commandId:id,offerId:id,loanId:id,atSimS:seconds,principalMinor:minor});
+export async function prepareAccountingBorrow(input:unknown,c:AccountingSources,cmd:unknown){
+ const q=ordinaryBorrowCommand(cmd),s=await decodeAccountingBook(input,c),ctx=sources(c);
+ if(s.revision!==q.expectedRevision||!same(q.expectedSources,ctx.versions))fail('STALE_ACCOUNTING_OR_SOURCE_REVISION');
+ const v=await inspectAccountingBook(s,c),preview=prepareOrdinaryBorrow(v.liquidity,{offerId:q.offerId,loanId:q.loanId,atSimS:q.atSimS,principalMinor:q.principalMinor});
+ const next=await applyAccountingCommand(s,c,{expectedRevision:q.expectedRevision,expectedSources:q.expectedSources,commandId:q.commandId,action:preview.action});
+ return freeze({accounting:next,action:preview.action,expectedRevision:s.revision,loan:preview.loan});
 }
