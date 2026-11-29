@@ -10,6 +10,7 @@ type Camera={x:number;y:number;zoom:number};
 const initial={x:500,y:300,zoom:1};
 const clamp=(c:Camera):Camera=>({x:Math.max(0,Math.min(1000,c.x)),y:Math.max(0,Math.min(600,c.y)),zoom:Math.max(1,Math.min(12,c.zoom))});
 const err=(e:unknown)=>e instanceof Error?e.message:String(e);
+const formatMoney=(v:string)=>{const n=BigInt(v);return (n/100n).toString()+'.'+(n%100n).toString().padStart(2,'0');};
 type Props={session:GuestSession;revision:number;pending:boolean;onExit:()=>void};
 export function RailwayMapScreen({session,revision,pending,onExit}:Props){
  const source=session.mapSource;
@@ -61,7 +62,7 @@ export function RailwayMapScreen({session,revision,pending,onExit}:Props){
  const viewBox=[camera.x-500/camera.zoom,camera.y-300/camera.zoom,1000/camera.zoom,600/camera.zoom].join(' ');
  return <main className="rf c32-map" aria-label="Railway map gameplay">
  <header className="rf-top"><div><small>SYNTHETIC QA — NOT REAL GEOGRAPHY</small><h1>Railway map</h1></div><button onClick={onExit}>Back</button></header>
- <section className="c32-hud" aria-label="Map HUD"><span>Company {session.companyId}</span><span>Sim time {data?.simTimeS??'—'} s</span><span>{pending?'Catch-up pending':'Read-only map'}</span><span>{data?'Cash ₹'+(Number(data.liquidity.cashMinor)/100).toFixed(2):'Cash unavailable'}</span></section>
+ <section className="c32-hud" aria-label="Map HUD"><span>Company {session.companyId}</span><span>Sim time {data?.simTimeS??'—'} s</span><span>{pending?'Catch-up pending':'Read-only map'}</span><span>{data?'Cash ₹'+formatMoney(data.liquidity.cashMinor):'Cash unavailable'}</span></section>
  {error||map.error||positions.error?<section className="rf-card"><p role="alert">{error||map.error||positions.error}</p><button onClick={()=>setReload(n=>n+1)}>Retry map data</button></section>:!data?<p role="status">Loading authenticated map state…</p>:null}
  {map.p&&map.point&&map.line&&<section className="c32-viewport" aria-label="Engineering map viewport">
  <svg aria-label="Synthetic railway diagram" role="img" viewBox={viewBox} onPointerDown={e=>{if(e.button!==0&&e.pointerType==='mouse')return;pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});e.currentTarget.setPointerCapture(e.pointerId);setFollow(false);}} onPointerMove={e=>{const old=pointers.current.get(e.pointerId);if(!old)return;const other=[...pointers.current].find(([id])=>id!==e.pointerId)?.[1];pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});if(other){const before=Math.hypot(old.x-other.x,old.y-other.y),after=Math.hypot(e.clientX-other.x,e.clientY-other.y);if(before>1&&after>1)zoom(after/before);}else{const scale=Math.min(e.currentTarget.clientWidth/1000,e.currentTarget.clientHeight/600);if(scale>0)move((old.x-e.clientX)/scale,(old.y-e.clientY)/scale);}}} onPointerUp={e=>pointers.current.delete(e.pointerId)} onPointerCancel={e=>pointers.current.delete(e.pointerId)} onLostPointerCapture={e=>pointers.current.delete(e.pointerId)}>

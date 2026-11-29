@@ -42,8 +42,8 @@ export function projectMapTrain(graph:RailGraph,row:Management['rows'][number]){
 export function boundedResearchGraph(graph:RailGraph,expectedHash:string){
  if(graph.graphSha256!==expectedHash)fail('graph identity mismatch');
  const p=graph.snapshot();
- if(!p.regionId.startsWith('synthetic-')||![...p.nodes,...p.stations,...p.edges].every(x=>x.provenance.qualityFlags.includes('SYNTHETIC_NOT_REAL_DATA')))fail('only explicitly synthetic QA graph permitted');
  if(p.edges.length>2000||p.stations.length>500||p.nodes.length>4000)fail('QA renderer feature bound');
+ if(!p.regionId.startsWith('synthetic-')||![p.nodes,p.stations,p.edges].every(rows=>rows.every(x=>x.provenance.qualityFlags.includes('SYNTHETIC_NOT_REAL_DATA'))))fail('only explicitly synthetic QA graph permitted');
  let vertices=0;for(const e of p.edges){vertices+=e.geometry.length;if(vertices>40000)fail('QA renderer vertex bound');for(let i=1;i<e.geometry.length;i++)segmentWeight(e.geometry[i-1],e.geometry[i]);}
  return p;
 }

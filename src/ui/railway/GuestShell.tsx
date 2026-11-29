@@ -1,4 +1,4 @@
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useRef,useState,type ComponentType} from 'react';
 import {Capacitor} from '@capacitor/core';
 import {App as NativeApp} from '@capacitor/app';
 import {exportJson} from '../../platform/native';
@@ -8,12 +8,13 @@ import {RailwayFleetScreen} from './FleetScreen';
 import {RailwayFinanceScreen} from './FinanceScreen';
 import {RailwayProgressionScreen} from './ProgressionScreen';
 import './fleet.css';
-import {RailwayMapScreen} from './MapScreen';
+
 import {OPTIONAL_SERVICES,OPTIONAL_SERVICE_REASON} from '../../rail/optional';
 import {readRecoveryFile,encodeRecoveryFile} from '../../rail/persistence/import';
 type View=Awaited<ReturnType<GuestSession['store']['open']>>;
 type Tab='home'|'fleet'|'finance'|'progression'|'map';
-export function RailwayGuestShell({session,qa=false,updateReady=false,offlineReady=false}:{session?:GuestSession;qa?:boolean;updateReady?:boolean;offlineReady?:boolean}){
+type MapProps={session:GuestSession;revision:number;pending:boolean;onExit:()=>void};
+export function RailwayGuestShell({session,qa=false,updateReady=false,offlineReady=false,mapComponent:MapComponent}:{session?:GuestSession;qa?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>}){
  const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>('loading'),[view,setView]=useState<View>(),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [licenses,setLicenses]=useState(''),[licenseError,setLicenseError]=useState('');
  async function showLicenses(){setLicenseError('');try{const response=await fetch('./licenses/RUNTIME_LICENSES.txt');if(!response.ok)throw Error('Local license notices unavailable');setLicenses(await response.text());}catch(e){setLicenseError(String(e));}}
@@ -43,7 +44,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  const home=()=>{setTab('home');if(session&&entered)void session.store.open().then(acceptView).catch(report);};
  homeRef.current=home;
  const ready=!!session&&!!view&&!view.recoveryRequired&&!!view.clock&&!view.catchupPending;
- if(tab==='map'&&session&&view&&!view.recoveryRequired&&qa&&session.mapSource)return <RailwayMapScreen session={session} revision={view.revision} pending={!!view.catchupPending} onExit={home}/>;
+ if(tab==='map'&&session&&view&&!view.recoveryRequired&&qa&&session.mapSource&&MapComponent)return <MapComponent session={session} revision={view.revision} pending={!!view.catchupPending} onExit={home}/>;
  if(ready&&tab!=='home')return <>{error&&<p role="alert">{error}</p>}{tab==='fleet'?<RailwayFleetScreen store={session!.store} onExit={home}/>:tab==='finance'?<RailwayFinanceScreen store={session!.store} onExit={home}/>:<RailwayProgressionScreen store={session!.store} onExit={home}/>}</>;
  return <main className="rf" aria-label="Railway guest entry" aria-busy={busy}><header className="rf-top"><div><small>{qa?'SYNTHETIC QA — NOT RELEASE':'DEVELOPMENT BUILD'}</small><h1>Railway management</h1></div></header>
  <section className="rf-card"><h2>{entered?'Guest company':'Play offline as guest'}</h2><p>No login, account linking or network service required.</p>
@@ -56,7 +57,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  <p>{view.recoveryRequired?'Save recovery required':!view.clock?'Anchoring offline clock':view.catchupPending?'Offline catch-up pending':'Guest company ready'}</p>
  {view.recoveryRequired&&<button disabled={busy} onClick={()=>void recover()}>Recover latest mirror</button>}
  {!view.recoveryRequired&&<button disabled={busy||!lifecycleReady} onClick={()=>wakeRef.current?.()}>Continue offline catch-up</button>}
- <button disabled={!ready||busy||!qa||!session?.mapSource} onClick={()=>setTab('map')}>Railway map</button><button disabled={!ready||busy} onClick={()=>setTab('fleet')}>Operations</button><button disabled={!ready||busy} onClick={()=>setTab('finance')}>Finance</button><button disabled={!ready||busy} onClick={()=>setTab('progression')}>Progression</button>
+ <button disabled={!ready||busy||!qa||!session?.mapSource||!MapComponent} onClick={()=>setTab('map')}>Railway map</button><button disabled={!ready||busy} onClick={()=>setTab('fleet')}>Operations</button><button disabled={!ready||busy} onClick={()=>setTab('finance')}>Finance</button><button disabled={!ready||busy} onClick={()=>setTab('progression')}>Progression</button>
  <button disabled={busy} onClick={()=>void exportSave()}>Export recovery file</button>
  </>}
  {(status==='present'||status==='incomplete')&&<><label>Restore matching recovery file<input type="file" accept="application/json,.json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void restoreFile(f);}}/></label><p>Recovery is bound to this installation and latest trusted save. Cross-device transfer is not enabled.</p></>}
