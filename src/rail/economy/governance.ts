@@ -106,7 +106,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
       if(state()!=='HEALTHY'||a.type!=='advance'||claimedRewards.has(t.id))fail('reward not eligible or already claimed');
       const reward=p.progression?.rewards.find(r=>r.milestoneId===t.id),m=p.milestones.find(m=>m.id===t.id);
       if(!reward||!m||historicalCount(m.metric,at)<m.target)fail('reward milestone not earned');
-      claimedRewards.add(t.id);earnedPoints+=BigInt(reward.points);if(earnedPoints>BigInt(MAX_INTEGER))fail('earned reward overflow');
+      claimedRewards.add(t.id);earnedPoints+=BigInt(reward!.points);if(earnedPoints>BigInt(MAX_INTEGER))fail('earned reward overflow');
     }else if(t?.kind==='rescue'||t?.kind==='refinance'){
       if(state()!=='GRACE')fail('recovery loan requires grace state');
       let borrow=a;

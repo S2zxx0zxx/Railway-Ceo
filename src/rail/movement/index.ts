@@ -231,8 +231,20 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const s=await restore(input),out=await scheduler.advance(s,target,budget);
     return Object.freeze({...out,snapshot:await restore(out.snapshot)});
   }
-  async function inspect(input:unknown){
-    const s=await restore(input);
+  /** Pure observation of the aggregate's already authenticated movement
+   * state and authoritative simulation clock. No second scheduler. */
+  function projectFleet(input:unknown,atInput:unknown){
+    const state=decodeFleetBook(input),simTimeS=integer(atInput);
+    for(const t of state.trips){
+      const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
+      if(t.phaseIndex<0){if(elapsed>0)fail('reserved trip overdue');}
+      else{
+        const start=t.phaseIndex===p.phases.length?p.durationS:p.phases[t.phaseIndex].startS;
+        if(elapsed<start)fail('phase is in the future');
+        if(t.phaseIndex<p.phases.length&&elapsed>p.phases[t.phaseIndex].endS)fail('movement phase overdue');
+      }
+    }
+    const s={state,simTimeS};
     const trips=s.state.trips.map(t=>{
       const p=getPlan(t.planId),elapsed=s.simTimeS-t.departureSimS;
       if(t.phaseIndex<0)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'RESERVED',nodeId:p.origin,edgeId:null,stationId:null,distanceM:0,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:null};
@@ -246,6 +258,27 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const occupied=reservations.filter(w=>w.start<=s.simTimeS&&s.state.trips.some(t=>t.tripId===w.tripId&&t.phaseIndex===w.phaseIndex));
     return freeze({simTimeS:s.simTimeS,trips,reservations,occupied});
   }
+  async function inspect(input:unknown){const s=await restore(input);return projectFleet(s.state,s.simTimeS);}
+  /** Derive a canonical consumed phase prefix. Distances and running/idle
+   * seconds come from the existing R33 dynamics, never a UI position.
+   * An unfinished edge remains occupied; this is evidence, NOT permission
+   * to cancel on open track or release reservations. */
+  async function actualJourney(input:unknown,atInput:unknown,tripIdInput:unknown){
+    const b=decodeFleetBook(input),at=integer(atInput),tripId=id(tripIdInput);
+    const view=projectFleet(b,at),current=view.trips.find(t=>t.tripId===tripId)??fail('unknown observed trip');
+    const t=b.trips.find(x=>x.tripId===tripId)!,p=getPlan(t.planId);
+    const elapsed=Math.max(0,Math.min(p.durationS,at-t.departureSimS));
+    const phases=p.phases.flatMap((phase,phaseIndex)=>{
+      if(phaseIndex>t.phaseIndex||elapsed<=phase.startS)return [];
+      const durationS=Math.min(elapsed,phase.endS)-phase.startS;
+      const motion=phase.kind==='MOVE'?segmentPosition(phase.distanceM,phase.speedLimitKmh,phase.accelerationS,phase.brakingS,durationS):{distanceM:0,speedMmPerS:0};
+      return [{phaseIndex,kind:phase.kind,edgeId:phase.edgeId,from:phase.from,to:phase.to,stationId:phase.stationId,resourceId:phase.resourceId,lane:t.lanes[phaseIndex],elapsedS:durationS,distanceM:motion.distanceM,runningS:phase.kind==='MOVE'?durationS:0,idleS:phase.kind==='MOVE'?0:durationS,complete:durationS===phase.endS-phase.startS}];
+    });
+    const distanceM=phases.reduce((n,x)=>add(n,x.distanceM),0);
+    if(distanceM!==current.distanceM||phases.reduce((n,x)=>add(n,x.elapsedS),0)!==elapsed)fail('actual phase prefix mismatch');
+    const result={schemaVersion:1 as const,scenarioSha256,routeSha256:p.routeSha256,planId:p.id,tripId,trainId:t.trainId,departureSimS:t.departureSimS,observedAtSimS:at,status:current.status,arrivalSimS:current.arrivalSimS,distanceM,elapsedS:elapsed,nodeId:current.nodeId,phases};
+    return freeze({...result,sha256:await digest(result)});
+  }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect});
+  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect,projectFleet,actualJourney});
 }

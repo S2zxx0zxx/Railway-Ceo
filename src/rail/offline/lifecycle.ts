@@ -1,6 +1,7 @@
 import {App as NativeApp} from '@capacitor/app';
 import {nativePlatform} from '../../platform/native';
 import {integer} from '../../domain/units';
+import {createWakeCoalescer} from './wake-coalescer';
 import {decodeOfflinePolicy,decodeClockSample,type ClockSample} from './index';
 import {createRailwayStore} from '../persistence';
 import type {prepareDispatch} from '../dispatch';
@@ -57,14 +58,18 @@ export function createClockSampler(){
 /** Host lifecycle adapter. Does not run a forced background service. Pause
  * checkpoint is best effort; durable watermark handles abrupt process death.
  * Call on foreground heartbeat with the same sampler; rendering is not authority. */
-export async function bindRailwayLifecycle(runner:ReturnType<typeof createOfflineRunner>,hooks:{onProgress:(v:View)=>void;onError:(e:unknown)=>void;closeRunnerOnDispose?:boolean}){
+export async function bindRailwayLifecycle(runner:ReturnType<typeof createOfflineRunner>,hooks:{onProgress:(v:View)=>void;onError:(e:unknown)=>void;closeRunnerOnDispose?:boolean;foregroundHeartbeatMs?:number;canHeartbeat?:()=>boolean}){
  const sample=createClockSampler();let disposed=false;
- const wake=()=>{if(!disposed)void runner.wake(sample(),v=>{if(!disposed)hooks.onProgress(v);}).catch(e=>{if(!disposed)hooks.onError(e);});};
- const visibility=()=>wake(),pagehide=()=>wake(),pageshow=()=>wake();
+ const heartbeatMs=hooks.foregroundHeartbeatMs===undefined?null:integer(hooks.foregroundHeartbeatMs,'foreground heartbeat',1000,60000);
+ const wakes=createWakeCoalescer(()=>runner.wake(sample(),v=>{if(!disposed)hooks.onProgress(v);}),e=>{if(!disposed)hooks.onError(e);});
+ const wake=()=>wakes.request(true);
+ let foreground=true;
+ const visibility=()=>wake(),pagehide=()=>{foreground=false;wake();},pageshow=()=>{foreground=true;wake();};
  document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('pageshow',pageshow);
  let native:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;
- try{if(nativePlatform)native=await NativeApp.addListener('appStateChange',()=>wake());}
+ try{if(nativePlatform)native=await NativeApp.addListener('appStateChange',state=>{foreground=state.isActive;wake();});}
  catch(e){document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow);throw e;}
+ const timer=heartbeatMs===null?undefined:setInterval(()=>{if(!disposed&&foreground&&document.visibilityState==='visible'&&(hooks.canHeartbeat?.()??true))wakes.request();},heartbeatMs);
  wake();
- return {wake,dispose:async()=>{disposed=true;document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow);try{await native?.remove();}finally{if(hooks.closeRunnerOnDispose!==false)runner.close();}}};
+ return {wake,dispose:async()=>{disposed=true;wakes.dispose();if(timer!==undefined)clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow);try{await native?.remove();}finally{if(hooks.closeRunnerOnDispose!==false)runner.close();}}};
 }
