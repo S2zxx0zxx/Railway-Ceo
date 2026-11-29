@@ -9,7 +9,7 @@ import {RailwayFinanceScreen} from './FinanceScreen';
 import {RailwayProgressionScreen} from './ProgressionScreen';
 import './fleet.css';
 import {OPTIONAL_SERVICES,OPTIONAL_SERVICE_REASON} from '../../rail/optional';
-import {readRecoveryEnvelope} from '../../rail/persistence/import';
+import {readRecoveryFile,encodeRecoveryFile} from '../../rail/persistence/import';
 type View=Awaited<ReturnType<GuestSession['store']['open']>>;
 type Tab='home'|'fleet'|'finance'|'progression';
 export function RailwayGuestShell({session,qa=false,updateReady=false,offlineReady=false}:{session?:GuestSession;qa?:boolean;updateReady?:boolean;offlineReady?:boolean}){
@@ -37,8 +37,8 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  async function run(f:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await f();}catch(e){report(e);}finally{lock.current=false;setBusy(false);}}
  const enter=(fresh:boolean)=>run(async()=>{if(!session)return;const v=await(fresh?session.startGuest():session.resume());setStatus('present');setView(v);});
  const recover=()=>run(async()=>{if(!session||!view)return;setView(await session.store.recover({revision:view.revision,tag:view.tag}));setNotice('Latest authenticated mirror restored.');});
- const exportSave=()=>run(async()=>{if(!session)return;await exportJson('railway-save.json',JSON.stringify(await session.store.exportLatest()));setNotice('Authenticated same-installation recovery export prepared.');});
- async function restoreFile(file:File){await run(async()=>{if(!session)throw Error('No configured guest company');const envelope=await readRecoveryEnvelope(file);const expected=await session.store.recoveryCursor(),restored=await session.store.recover(expected,envelope);setStatus('present');setView(restored);setNotice('Matching latest authenticated save restored.');});}
+ const exportSave=()=>run(async()=>{if(!session)return;await exportJson('railway-save.json',encodeRecoveryFile(await session.store.exportCheckpoint()));setNotice('Authenticated same-installation recovery export prepared.');});
+ async function restoreFile(file:File){await run(async()=>{if(!session)throw Error('No configured guest company');const fileData=await readRecoveryFile(file);const expected=await session.store.recoveryCursor(),restored=fileData.kind==='checkpoint'?await session.store.recoverCheckpoint(expected,fileData.value):await session.store.recover(expected,fileData.value);setStatus('present');setView(restored);setNotice('Matching latest authenticated save restored.');});}
  const home=()=>{setTab('home');if(session&&entered)void session.store.open().then(acceptView).catch(report);};
  homeRef.current=home;
  const ready=!!session&&!!view&&!view.recoveryRequired&&!!view.clock&&!view.catchupPending;

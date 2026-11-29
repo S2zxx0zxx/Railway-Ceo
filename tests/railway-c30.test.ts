@@ -15,3 +15,11 @@ describe('C30 lifecycle and clock recovery (synthetic policy, not balance approv
  it('persisted watermark preserves fractional time over restart and rollback',()=>{const c=anchorClock(policy,sample(1000),0),a=observeClock(c,sample(1500),0).clock,b=observeClock(a,sample(1400,0,'two'),0).clock,d=observeClock(b,sample(2000,600,'two'),0).clock;expect(d.targetSimS).toBe(1);expect(d.rollbackCount).toBe(1);expect(checkClock(d,policy,1)).toEqual(d);});
  it('dispose prevents trailing wake after a pending task resolves',async()=>{let calls=0,finish!:()=>void;const q=createWakeCoalescer(()=>{calls++;return new Promise<void>(r=>{finish=r;});},()=>{});q.request();q.request(true);q.dispose();finish();await Promise.resolve();expect(calls).toBe(1);expect(q.status().disposed).toBe(true);});
 });
+
+import {encodeRecoveryFile,readRecoveryFile} from '../src/rail/persistence/import';
+describe('C30 guest recovery file routing',()=>{
+ const seal={payload:'{}',tag:'a'.repeat(64)};
+ const file=(s:string)=>{const data=new TextEncoder().encode(s);return {size:data.length,arrayBuffer:async()=>data.buffer as ArrayBuffer};};
+ it('keeps the prior envelope when no archives exist',async()=>{expect(await readRecoveryFile(file(encodeRecoveryFile({seal,archives:[]})))).toEqual({kind:'legacy',value:seal});});
+ it('retains the full archive bundle and rejects malformed outer schema',async()=>{const b={seal,archives:[{key:'co:hash',payload:'{}'}]};expect(await readRecoveryFile(file(encodeRecoveryFile(b)))).toEqual({kind:'checkpoint',value:b});await expect(readRecoveryFile(file(JSON.stringify({...b,unexpected:true})))).rejects.toThrow();});
+});
