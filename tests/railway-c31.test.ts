@@ -31,3 +31,14 @@ if(process.env.C31_BALANCE_EVIDENCE){
   expect(report.failures).toEqual([]);expect(report.completedRuns).toBe(400);expect(report.summaries).toHaveLength(4);expect(report.summaries.every(x=>x.runs===100&&x.coverage.every(c=>c.count===10))).toBe(true);expect(report.sensitivity[0].matched).toBe(200);expect(report.productionAccepted).toBe(false);
  },1200000);
 }
+
+import {observeRecurringCandidate} from '../tools/balance/recurring-candidate';
+import {recurringDemandPolicyHash} from '../src/rail/economy/demand';
+describe('C31 isolated recurring demand candidate study',()=>{
+ const day=86400;
+ const parameters={baseDemand:100,fareMinor:'100',referenceFareMinor:'100',generalizedTimeS:100,referenceTimeS:100,fareElasticityBps:-10000,timeElasticityBps:-10000,serviceQualityBps:10000,minRatioBps:100,maxRatioBps:1000000,maxDemand:1000};
+ const p={schemaVersion:1,policyId:'c31-fictional-series',revision:1,series:[{seriesId:'pax',kind:'passenger',origin:'a',destination:'b',startSimS:0,endSimS:90*day,periodS:day,seasonCycleBps:[10000,5000],parameters},{seriesId:'cargo',kind:'freight',origin:'a',destination:'b',startSimS:0,endSimS:90*day,periodS:day,seasonCycleBps:[10000,5000],parameters:{...parameters,baseDemand:1000,serviceQualityBps:5000}}]};
+ it('90-day explicit windows and partition equivalence through actual R21, no duplicate replay',async()=>{const h=await recurringDemandPolicyHash(p),a=await observeRecurringCandidate(p,h,[30*day,90*day],1000),b=await observeRecurringCandidate(p,h,[30*day,60*day,90*day],7);expect(a.inventorySha256).toBe(b.inventorySha256);expect(a.book.buckets).toHaveLength(180);expect(a.observations.at(-1)).toMatchObject({windows:180,passengerTotal:'6750',freightTotal:'33750',expiredPassenger:'6750',expiredFreight:'33750'});expect(a.aggregateActivated).toBe(false);},30000);
+ it('rejects wrong policy and unordered observations',async()=>{const h=await recurringDemandPolicyHash(p);await expect(observeRecurringCandidate(p,'0'.repeat(64),[90*day],10)).rejects.toThrow('identity');await expect(observeRecurringCandidate(p,h,[90*day,30*day],10)).rejects.toThrow('increase');});
+ it('validated campaign is immutable and source digest is exact',async()=>{const c=await ready();expect(Object.isFrozen(c.profiles[0].caseOverrides[0].overrides)).toBe(true);const x=await input();x.profiles[0].sourceSha256='0'.repeat(64);await expect(campaignHash(x)).rejects.toThrow();});
+});

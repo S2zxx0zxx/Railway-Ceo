@@ -9,7 +9,7 @@ const pos=(v:unknown,p='positive')=>integer(v,p,1);
 const horizon=(v:unknown)=>v===30||v===90?v:fail('unsupported horizon');
 const caseRow=object({kind:enumeration(CASES),overrides:decodeResearchOverrides});
 const goal=object({days:horizon,minPositiveMarginRuns:integer,minNegativeMarginRuns:integer,maxLiquidations:integer,minExpansionEligible:integer,minMedianProfitMinor:nullable(signedMinor),maxFirstProfitMedianS:nullable(pos)});
-const profile=object({schemaVersion:version1,id,revision:pos,scope:enumeration(['SYNTHETIC_RESEARCH']),referenceProfile:enumeration([PROFILE.id]),sourceSha256:sha256,caseOverrides:distinct(list(caseRow,CASES.length,CASES.length),x=>x.kind),objectives:distinct(list(goal,2,2),x=>x.days)});
+const profile=object({schemaVersion:version1,id,revision:pos,scope:enumeration(['SYNTHETIC_RESEARCH']),referenceProfile:enumeration([PROFILE.id]),sourceSha256:enumeration(['d634a4f5a3e3bb8d0787365d4ff2318cf624171eda9e957f79c1fe7de8c78a87']),caseOverrides:distinct(list(caseRow,CASES.length,CASES.length),x=>x.kind),objectives:distinct(list(goal,2,2),x=>x.days)});
 const campaign=object({schemaVersion:version1,profiles:distinct(list(profile,1,8),x=>x.id),seeds:distinct(list((v,p)=>integer(v,p,1,4294967295),100,1000),x=>x),datasetSha256:sha256});
 type Profile=ReturnType<typeof profile>;
 type Campaign=ReturnType<typeof campaign>;
@@ -21,10 +21,11 @@ function checked(input:unknown):Campaign{
  }
  return c;
 }
+function freezeInput<T>(v:T):T{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freezeInput(x);Object.freeze(v);}return v;}
 export async function prepareCampaign(input:unknown,trustedHash:unknown){
  const c=checked(input),hash=await campaignHash(c);
  if(hash!==sha256(trustedHash))fail('campaign identity mismatch');
- return {campaign:c,sha256:hash};
+ return {campaign:freezeInput(c),sha256:hash};
 }
 export type BoundRow={profileId:string;profileSha256:string;scenarioSha256:string;result:Result};
 const caseFor=(index:number)=>CASES[index%CASES.length];
@@ -56,6 +57,7 @@ export async function summarizeBound(c:Campaign,p:Profile,rows:readonly BoundRow
 // Matched seeds and case classes, no comparison of unrelated samples.
 export function pairedSensitivity(a:readonly BoundRow[],b:readonly BoundRow[]){
  if(!a.length||a.length!==b.length)fail('unmatched sensitivity coverage');
+ if(a.some(x=>x.profileId!==a[0].profileId||x.profileSha256!==a[0].profileSha256)||b.some(x=>x.profileId!==b[0].profileId||x.profileSha256!==b[0].profileSha256))fail('mixed sensitivity profile');
  const key=(x:BoundRow)=>x.result.days+':'+x.result.seed+':'+x.result.kind;
  const right=new Map(b.map(x=>[key(x),x]));
  if(right.size!==b.length||new Set(a.map(key)).size!==a.length)fail('duplicate sensitivity identity');
