@@ -837,5 +837,5 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return controller(s,offers);
   }
   const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows})},lifecycle:life,fleet:fleet?.config??null}));
-  return Object.freeze({workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});
+  return Object.freeze({graph,catalog,workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});
 }

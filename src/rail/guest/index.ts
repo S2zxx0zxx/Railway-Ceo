@@ -13,6 +13,7 @@ export function createGuestSession(s:GuestScenario,options:{qaDatabaseName?:stri
  // guest action and a truly empty company slot can create a new save.
  async function startGuest(){const status=await store.presence();if(status!=='absent')throw Error('R47: existing or incomplete guest save; resume or recover instead');return store.initialize(s.startSimS,s.seed,s.opening);}
  async function resume(){if(await store.presence()!=='present')throw Error('R47: no complete guest save');return store.open();}
- return Object.freeze({store,runner,startGuest,resume,companyId:s.runtime.companyId,configurationSha256:s.runtime.configurationSha256,close(){runner.close();store.close();}});
+ const mapSource=options.qaDatabaseName?Object.freeze({scope:'SYNTHETIC_QA' as const,graph:s.runtime.graph,catalog:s.runtime.catalog,templates:s.runtime.workerRecipe.config.templates}):null;
+ return Object.freeze({store,runner,startGuest,resume,mapSource,companyId:s.runtime.companyId,configurationSha256:s.runtime.configurationSha256,close(){runner.close();store.close();}});
 }
 export type GuestSession=ReturnType<typeof createGuestSession>;

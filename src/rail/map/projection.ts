@@ -35,8 +35,8 @@ export function projectMapTrain(graph:RailGraph,row:Management['rows'][number]){
    const e=graph.edge(m.edgeId);if(!same(m.geometry,e.geometry))fail('movement geometry mismatch');
    coordinates=pointAlongEdge(e,m.edgeDistanceM);
    if(m.nodeId!==null&&!same(coordinates,graph.node(m.nodeId).coordinates))fail('movement endpoint mismatch');
-  }else{if(m.nodeId===null)fail('missing authoritative node');coordinates=graph.node(m.nodeId).coordinates;}
- }else{if(row.nodeId===null)fail('missing fleet node');coordinates=graph.node(row.nodeId).coordinates;}
+  }else{coordinates=graph.node(m.nodeId??fail('missing authoritative node')).coordinates;}
+ }else{coordinates=graph.node(row.nodeId??fail('missing fleet node')).coordinates;}
  return {trainId:row.trainId,state:row.state,coordinates,edgeId:m?.edgeId??null,speedMmPerS:m?.speedMmPerS??0};
 }
 export function boundedResearchGraph(graph:RailGraph,expectedHash:string){
