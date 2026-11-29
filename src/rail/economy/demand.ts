@@ -200,11 +200,11 @@ function canonicalRecurringPolicy(input:unknown){
   }
   return p;
 }
-export const recurringDemandPolicyHash=(input:unknown)=>digest(canonicalRecurringPolicy(input));
+export const recurringDemandPolicyHash=async(input:unknown)=>digest(canonicalRecurringPolicy(input));
 const windowId=(s:Series,index:number)=>'c12:'+s.seriesId+':'+index;
 function windowEntry(s:Series,index:number,total:number):Bucket{
   const start=s.startSimS+index*s.periodS;
-  return {kind:s.kind,bucket:{id:windowId(s,index),origin:s.origin,destination:s.destination,intervalStartS:start,intervalEndS:start+s.periodS,total,available:total,reserved:0,served:0}};
+  return {kind:s.kind,bucket:{id:windowId(s,index),origin:s.origin,destination:s.destination,intervalStartS:seconds(start),intervalEndS:seconds(start+s.periodS),total,available:total,reserved:0,served:0}};
 }
 /** Advance only the existing OD book. Each scheduled interval is created once;
  * unused demand expires by R21's interval guard (no carry-forward or reset).
@@ -266,7 +266,7 @@ export function reserveDemandBatch(input:unknown,trustedMarkets:unknown,command:
   }
   if(touched.size!==markets.length)fail('exact touched market set required');
   const quota=new Map<string,Map<string,number>>();
-  for(const m of markets){const b=lookup(byId,m.bucketId).bucket;const allocation=allocateMarket({available:b.available,outsideWeight:m.outsideWeight,services:m.services});quota.set(m.bucketId,new Map(allocation.services.map(x=>[x.serviceId,x.units])));}
+  for(const m of markets){const b=lookup(byId,m.bucketId).bucket;const allocation=allocateMarket({available:b.available,outsideWeight:m.outsideWeight,services:m.services});const serviceQuota=new Map<string,number>();for(const x of allocation.services){if(x.serviceId===null)fail('unexpected outside allocation');else serviceQuota.set(x.serviceId,x.units);}quota.set(m.bucketId,serviceQuota);}
   const take:SharedQuota=(bucketId,serviceId)=>{
     const a=quota.get(bucketId),remaining=a?.get(serviceId);if(remaining===undefined||!a)return fail('missing shared market quota');
     return {remaining,consume:n=>{if(n>remaining)fail('shared market quota exceeded');a.set(serviceId,remaining-n);}};
