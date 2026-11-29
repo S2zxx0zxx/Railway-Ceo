@@ -4,7 +4,7 @@
 import {TripEnergyPlan} from '../../../src/rail/economy/energy';
 import {segmentDuration} from '../../../src/rail/movement';
 import {integer,energyQuantity} from '../../../src/domain/units';
-import {object,list,distinct,id,sha256,enumeration,version1,refine} from '../../../src/domain/validation';
+import {object,list,distinct,id,sha256,enumeration,version1,refine,record} from '../../../src/domain/validation';
 import {digest,freezeResult} from '../../../src/rail/routing';
 const fail=(s:string):never=>{throw Error('C27 reference: '+s);};
 const positive=refine(integer,n=>n>0,'positive value required');
@@ -13,8 +13,9 @@ const quantity=object({unit,quantity:energyQuantity});
 const tolerance=object({policyId:id,minHoldouts:positive,energyRelativeBps:integer,durationRelativeBps:integer,energyAbsolute:distinct(list(quantity,1,2),x=>x.unit),durationAbsoluteS:integer});
 const row=object({caseId:id,split:enumeration(['fit','holdout']),inputSha256:sha256,planSha256:sha256,referenceSha256:sha256,consistMassKg:positive,referenceEnergy:distinct(list(quantity,1,2),x=>x.unit),referenceDurationS:positive,accelerationS:positive,brakingS:positive,observation:(v:unknown)=>v});
 const manifest=object({schemaVersion:version1,kind:enumeration(['SYNTHETIC_HARNESS_TEST','EXECUTED_ALTRIOS_RESEARCH']),sourceCommit:id,policySha256:sha256,cases:distinct(list(row,2,1000),x=>x.caseId)});
+export const referenceManifestHash=(v:unknown)=>digest(manifest(v));
 export async function compareBoundReferences(input:unknown,policyInput:unknown,trustedManifestSha256:unknown,plans:ReadonlyMap<string,TripEnergyPlan>){
- const p=tolerance(policyInput),m=manifest(input),hash=await digest(m);
+ const p=tolerance(policyInput),m=manifest(input),hash=await referenceManifestHash(m);
  if(hash!==sha256(trustedManifestSha256)||m.policySha256!==await digest(p))fail('manifest or tolerance identity mismatch');
  if(m.kind==='EXECUTED_ALTRIOS_RESEARCH'&&m.sourceCommit!=='aecad5e702403c3a39947e7668af54ebfaefddd5')fail('wrong oracle source pin');
  const fit=m.cases.filter(x=>x.split==='fit'),held=m.cases.filter(x=>x.split==='holdout');
@@ -26,8 +27,9 @@ export async function compareBoundReferences(input:unknown,policyInput:unknown,t
  for(const x of held){
   const plan=plans.get(x.caseId)??fail('missing bound energy plan');
   if(plan.sha256!==x.planSha256)fail('stale bound plan');
+  if(record(x.observation,'observation').outcome!=='completed')fail('complete reference motion required');
   const measured=await plan.measure(x.observation);
-  const actual=new Map(measured.actual.map(a=>[a.unit,BigInt(a.quantity)]));
+  const actual=new Map(measured.actual.map(a=>[unit(a.unit),BigInt(a.quantity)]));
   const refs=new Map(x.referenceEnergy.map(a=>[a.unit,BigInt(a.quantity)]));
   const absolute=new Map(p.energyAbsolute.map(a=>[a.unit,BigInt(a.quantity)]));
   const units=[...new Set([...actual.keys(),...refs.keys()])].sort();

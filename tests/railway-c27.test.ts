@@ -19,7 +19,7 @@ async function fixture(traction:'diesel'|'electric'|'dual'='diesel',tripId='trip
  return {catalog,graph,reference,request,route,config,prepare,plan:await prepare()};
 }
 
-import {compareBoundReferences} from '../tools/calibration/altrios/bound-reference';
+import {compareBoundReferences,referenceManifestHash} from '../tools/calibration/altrios/bound-reference';
 import {digest} from '../src/rail/routing';
 import {segmentDuration} from '../src/rail/movement';
 async function setup(traction:'diesel'|'electric'|'dual'='diesel'){
@@ -29,7 +29,7 @@ async function setup(traction:'diesel'|'electric'|'dual'='diesel'){
  const base={planSha256:f.plan.sha256,referenceSha256:'a'.repeat(64),consistMassKg:1000,referenceEnergy:measured.actual,referenceDurationS:f.plan.snapshot.segments.reduce((n,s)=>n+segmentDuration(s.distanceM,s.speedLimitKmh,10,10),0),accelerationS:10,brakingS:10,observation};
  const m={schemaVersion:1,kind:'SYNTHETIC_HARNESS_TEST',sourceCommit:'synthetic',policySha256:await digest(p),cases:[{...base,caseId:'fit',split:'fit',inputSha256:'b'.repeat(64)},{...base,caseId:'hold',split:'holdout',inputSha256:'c'.repeat(64)}]};
  const plans=new Map([['hold',f.plan]]);
- const run=async(x:unknown=m,pol:unknown=p,hash?:string)=>compareBoundReferences(x,pol,hash??await digest(x),plans);
+ const run=async(x:unknown=m,pol:unknown=p,hash?:string)=>compareBoundReferences(x,pol,hash??await referenceManifestHash(x),plans);
  return {f,p,m,run};
 }
 describe('C27 bounded reference comparison (synthetic only)',()=>{
@@ -37,5 +37,5 @@ describe('C27 bounded reference comparison (synthetic only)',()=>{
  it('keeps Wh and mL separate on dual traction',async()=>{const x=await setup('dual'),a=await x.run();expect(a.heldOutCases[0].energy.map(e=>e.unit).sort()).toEqual(['Wh','mL']);});
  it('rejects holdout overlap and stale plan',async()=>{const x=await setup();const a=structuredClone(x.m);a.cases[1].inputSha256=a.cases[0].inputSha256;await expect(x.run(a)).rejects.toThrow('overlap');const b=structuredClone(x.m);b.cases[1].planSha256='0'.repeat(64);await expect(x.run(b)).rejects.toThrow('stale');});
  it('rejects changed tolerance or manifest and incorrect executed source pin',async()=>{const x=await setup();await expect(x.run(x.m,{...x.p,minHoldouts:2})).rejects.toThrow('identity');await expect(x.run(x.m,x.p,'0'.repeat(64))).rejects.toThrow('identity');await expect(x.run({...x.m,kind:'EXECUTED_ALTRIOS_RESEARCH'})).rejects.toThrow('source pin');});
- it('reports large error without silently refitting and supports zero reference with absolute tolerance',async()=>{const x=await setup(),a=structuredClone(x.m);a.cases[1].referenceEnergy=[{unit:'mL',quantity:'0'}] as typeof a.cases[1]['referenceEnergy'];const r=await x.run(a);expect(r.withinSuppliedTolerance).toBe(false);expect(r.heldOutCases[0].energy[0].observed).toBe('0');expect(r.productionAccepted).toBe(false);});
+ it('reports large error without silently refitting and supports zero reference with absolute tolerance',async()=>{const x=await setup(),a=structuredClone(x.m);a.cases[1].referenceEnergy=[{unit:'mL',quantity:'0'}] as unknown as typeof a.cases[1]['referenceEnergy'];const r=await x.run(a);expect(r.withinSuppliedTolerance).toBe(false);expect(r.heldOutCases[0].energy[0].observed).toBe('0');expect(r.productionAccepted).toBe(false);});
 });
