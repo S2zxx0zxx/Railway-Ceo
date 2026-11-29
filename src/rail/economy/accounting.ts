@@ -5,6 +5,7 @@ import { object, list, id, enumeration, record, sha256, version1, type Decoded }
 import { decodeDemandBook } from './demand';
 import { decodeRevenueBook } from './revenue';
 import { decodeEnergyBook, inspectEnergyBook } from './energy';
+import { decodeEnergyMarket, inspectEnergyMarket } from './market';
 import { decodeOperatingBook, inspectOperatingBook } from './operations';
 import { decodeIncentiveBook, inspectIncentiveBook } from './incentives';
 import { createLiquidityBook, applyLiquidityEvent, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow, type LiquidityBook } from './liquidity';
@@ -18,7 +19,7 @@ const signed=(n:bigint)=>signedMinor(String(n));
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}return v as ReadonlyTree<T>;}
 async function digest(v:unknown){const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(JSON.stringify(v)));return sha256(Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join(''));}
-const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense'] as const;
+const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense'] as const;
 const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
 const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss'] as const;
@@ -30,6 +31,7 @@ const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountM
 const reserve=object({type:enumeration(['reserve-trip']),atSimS:seconds,tripId:id,amountMinor:minor});
 const settle=object({type:enumeration(['settle-trip']),atSimS:seconds,tripId:id});
 const purchase=object({type:enumeration(['buy-energy']),atSimS:seconds,lotId:id});
+const marketFee=object({type:enumeration(['market-fee']),atSimS:seconds,feeId:id,kind:enumeration(['capacity','consultant'])});
 const writeoff=object({type:enumeration(['write-off-energy']),atSimS:seconds,reservationId:id});
 const asset=object({type:enumeration(['acquire-asset']),atSimS:seconds,trainId:id});
 const overhead=object({type:enumeration(['overhead']),atSimS:seconds,periodIndex:integer});
@@ -45,7 +47,7 @@ function action(v:unknown,path='action'){
   switch(record(v,path).type){
     case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
-    case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'maintenance':return service(v,path);
+    case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'maintenance':return service(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
     case 'fine':return fine(v,path);case 'campaign':return campaign(v,path);case 'reclassify':return reclassify(v,path);case 'reverse':return reverse(v,path);
     default:return fail('unknown accounting action');
@@ -53,7 +55,10 @@ function action(v:unknown,path='action'){
 }
 const transaction=object({commandId:id,action,payloadSha256:sha256});
 const book=object({schemaVersion:version1,revision:integer,openingCashMinor:minor,startSimS:seconds,policy:financingPolicy,transactions:list(transaction,0,10000)});
-const versions=object({demand:integer,revenue:integer,energy:integer,operations:integer,incentives:integer});
+const versionShape={demand:integer,revenue:integer,energy:integer,operations:integer,incentives:integer};
+const legacyVersions=object(versionShape),marketVersions=object({...versionShape,market:integer});
+type SourceVersions=Decoded<typeof legacyVersions>&{market?:number};
+const versions=(v:unknown,p='sources'):SourceVersions=>Object.hasOwn(record(v,p),'market')?marketVersions(v,p):legacyVersions(v,p);
 const command=object({expectedRevision:integer,expectedSources:versions,commandId:id,action});
 type Book=Decoded<typeof book>;
 type Action=Decoded<typeof action>;
@@ -62,10 +67,13 @@ export type AccountingBook=ReadonlyTree<Book>;
 /** Context is trusted authoritative aggregate state, not client-supplied receipts.
  * Caller must validate command authority and CAS all source revisions together
  * with the returned book (R34/R35/R39). Decoders validate every source history. */
-export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown};
+export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown};
 function sources(c:AccountingSources){
   const d=decodeDemandBook(c.demand),r=decodeRevenueBook(c.revenue,d),e=decodeEnergyBook(c.energy),o=decodeOperatingBook(c.catalog,c.operations),i=decodeIncentiveBook(c.incentives,d,r);
-  return {d,r,e,o,i,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision}};
+  const m=c.market===undefined?null:decodeEnergyMarket(c.market),market=m?inspectEnergyMarket(m):null;
+  if(market&&!same(market.energy,e))fail('market energy projection mismatch');
+  if(!market&&e.events.some(x=>x.type==='increase-capacity'))fail('capacity upgrade requires market source');
+  return {d,r,e,o,i,m,market,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{})}};
 }
 type Sources=ReturnType<typeof sources>;
 type Leg={accountId:Account;debitMinor:string;creditMinor:string;currency:'INR'};
@@ -147,12 +155,14 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
         if(now!==t.dispatchSimS)fail('reservation must match dispatch time');
         if(row.payloadSha256===null&&(t.status!=='reserved'||r.closed||er.closed))fail('new reservation requires active source reservations');
         use('reserve',a.tripId);evidence.push(r.terms,r.binding,er.allocations);
+        const bound=c.e.events.find(x=>x.type==='reserve'&&x.reservationId===a.tripId);if(bound?.type==='reserve'&&bound.planSha256)evidence.push(bound);
         liquid({type:'reserve',atSimS:now,reservationId:a.tripId,amountMinor:a.amountMinor});
       }else{
         use('trip',a.tripId);
         const closed=r.closed??fail('trip revenue not settled'),en=er.closed??fail('energy not reconciled');
         const op=c.operations.receipts.find(x=>x.type==='trip'&&x.tripId===a.tripId);
         evidence.push(r,er);
+        const bound=c.e.events.find(x=>x.type==='close'&&x.reservationId===a.tripId);if(bound?.type==='close'&&bound.planSha256)evidence.push(bound);
         if(t.status==='released'){
           if(closed.evidence.arrivalSimS!==null)fail('cancellation sources mismatch');
           if(en.outcome==='released'&&!op){
@@ -178,10 +188,24 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
             post(legs,'energy-expense','energy-inventory',BigInt(en.totalCostMinor));
           }
         }else{
-          if(t.status!=='served'||en.outcome!=='consumed'||!op||op.type!=='trip'||closed.evidence.arrivalSimS===null)return fail('trip sources not completed');
+          if((t.status!=='served'&&t.status!=='partial')||en.outcome!=='consumed'||!op||op.type!=='trip'||closed.evidence.arrivalSimS===null)return fail('trip sources not completed');
           const oe=c.o.events.find(x=>x.type==='trip'&&x.trip.tripId===a.tripId);
           if(!oe||oe.type!=='trip')return fail('missing operating event');
-          if(oe.trip.departureSimS!==t.dispatchSimS||oe.trip.arrivalSimS!==closed.evidence.arrivalSimS||!same(oe.trip.stopIds,t.stopIds)||BigInt(oe.trip.distanceM)!==r.terms.segmentDistancesM.reduce((n,x)=>n+BigInt(x),0n))fail('trip identity or distance mismatch');
+          const totalDistance=r.terms.segmentDistancesM.reduce((n,x)=>n+BigInt(x),0n),actualDistance=BigInt(oe.trip.distanceM);
+          if(oe.trip.departureSimS!==t.dispatchSimS||oe.trip.arrivalSimS!==closed.evidence.arrivalSimS)fail('trip identity or distance mismatch');
+          if(t.status==='served'){
+            if(!same(oe.trip.stopIds,t.stopIds)||actualDistance!==totalDistance)fail('trip identity or distance mismatch');
+          }else{
+            const reached=t.delivery?.stopIndex??fail('missing partial delivery evidence');
+            const minimum=r.terms.segmentDistancesM.slice(0,reached).reduce((n,x)=>n+BigInt(x),0n);
+            if(actualDistance<minimum||actualDistance>totalDistance)fail('partial delivery exceeds actual operating distance');
+            // C16 supplies either full original stop list (mid-edge) or reached
+            // prefix (station cancellation). No unrelated stop or future charge.
+            let lastReached=0,distance=0n;
+            for(const m of r.terms.segmentDistancesM){distance+=BigInt(m);if(distance<=actualDistance)lastReached++;}
+            if(!same(oe.trip.stopIds,t.stopIds)&&!same(oe.trip.stopIds,t.stopIds.slice(0,lastReached+1)))fail('partial operating stops mismatch');
+            if(oe.trip.terminals.some(x=>x.stopIndex>lastReached))fail('partial terminal charge beyond reached stops');
+          }
           at(oe.trip.settledAtSimS);evidence.push(op,oe);
           const tr=assets.get(op.trainId);if(!tr||tr.disposed)fail('train asset not registered or disposed');
           const z=closed.totals;
@@ -207,6 +231,13 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       evidence.push({id:l.lot.id,unit:l.lot.energy.unit,quantity:l.originalQuantity,cost:l.originalCostMinor,source:l.source});
       const n=BigInt(l.originalCostMinor);
       cashOut('energy-inventory',n);lots.set(a.lotId,{cost:n,quantity:BigInt(l.originalQuantity),usedCost:0n,usedQuantity:0n});
+    }else if(a.type==='market-fee'){
+      use('market-fee',a.kind,a.feeId);
+      const fee=c.market?.procurement?.fees.find(x=>x.kind===a.kind&&x.id===a.feeId)??fail('missing market fee source');
+      at(fee.atSimS);evidence.push(fee);
+      // Explicit bounded candidate treatment: expense on procurement, not a
+      // claim that production capacity capitalization policy has been approved.
+      cashOut(a.kind==='capacity'?'capacity-expense':'consultant-expense',BigInt(fee.costMinor));
     }else if(a.type==='write-off-energy'){
       // R31 liquidation only; the aggregate controller authorizes this action.
       // Use an actual R23/R24 closed reservation, no invented disposal cash.
@@ -325,6 +356,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   }).length;
   const pendingIncentives=c.incentives.receipts.filter(x=>x.type==='subsidy'?!claims.has(key('subsidy',x.tripId)):x.type==='inspection'?!claims.has(key('fine',x.tripId)):!claims.has(key('campaign',x.campaignId))).length;
   const pendingAssets=c.o.events.filter(x=>x.type==='configure-maintenance'&&!assets.has(x.trainId)).length;
+  const pendingMarketFees=c.market?.procurement?.fees.filter(x=>!claims.has(key('market-fee',x.kind,x.id))).map(x=>({kind:x.kind,id:x.id}))??[];
   if(pendingEnergyLots.length===0&&pendingEnergyReservations.length===0){
     const sourceCost=c.energy.lots.reduce((n,x)=>n+BigInt(x.lot.costMinor),0n);
     if(sourceCost!==balance('energy-inventory'))fail('source energy carrying balance mismatch');
@@ -333,8 +365,11 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   if(pendingAssets===0&&pendingOperations===0){
     for(const x of c.operations.maintenance){if(!x.asset)continue;const l=assets.get(x.trainId)??fail('missing asset');if(l.disposed!==(x.asset.disposedAtSimS!==null)||l.basis!==BigInt(x.asset.purchaseMinor)||l.accumulated!==BigInt(x.asset.accumulatedDepreciationMinor))fail('source asset balance mismatch');}
   }
+  const assetTotal=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation'),liabilityTotal=-balance('loan-principal')-balance('interest-payable');
+  if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
+  const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
   const out={...s,revision:commands.size,transactions:[...commands.values()]};
-  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets}}};
+  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{})}}};
 }
 export async function createAccountingBook(openingCashMinor:unknown,startSimS:unknown,policy:unknown,c:AccountingSources):Promise<AccountingBook>{
   return decodeAccountingBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy,transactions:[]},c);
@@ -394,4 +429,24 @@ export async function prepareAccountingBorrow(input:unknown,c:AccountingSources,
  const v=await inspectAccountingBook(s,c),preview=prepareOrdinaryBorrow(v.liquidity,{offerId:q.offerId,loanId:q.loanId,atSimS:q.atSimS,principalMinor:q.principalMinor});
  const next=await applyAccountingCommand(s,c,{expectedRevision:q.expectedRevision,expectedSources:q.expectedSources,commandId:q.commandId,action:preview.action});
  return freeze({accounting:next,action:preview.action,expectedRevision:s.revision,loan:preview.loan});
+}
+
+const batchRow=object({commandId:id,action});
+const batchCommand=object({expectedRevision:integer,expectedSources:versions,openingSha256:sha256,actions:list(batchRow,1,128)});
+export const accountingSnapshotHash=async(input:unknown,c:AccountingSources)=>digest(await decodeAccountingBook(input,c));
+/** All-or-nothing pure candidate on one validated source snapshot. The caller
+ * persists all sources plus journal atomically, not the intermediate books.
+ * Prior source claims and cash locks are enforced by existing R29 replay. */
+export async function prepareAccountingBatch(input:unknown,c:AccountingSources,cmd:unknown){
+ const q=batchCommand(cmd),s=await decodeAccountingBook(input,c),ctx=sources(c);
+ if(s.revision!==q.expectedRevision||!same(q.expectedSources,ctx.versions)||await digest(s)!==q.openingSha256)fail('STALE_ACCOUNTING_OR_SOURCE_REVISION');
+ const ids=new Set(s.transactions.map(x=>x.commandId));let next=s;
+ for(const row of q.actions){
+  if(ids.has(row.commandId))fail('duplicate batch command');
+  ids.add(row.commandId);
+  next=await applyAccountingCommand(next,c,{expectedRevision:next.revision,expectedSources:q.expectedSources,commandId:row.commandId,action:row.action});
+ }
+ const v=await inspectAccountingBook(next,c),sourceSha256=await digest({demand:ctx.d,revenue:ctx.r,energy:ctx.e,operations:ctx.o,incentives:ctx.i,market:ctx.m});
+ const result={schemaVersion:1 as const,openingSha256:q.openingSha256,sourceSha256,expectedSources:q.expectedSources,accounting:next,balanceSheet:v.balanceSheet,pending:v.pending,availableCashMinor:v.liquidityView.availableCashMinor};
+ return freeze({...result,sha256:await digest(result)});
 }
