@@ -2,8 +2,9 @@
 // never inferred actual Indian Railway demand. No wall clock, RNG or writable singleton.
 import { decodeDemandBucket } from '../../domain/models';
 import { integer, minor, seconds, seats, kilograms, checkedAdd, MAX_INTEGER } from '../../domain/units';
-import { object, list, distinct, enumeration, id, refine, version1, type Decoded } from '../../domain/validation';
+import { object, list, distinct, enumeration, id, refine, version1, sha256, text, type Decoded } from '../../domain/validation';
 import type { ReadonlyTree } from '../graph';
+import { digest } from '../routing';
 
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
 function freeze<T>(v:T):ReadonlyTree<T>{
@@ -16,7 +17,9 @@ const factor=(v:unknown,p?:string)=>integer(v,p,0,100000);
 const ratioBound=(v:unknown,p?:string)=>integer(v,p,100,1000000);
 const elasticity=(v:unknown,p?:string)=>integer(v,p,-40000,0);
 const kind=enumeration(['passenger','freight']);
-const demandInput=refine(object({baseDemand:integer,fareMinor:minor,referenceFareMinor:positiveMinor,generalizedTimeS:positive,referenceTimeS:positive,fareElasticityBps:elasticity,timeElasticityBps:elasticity,seasonBps:factor,serviceQualityBps:factor,minRatioBps:ratioBound,maxRatioBps:ratioBound,maxDemand:integer}),x=>x.minRatioBps<=10000&&x.maxRatioBps>=10000,'ratio bounds must bracket one');
+const demandFields={baseDemand:integer,fareMinor:minor,referenceFareMinor:positiveMinor,generalizedTimeS:positive,referenceTimeS:positive,fareElasticityBps:elasticity,timeElasticityBps:elasticity,serviceQualityBps:factor,minRatioBps:ratioBound,maxRatioBps:ratioBound,maxDemand:integer};
+const ratioValid=(x:{minRatioBps:number;maxRatioBps:number})=>x.minRatioBps<=10000&&x.maxRatioBps>=10000;
+const demandInput=refine(object({...demandFields,seasonBps:factor}),ratioValid,'ratio bounds must bracket one');
 const SCALE=10n**12n;
 function sqrt(n:bigint):bigint{
   if(n<2n)return n;
@@ -141,22 +144,27 @@ function current(input:unknown,revision:number):Book{
  * Competing callers must commit with R34/R39 atomic CAS against authoritative revision.
  * Dispatch interval is checked at dispatch (not future boarding); no claim is a sale. */
 export function reserveDemand(input:unknown,command:unknown):DemandBook{
-  const q=reserveCommand(command),s=current(input,q.expectedRevision),t=q.trip;
+  const q=reserveCommand(command),s=current(input,q.expectedRevision);
+  reserveInto(s,q.trip);s.revision++;return decodeDemandBook(s);
+}
+type TripInput=Decoded<typeof tripSpec>;
+type SharedQuota=(bucketId:string,serviceId:string)=>{remaining:number;consume:(n:number)=>void};
+function reserveInto(s:Book,t:TripInput,sharedQuota?:SharedQuota){
   checkPurpose(t);
   if(s.trips.some(x=>x.tripId===t.tripId))fail('duplicate trip');
   const byId=indexes(s),left=capacities(t),claims:Claim[]=[];
   for(const c of [...t.claims].sort(compareClaim)){
     const b=lookup(byId,c.bucketId);checkClaim(c,b,t);
-    const share=allocateMarket({available:b.bucket.available,outsideWeight:c.outsideWeight,services:c.services}).services.find(x=>x.serviceId===t.serviceId);
+    const shared=sharedQuota?.(c.bucketId,t.serviceId);
+    const share=shared?{units:shared.remaining}:allocateMarket({available:b.bucket.available,outsideWeight:c.outsideWeight,services:c.services}).services.find(x=>x.serviceId===t.serviceId);
     if(!share)throw new TypeError('Demand: service absent from market');
     const capacity=left[b.kind].slice(c.boardIndex,c.alightIndex).reduce((n,v)=>Math.min(n,v),MAX_INTEGER);
     const allocated=Math.min(c.requested,share.units,b.bucket.available,capacity);
-    consumeCapacity(left[b.kind],c,allocated);
+    consumeCapacity(left[b.kind],c,allocated);shared?.consume(allocated);
     b.bucket.available-=allocated;b.bucket.reserved=checkedAdd(b.bucket.reserved,allocated);
     claims.push({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:c.alightIndex,requested:c.requested,allocated,marketQuota:share.units,unmet:c.requested-allocated});
   }
-  s.trips.push({tripId:t.tripId,serviceId:t.serviceId,dispatchSimS:t.dispatchSimS,stopIds:t.stopIds,capacitySeats:t.capacitySeats,cargoCapacityKg:t.cargoCapacityKg,status:'reserved',claims});s.revision++;
-  return decodeDemandBook(s);
+  s.trips.push({tripId:t.tripId,serviceId:t.serviceId,dispatchSimS:t.dispatchSimS,stopIds:t.stopIds,capacitySeats:t.capacitySeats,cargoCapacityKg:t.cargoCapacityKg,status:'reserved',claims});
 }
 /** One terminal transition per trip: deliver all reserved units or release all.
  * Partial stop events and atomic finance/energy settlement are R33–R35. */
@@ -168,4 +176,101 @@ export function closeDemand(input:unknown,command:unknown):DemandBook{
     if(q.outcome==='served')b.served=checkedAdd(b.served,c.allocated);else b.available=checkedAdd(b.available,c.allocated);}
   t.status=q.outcome;s.revision++;
   return decodeDemandBook(s);
+}
+
+/** C12: explicit recurring OD series. All coefficients and time boundaries are
+ * supplied by a trusted scenario caller, not a production default or wall clock.
+ * Materialized windows use the existing DemandBook schema and balances. */
+const seriesId=text(64,/^[A-Za-z0-9][A-Za-z0-9_.-]*$/);
+const series=refine(object({seriesId,kind,origin:id,destination:id,startSimS:seconds,endSimS:seconds,periodS:positive,seasonCycleBps:list(factor,1,366),parameters:refine(object(demandFields),ratioValid,'ratio bounds must bracket one')}),s=>s.origin!==s.destination&&s.endSimS>s.startSimS&&(s.endSimS-s.startSimS)%s.periodS===0,'distinct OD and aligned finite horizon required');
+const recurringPolicy=object({schemaVersion:version1,policyId:id,revision:positive,series:distinct(list(series,1,1000),s=>s.seriesId)});
+const replenishCommand=object({expectedRevision:integer,policySha256:sha256,throughSimS:seconds,maxNewBuckets:(v,p)=>integer(v,p,1,1000)});
+type Series=Decoded<typeof series>;
+function canonicalRecurringPolicy(input:unknown){
+  const p=recurringPolicy(input);p.series.sort((a,b)=>order(a.seriesId,b.seriesId));
+  let windows=0;const groups=new Map<string,Series[]>();
+  for(const s of p.series){
+    windows=checkedAdd(windows,(s.endSimS-s.startSimS)/s.periodS);
+    if(windows>100000)fail('recurring policy exceeds book window bound');
+    const k=JSON.stringify([s.kind,s.origin,s.destination]),a=groups.get(k)??[];a.push(s);groups.set(k,a);
+  }
+  for(const a of groups.values()){
+    a.sort((x,y)=>x.startSimS-y.startSimS);
+    for(let i=1;i<a.length;i++)if(a[i-1].endSimS>a[i].startSimS)fail('overlapping recurring OD series');
+  }
+  return p;
+}
+export const recurringDemandPolicyHash=(input:unknown)=>digest(canonicalRecurringPolicy(input));
+const windowId=(s:Series,index:number)=>'c12:'+s.seriesId+':'+index;
+function windowEntry(s:Series,index:number,total:number):Bucket{
+  const start=s.startSimS+index*s.periodS;
+  return {kind:s.kind,bucket:{id:windowId(s,index),origin:s.origin,destination:s.destination,intervalStartS:start,intervalEndS:start+s.periodS,total,available:total,reserved:0,served:0}};
+}
+/** Advance only the existing OD book. Each scheduled interval is created once;
+ * unused demand expires by R21's interval guard (no carry-forward or reset).
+ * Every existing generated interval must match the trusted policy and prefix.
+ * The caller supplies authoritative sim time and commits the result by R34/R39 CAS.
+ * One revision per nonempty batch; bounded catch-up may resume from the same target.
+ * Historic reservations remain valid for settlement after the interval ends. */
+export async function replenishDemand(input:unknown,trustedPolicy:unknown,command:unknown){
+  const q=replenishCommand(command),p=canonicalRecurringPolicy(trustedPolicy),s=current(input,q.expectedRevision);
+  if(await digest(p)!==q.policySha256)fail('STALE_DEMAND_POLICY');
+  const byId=new Map(s.buckets.map(e=>[e.bucket.id,e])),known=new Set<string>();
+  const pending:{series:Series;index:number;start:number;total:number}[]=[];
+  let due=0;
+  for(const row of p.series){
+    const count=(row.endSimS-row.startSimS)/row.periodS;
+    const totals=row.seasonCycleBps.map(seasonBps=>estimateDemand({...row.parameters,seasonBps}));
+    let missing=false;
+    for(let index=0;index<count;index++){
+      const key=windowId(row,index),start=row.startSimS+index*row.periodS,total=totals[index%totals.length],old=byId.get(key);
+      if(old){
+        known.add(key);
+        if(missing||start>q.throughSimS)fail('noncontiguous or future recurring window');
+        const expected=windowEntry(row,index,total),b=old.bucket;
+        if(old.kind!==expected.kind||b.origin!==expected.bucket.origin||b.destination!==expected.bucket.destination||b.intervalStartS!==expected.bucket.intervalStartS||b.intervalEndS!==expected.bucket.intervalEndS||b.total!==total)fail('recurring window conflicts with trusted policy');
+      }else{
+        missing=true;
+        if(start<=q.throughSimS){due++;pending.push({series:row,index,start,total});}
+      }
+    }
+  }
+  for(const e of s.buckets)if(e.bucket.id.startsWith('c12:')&&!known.has(e.bucket.id))fail('unknown recurring window in restored book');
+  pending.sort((a,b)=>a.start-b.start||order(a.series.seriesId,b.series.seriesId)||a.index-b.index);
+  const add=pending.slice(0,q.maxNewBuckets);
+  if(s.buckets.length+add.length>100000)fail('demand book bucket limit');
+  for(const x of add)s.buckets.push(windowEntry(x.series,x.index,x.total));
+  if(add.length)s.revision++;
+  return freeze({book:decodeDemandBook(s),added: add.map(x=>windowId(x.series,x.index)),complete:due===add.length,remainingDue:due-add.length,policySha256:q.policySha256,throughSimS:q.throughSimS});
+}
+const trustedMarket=object({bucketId:id,outsideWeight:positive,services:distinct(list(weight,1,10000),v=>v.serviceId)});
+const batchCommand=object({expectedRevision:integer,trips:distinct(list(tripSpec,1,1000),t=>t.tripId)});
+const sameWeights=(a:readonly Decoded<typeof weight>[],b:readonly Decoded<typeof weight>[])=>JSON.stringify([...a].sort((x,y)=>order(x.serviceId,y.serviceId)))===JSON.stringify([...b].sort((x,y)=>order(x.serviceId,y.serviceId)));
+/** A simultaneous dispatch batch shares ONE Hamilton allocation per OD at the
+ * initial available stock. Each service's quota is depleted across all its trains.
+ * Claims must match the separately supplied trusted market registry. Stable trip
+ * ID ordering resolves contention. No separate inventory, no mutation until caller
+ * commits one candidate revision via existing authoritative CAS. Across successive
+ * batches the remaining stock is authoritative; quota is per simultaneous batch,
+ * not a permanent entitlement for an entire window. */
+export function reserveDemandBatch(input:unknown,trustedMarkets:unknown,command:unknown):DemandBook{
+  const q=batchCommand(command),s=current(input,q.expectedRevision),markets=distinct(list(trustedMarket,0,100000),x=>x.bucketId)(trustedMarkets);
+  const marketById=new Map(markets.map(x=>[x.bucketId,x])),byId=indexes(s),touched=new Set<string>();
+  const dispatch=q.trips[0].dispatchSimS;
+  for(const t of q.trips){
+    if(t.dispatchSimS!==dispatch)fail('batch must have one dispatch instant');
+    for(const claim of t.claims){
+      touched.add(claim.bucketId);const m=marketById.get(claim.bucketId);
+      if(!m||claim.outsideWeight!==m.outsideWeight||!sameWeights(claim.services,m.services)||!m.services.some(x=>x.serviceId===t.serviceId))fail('claim market does not match trusted registry');
+    }
+  }
+  if(touched.size!==markets.length)fail('exact touched market set required');
+  const quota=new Map<string,Map<string,number>>();
+  for(const m of markets){const b=lookup(byId,m.bucketId).bucket;const allocation=allocateMarket({available:b.available,outsideWeight:m.outsideWeight,services:m.services});quota.set(m.bucketId,new Map(allocation.services.map(x=>[x.serviceId,x.units])));}
+  const take:SharedQuota=(bucketId,serviceId)=>{
+    const a=quota.get(bucketId),remaining=a?.get(serviceId);if(remaining===undefined||!a)return fail('missing shared market quota');
+    return {remaining,consume:n=>{if(n>remaining)fail('shared market quota exceeded');a.set(serviceId,remaining-n);}};
+  };
+  for(const t of q.trips.sort((a,b)=>order(a.tripId,b.tripId)))reserveInto(s,t,take);
+  s.revision++;return decodeDemandBook(s);
 }
