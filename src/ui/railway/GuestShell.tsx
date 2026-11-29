@@ -8,10 +8,11 @@ import {RailwayFleetScreen} from './FleetScreen';
 import {RailwayFinanceScreen} from './FinanceScreen';
 import {RailwayProgressionScreen} from './ProgressionScreen';
 import './fleet.css';
+import {RailwayMapScreen} from './MapScreen';
 import {OPTIONAL_SERVICES,OPTIONAL_SERVICE_REASON} from '../../rail/optional';
 import {readRecoveryFile,encodeRecoveryFile} from '../../rail/persistence/import';
 type View=Awaited<ReturnType<GuestSession['store']['open']>>;
-type Tab='home'|'fleet'|'finance'|'progression';
+type Tab='home'|'fleet'|'finance'|'progression'|'map';
 export function RailwayGuestShell({session,qa=false,updateReady=false,offlineReady=false}:{session?:GuestSession;qa?:boolean;updateReady?:boolean;offlineReady?:boolean}){
  const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>('loading'),[view,setView]=useState<View>(),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [licenses,setLicenses]=useState(''),[licenseError,setLicenseError]=useState('');
@@ -42,6 +43,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  const home=()=>{setTab('home');if(session&&entered)void session.store.open().then(acceptView).catch(report);};
  homeRef.current=home;
  const ready=!!session&&!!view&&!view.recoveryRequired&&!!view.clock&&!view.catchupPending;
+ if(tab==='map'&&session&&view&&!view.recoveryRequired&&qa&&session.mapSource)return <RailwayMapScreen session={session} revision={view.revision} pending={!!view.catchupPending} onExit={home}/>;
  if(ready&&tab!=='home')return <>{error&&<p role="alert">{error}</p>}{tab==='fleet'?<RailwayFleetScreen store={session!.store} onExit={home}/>:tab==='finance'?<RailwayFinanceScreen store={session!.store} onExit={home}/>:<RailwayProgressionScreen store={session!.store} onExit={home}/>}</>;
  return <main className="rf" aria-label="Railway guest entry" aria-busy={busy}><header className="rf-top"><div><small>{qa?'SYNTHETIC QA — NOT RELEASE':'DEVELOPMENT BUILD'}</small><h1>Railway management</h1></div></header>
  <section className="rf-card"><h2>{entered?'Guest company':'Play offline as guest'}</h2><p>No login, account linking or network service required.</p>
@@ -54,11 +56,11 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  <p>{view.recoveryRequired?'Save recovery required':!view.clock?'Anchoring offline clock':view.catchupPending?'Offline catch-up pending':'Guest company ready'}</p>
  {view.recoveryRequired&&<button disabled={busy} onClick={()=>void recover()}>Recover latest mirror</button>}
  {!view.recoveryRequired&&<button disabled={busy||!lifecycleReady} onClick={()=>wakeRef.current?.()}>Continue offline catch-up</button>}
- <button disabled={!ready||busy} onClick={()=>setTab('fleet')}>Operations</button><button disabled={!ready||busy} onClick={()=>setTab('finance')}>Finance</button><button disabled={!ready||busy} onClick={()=>setTab('progression')}>Progression</button>
+ <button disabled={!ready||busy||!qa||!session?.mapSource} onClick={()=>setTab('map')}>Railway map</button><button disabled={!ready||busy} onClick={()=>setTab('fleet')}>Operations</button><button disabled={!ready||busy} onClick={()=>setTab('finance')}>Finance</button><button disabled={!ready||busy} onClick={()=>setTab('progression')}>Progression</button>
  <button disabled={busy} onClick={()=>void exportSave()}>Export recovery file</button>
  </>}
  {(status==='present'||status==='incomplete')&&<><label>Restore matching recovery file<input type="file" accept="application/json,.json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void restoreFile(f);}}/></label><p>Recovery is bound to this installation and latest trusted save. Cross-device transfer is not enabled.</p></>}
- </section><section className="rf-card"><h2>Offline availability</h2><p>{Capacitor.isNativePlatform()?'Bundled Android application':offlineReady?'Offline cache ready':'Offline cache not confirmed'}</p>
+ </section><section className="rf-card"><h2>Offline availability</h2><p>No approved real regional map package is installed. Region installation and political boundary display are unavailable.</p><p>{Capacitor.isNativePlatform()?'Bundled Android application':offlineReady?'Offline cache ready':'Offline cache not confirmed'}</p>
  {updateReady&&<p role="status">Update downloaded. Return to this screen, finish any active actions, close all railway tabs, then reopen. No forced reload.</p>}
  <h2>Optional services</h2><p>{OPTIONAL_SERVICE_REASON}</p><dl aria-label="Optional service availability">{Object.entries(OPTIONAL_SERVICES).map(([key,value])=><div key={key} className="rf-pair"><dt>{key}</dt><dd>{value?'Enabled':'Disabled'}</dd></div>)}</dl><p>No advertising or tracking consent is requested. Simulated company finances are not real-money purchases.</p><h2>Third-party software notices</h2><button onClick={()=>void showLicenses()}>Read offline licenses</button>{licenseError&&<p role="alert">{licenseError}</p>}{licenses&&<pre aria-label="Runtime license notices" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'20rem',overflow:'auto'}}>{licenses}</pre>}<h2>Local data and privacy</h2><p>Game progress is stored on this device. Saves are authenticated, not encrypted. Recovery files contain simulated company history; share only with a destination you trust. Clearing app or site data removes the local key and saves; exported copies remain in your chosen destination. Hosting may receive normal connection metadata when loading the web app. No remote account or gameplay tracking is configured in this development build.</p><h2>Help</h2><p>Use the guest company without signing in. Save recovery does not create a new company. Available language: English. Other languages and account linking are not configured.</p></section>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}</main>;
