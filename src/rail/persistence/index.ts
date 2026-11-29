@@ -32,12 +32,40 @@ type KeyRow={companyId:string;key:CryptoKey};
 type Body={format:'railway-ceo-save';schemaVersion:2;companyId:string;configurationSha256:string;revision:number;previousTag:string|null;limits:Limits;snapshot:unknown;quotes:unknown;journal:Journal[]};
 type OldBody=Omit<Body,'schemaVersion'|'previousTag'>&{schemaVersion:1};
 type ClockBody=Omit<Body,'schemaVersion'>&{schemaVersion:3;clock:OfflineClock};
-type SaveBody=Body|OldBody|ClockBody;
-type CurrentBody=Body|ClockBody;
+// C29: explicit archive checkpoint, with the same authenticated head authority.
+const ARCHIVE_ROWS=512, MAX_HISTORY_ROWS=100000, MAX_ARCHIVE_BYTES=64000000;
+const archiveRef=object({sha256,count:(v,p)=>integer(v,p,1,ARCHIVE_ROWS),byteLength:(v,p)=>integer(v,p,1,MAX_ARCHIVE_BYTES),firstRevision:pos,lastRevision:pos});
+type ArchiveRef=ReturnType<typeof archiveRef>;
+type ArchiveRow={key:string;payload:string};
+type ArchiveBody=Omit<Body,'schemaVersion'>&{schemaVersion:4;clock:OfflineClock|null;archives:ArchiveRef[]};
+type SaveBody=Body|OldBody|ClockBody|ArchiveBody;
+type CurrentBody=Body|ClockBody|ArchiveBody;
+const clockOf=(b:SaveBody)=>b.schemaVersion===3?b.clock:b.schemaVersion===4?b.clock??undefined:undefined;
 const bodyShape={format:enumeration(['railway-ceo-save']),companyId:id,configurationSha256:sha256,revision:pos,limits:limitDecoder,snapshot:raw,quotes:raw,journal:distinct(list(journalRow,0,100000),r=>r.requestId)};
 const v1=object({...bodyShape,schemaVersion:(v:unknown)=>v===1?1 as const:fail('unsupported legacy schema')});
 const v2=object({...bodyShape,schemaVersion:(v:unknown)=>v===2?2 as const:fail('unsupported schema'),previousTag:nullable(sha256)});
 const v3=object({...bodyShape,schemaVersion:(v:unknown)=>v===3?3 as const:fail('unsupported clock schema'),previousTag:nullable(sha256),clock:decodeOfflineClock});
+const v4=object({...bodyShape,schemaVersion:(v:unknown)=>v===4?4 as const:fail('unsupported archive schema'),previousTag:nullable(sha256),clock:nullable(decodeOfflineClock),archives:distinct(list(archiveRef,0,MAX_HISTORY_ROWS),r=>r.sha256)});
+const archiveSegment=object({companyId:id,configurationSha256:sha256,rows:list(journalRow,1,ARCHIVE_ROWS)});
+const archiveDigest=async(payload:string)=>hex(await crypto.subtle.digest('SHA-256',bytes(payload)));
+function verifyJournalRows(rows:readonly Journal[],revision:number){
+  let previous=0;const ids=new Set<string>();
+  for(const r of rows){
+    if(r.committedRevision<=previous||r.committedRevision>revision||ids.has(r.requestId))fail('invalid journal order or duplicate ID');
+    const parsed=JSON.parse(r.payload);if(fingerprint(parsed)!==r.payload)fail('invalid journal fingerprint');
+    canonical(r.result);previous=r.committedRevision;ids.add(r.requestId);
+  }
+  achievementReceipts(rows);
+}
+function verifyArchiveManifest(refs:readonly ArchiveRef[],tail:readonly Journal[],revision:number){
+  let previous=0,count=tail.length,total=0;
+  for(const ref of refs){
+    if(ref.firstRevision<=previous||ref.lastRevision<ref.firstRevision||ref.lastRevision>=revision||ref.count>ref.lastRevision-ref.firstRevision+1)fail('invalid archive revision order');
+    previous=ref.lastRevision;count+=ref.count;total+=ref.byteLength;
+    if(count>MAX_HISTORY_ROWS||total>MAX_ARCHIVE_BYTES)fail('archive history limit; preserve existing history');
+  }
+  if(tail.length&&tail[0].committedRevision<=previous)fail('archive overlaps active journal');
+}
 function canonical(v:unknown,depth=0):unknown{
   if(depth>128)fail('JSON nesting');
   if(v===null||typeof v==='string'||typeof v==='boolean')return v;
@@ -63,15 +91,10 @@ export async function decodeRailwaySave(input:unknown,key:CryptoKey,limits:Limit
   const sig=Uint8Array.from(s.tag.match(/../g)!,x=>parseInt(x,16));
   if(!await crypto.subtle.verify('HMAC',validKey(key),sig,bytes(s.payload)))fail('save authentication failed');
   const raw=JSON.parse(s.payload),version=record(raw,'save').schemaVersion;
-  const b:SaveBody=version===1?v1(raw):version===2?v2(raw):v3(raw);
+  const b:SaveBody=version===1?v1(raw):version===2?v2(raw):version===3?v3(raw):version===4?v4(raw):fail('unsupported schema');
   if(!same(b.limits,limits)||b.journal.length>limits.maxJournalEntries)fail('save limits mismatch');
-  let previous=0;
-  for(const r of b.journal){
-    if(r.committedRevision<=previous||r.committedRevision>b.revision)fail('invalid journal order');
-    const parsed=JSON.parse(r.payload);if(fingerprint(parsed)!==r.payload)fail('invalid journal fingerprint');
-    canonical(r.result);previous=r.committedRevision;
-  }
-  achievementReceipts(b.journal);
+  verifyJournalRows(b.journal,b.revision);
+  if(b.schemaVersion===4)verifyArchiveManifest(b.archives,b.journal,b.revision);
   if(b.schemaVersion!==1&&((b.revision===1)!==(b.previousTag===null)))fail('invalid previous commit link');
   return b;
 }
@@ -79,11 +102,12 @@ class RailwayDB extends Dexie {
   heads!:Table<Head,string>;
   slots!:Table<Slot,string>;
   keys!:Table<KeyRow,string>;
-  constructor(name:string){super(name);this.version(1).stores({heads:'companyId',slots:'key',keys:'companyId'});}
+  archives!:Table<ArchiveRow,string>;
+  constructor(name:string){super(name);this.version(1).stores({heads:'companyId',slots:'key',keys:'companyId'});this.version(2).stores({heads:'companyId',slots:'key',keys:'companyId',archives:'key'});}
 }
 type Read={head:Head|undefined;active:Slot|undefined;mirror:Slot|undefined;key:KeyRow|undefined};
 type View={revision:number;tag:string;snapshot:DispatchSnapshot;recoveryRequired:boolean;clock?:OfflineClock;catchupPending?:boolean};
-type Loaded={read:Read;body:SaveBody;seal:SealedRailwaySave;controller:Controller;view:View};
+type Loaded={read:Read;body:SaveBody;seal:SealedRailwaySave;controller:Controller;view:View;history:Journal[]};
 const cursor=object({revision:pos,tag:sha256});
 /** One authoritative railway namespace, not the manufacturing game's legacy DB.
  * Every proposal is computed with an isolated R34/R35/R36 controller outside IDB.
@@ -99,33 +123,50 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     return db.transaction('r',db.heads,db.slots,db.keys,async()=>({head:await db.heads.get(companyId),active:await db.slots.get(slot('active')),mirror:await db.slots.get(slot('mirror')),key:await db.keys.get(companyId)}));
   }
   function checkHead(r:Read){if(!r.head||!r.key||r.key.companyId!==companyId)fail('no trusted save head or installation key');const h=headDecoder(r.head);if(h.companyId!==companyId)fail('wrong company head');return {head:h,key:validKey((r.key??fail('missing installation key')).key)};}
+  const archiveKey=(hash:string)=>companyId+':'+hash;
+  async function historyFor(body:SaveBody):Promise<Journal[]>{
+    if(body.schemaVersion!==4)return body.journal;
+    const history:Journal[]=[];
+    for(const ref of body.archives){
+      const row=await db.archives.get(archiveKey(ref.sha256));
+      if(!row||row.key!==archiveKey(ref.sha256)||typeof row.payload!=='string'||bytes(row.payload).length!==ref.byteLength||await archiveDigest(row.payload)!==ref.sha256)fail('missing or corrupt journal archive');
+      const segment=archiveSegment(JSON.parse(row!.payload));
+      if(segment.companyId!==companyId||segment.configurationSha256!==configurationSha256||segment.rows.length!==ref.count||segment.rows[0].committedRevision!==ref.firstRevision||segment.rows[segment.rows.length-1].committedRevision!==ref.lastRevision)fail('archive identity mismatch');
+      history.push(...segment.rows);
+    }
+    history.push(...body.journal);
+    verifyJournalRows(history,body.revision);
+    return history;
+  }
   async function decode(r:Read,s:unknown){
     const {head,key}=checkHead(r),seal=sealDecoder(s);
     if(seal.tag!==head.tag)fail('not latest committed save');
     const body=await decodeRailwaySave(seal,key,limits);
     if(body.companyId!==companyId||body.configurationSha256!==configurationSha256||body.revision!==head.revision)fail('save identity or revision mismatch');
     const controller=await runtime.openPersisted(body.snapshot,body.quotes);
-    if(body.schemaVersion===3){if(!offline)fail('offline clock policy required');checkClock(body.clock,offline,controller.snapshot().simTimeS);}
-    if(body.journal.some(r=>r.kind==='achievement')){const f=await controller.inspectFinance();projectAchievements(f.governance.missions,body.journal,f.governance.policySha256,f.simTimeS);}
+    const clock=clockOf(body),history=await historyFor(body);
+    if(clock){if(!offline)fail('offline clock policy required');checkClock(clock,offline,controller.snapshot().simTimeS);}
+    if(history.some(r=>r.kind==='achievement')){const f=await controller.inspectFinance();projectAchievements(f.governance.missions,history,f.governance.policySha256,f.simTimeS);}
     // A committed dispatch/terminal/fleet result is bound by the actual domain
     // history; the durable wrapper journal adds identity for quote/bulk/advance.
-    return {body,seal,controller};
+    return {body,seal,controller,history};
   }
-  const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(body.schemaVersion===3?{clock:structuredClone(body.clock),catchupPending:pending(c,body.clock)}:{})});
+  const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
   async function load(r:Read):Promise<Loaded>{
     checkHead(r);
     let active:Awaited<ReturnType<typeof decode>>|undefined,mirror:Awaited<ReturnType<typeof decode>>|undefined;
     try{if(r.active?.key===slot('active'))active=await decode(r,r.active.seal);}catch{/* explicit mirror recovery, never older history */}
-    try{if(r.mirror?.key===slot('mirror'))mirror=await decode(r,r.mirror.seal);}catch{/* explicit mirror repair */}
+    try{if(r.mirror?.key===slot('mirror'))mirror=active&&same(active.seal,r.mirror.seal)?active:await decode(r,r.mirror.seal);}catch{/* explicit mirror repair */}
     const x=active??mirror??fail('no valid latest copy; authenticated export required');
     if(active&&mirror&&!same(active.seal,mirror.seal))fail('divergent authenticated latest copies');
     return {read:r,...x,view:viewFor(x.body,x.seal,x.controller,!active||!mirror)};
   }
   function checkExpected(v:View,e:unknown){const c=cursor(e);if(c.revision!==v.revision||c.tag!==v.tag)fail('STALE_DURABLE_REVISION');}
-  async function publish(before:Read,body:CurrentBody,seal:SealedRailwaySave){
-    await db.transaction('rw',db.heads,db.slots,db.keys,async()=>{
+  async function publish(before:Read,body:CurrentBody,seal:SealedRailwaySave,archives:ArchiveRow[]=[]){
+    await db.transaction('rw',db.heads,db.slots,db.keys,db.archives,async()=>{
       const h=await db.heads.get(companyId),a=await db.slots.get(slot('active')),m=await db.slots.get(slot('mirror')),k=await db.keys.get(companyId);
       if(!k||!same(h,before.head)||!same(a,before.active)||!same(m,before.mirror))fail('STALE_DURABLE_REVISION');
+      if(archives.length)await db.archives.bulkAdd(archives);
       await db.slots.put({key:slot('active'),seal});
       await db.slots.put({key:slot('mirror'),seal});
       await db.heads.put({companyId,revision:body.revision,tag:seal.tag});
@@ -133,7 +174,8 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   }
   const bodyFor=(l:Loaded,snapshot:unknown,quotes:unknown,journal:Journal[],clock?:OfflineClock):CurrentBody=>{
     const base:Body={format:'railway-ceo-save',schemaVersion:2,companyId,configurationSha256,revision:checkedAdd(l.body.revision,1),previousTag:l.seal.tag,limits,snapshot,quotes,journal};
-    const current=clock??(l.body.schemaVersion===3?l.body.clock:undefined);
+    const current=clock??clockOf(l.body);
+    if(l.body.schemaVersion===4)return {...base,schemaVersion:4,clock:current??null,archives:l.body.archives};
     return current?{...base,schemaVersion:3,clock:current}:base;
   };
   async function recoveryCursor(){const {head}=checkHead(await read());return {revision:head.revision,tag:head.tag};}
@@ -167,7 +209,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   }
   async function progressionView(){
     const l=await load(await read()),f=await l.controller.inspectFinance();
-    return {view:l.view,companyId:f.companyId,missions:projectAchievements(f.governance.missions,l.body.journal,f.governance.policySha256,f.simTimeS),unlocks:f.governance.unlocks,events:f.progressionEvents,eventEffectsEnabled:false,onlineEnabled:false};
+    return {view:l.view,companyId:f.companyId,missions:projectAchievements(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS),unlocks:f.governance.unlocks,events:f.progressionEvents,eventEffectsEnabled:false,onlineEnabled:false};
   }
   async function financeView(){const l=await load(await read());return {view:l.view,finance:await l.controller.inspectFinance()};}
   async function checkManagement(input:unknown,expected:unknown){
@@ -176,7 +218,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     try{
       if(l.view.recoveryRequired||l.body.schemaVersion===1)fail('recover or migrate save first');
       if(l.body.journal.length>=limits.maxJournalEntries)fail('journal limit; export and reconciled checkpoint required');
-      const c=l.controller,checksum=c.snapshot().checksum,clock=l.body.schemaVersion===3?l.body.clock:undefined;
+      const c=l.controller,checksum=c.snapshot().checksum,clock=clockOf(l.body);
       if(offline&&(!clock||pending(c,clock)))fail('offline clock requires catch-up before commands');
       if(q.kind==='dispatch'||q.kind==='bulk'||q.kind==='settle'||q.kind==='cancel'||q.kind==='fleet'){
         for(const value of q.kind==='bulk'?list(raw)(captured):[captured]){
@@ -186,7 +228,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       let result:unknown;
       switch(q.kind){        case 'achievement':{
         if(c.snapshot().pendingEvents.some(e=>e.simTimeS<=c.snapshot().simTimeS))fail('process due events before achievement claim');
-        const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.body.journal,f.governance.policySha256,f.simTimeS,captured);break;
+        const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);break;
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
       case 'quote':result=await c.quoteTrip(captured,checksum);break;
@@ -205,10 +247,11 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     if(payload.length>1000000)fail('command payload limit');
     const l=await load(await read());
     if(l.view.recoveryRequired||l.body.schemaVersion===1)fail('recover or migrate save first');
-    const old=l.body.journal.find(r=>r.requestId===q.requestId);
+    const old=l.history.find(r=>r.requestId===q.requestId);
     if(old){if(old.kind!==q.kind||old.payload!==payload)fail('durable command ID conflict');return {view:l.view,result:old.result,committedRevision:old.committedRevision,replayed:true};}
     checkExpected(l.view,expectedCursor);
     if(l.body.journal.length>=limits.maxJournalEntries)fail('journal limit; export and reconciled checkpoint required');
+    if(l.history.length>=MAX_HISTORY_ROWS)fail('archive history limit; preserve existing history');
     if(q.kind==='dispatch'||q.kind==='bulk'||q.kind==='settle'||q.kind==='cancel'||q.kind==='fleet'){
       for(const value of q.kind==='bulk'?list(raw)(captured):[captured]){
         const row=record(value,'manual command');
@@ -216,7 +259,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       }
     }
     const c=l.controller,checksum=c.snapshot().checksum;
-    let clock=l.body.schemaVersion===3?l.body.clock:undefined;
+    let clock=clockOf(l.body);
     if(offline&&q.kind!=='catchup'&&(!clock||pending(c,clock)||q.kind==='advance'))fail('offline clock requires catch-up before commands; raw advance disabled');
     if(!offline&&q.kind==='catchup')fail('offline clock not configured');
     // Only explicit production commands, never a user-supplied snapshot or event.
@@ -232,7 +275,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       }
       case 'achievement':{
         if(c.snapshot().pendingEvents.some(e=>e.simTimeS<=c.snapshot().simTimeS))fail('process due events before achievement claim');
-        const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.body.journal,f.governance.policySha256,f.simTimeS,captured);break;
+        const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);break;
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
       case 'quote':result=await c.quoteTrip(captured,checksum);break;
@@ -244,12 +287,31 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       case 'advance':{const a=object({target:integer,budget:pos})(captured),{snapshot,...r}=await c.advance(a.target,a.budget,checksum);result=r;break;}
     }
     const revision=checkedAdd(l.body.revision,1),journal=[...l.body.journal,{requestId:q.requestId,kind:q.kind,payload,committedRevision:revision,result}];
-    if(q.kind==='achievement'){const f=await c.inspectFinance();projectAchievements(f.governance.missions,journal,f.governance.policySha256,f.simTimeS);}
+    if(q.kind==='achievement'){const f=await c.inspectFinance();projectAchievements(f.governance.missions,[...l.history,journal[journal.length-1]],f.governance.policySha256,f.simTimeS);}
     const body=bodyFor(l,c.snapshot(),c.issuedQuotes(),journal,clock),seal=await sealRailwaySave(body,l.read.key!.key);
     // Revalidate production state and persisted quote registry before publishing.
     await runtime.openPersisted(body.snapshot,body.quotes);
     await publish(l.read,body,seal);
     return {view:viewFor(body,seal,c),result,committedRevision:revision,replayed:false};
+  }
+  /** Explicit lossless checkpoint. Old requests remain authoritative, including
+   * their exact results. No economic state, quote, clock or domain receipt changes.
+   * Segments and the new authenticated head commit in one native IDB transaction. */
+  async function checkpointJournal(expected:unknown):Promise<View>{
+    const e=cursor(expected),l=await load(await read());checkExpected(l.view,e);
+    if(l.view.recoveryRequired||l.body.schemaVersion===1)fail('recover or migrate save first');
+    if(!l.body.journal.length)return l.view;
+    const refs=l.body.schemaVersion===4?[...l.body.archives]:[],rows:ArchiveRow[]=[];
+    for(let i=0;i<l.body.journal.length;i+=ARCHIVE_ROWS){
+      const segment=l.body.journal.slice(i,i+ARCHIVE_ROWS),payload=JSON.stringify({companyId,configurationSha256,rows:segment}),hash=await archiveDigest(payload);
+      refs.push({sha256:hash,count:segment.length,byteLength:bytes(payload).length,firstRevision:segment[0].committedRevision,lastRevision:segment[segment.length-1].committedRevision});
+      rows.push({key:archiveKey(hash),payload});
+    }
+    const body:ArchiveBody={...bodyFor(l,l.body.snapshot,l.body.quotes,[]),schemaVersion:4,clock:clockOf(l.body)??null,archives:refs};
+    verifyArchiveManifest(refs,[],body.revision);
+    const seal=await sealRailwaySave(body,l.read.key!.key);
+    await publish(l.read,body,seal,rows);
+    return viewFor(body,seal,l.controller);
   }
   async function recover(expected:unknown,exported?:unknown):Promise<View>{
     const r=await read(),{head}=checkHead(r);checkExpected({revision:head.revision,tag:head.tag,snapshot:null as unknown as DispatchSnapshot,recoveryRequired:true},expected);
@@ -263,5 +325,5 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     return viewFor(x.body,x.seal,x.controller);
   }
   async function exportLatest(){const l=await load(await read());return structuredClone(l.seal);}
-  return Object.freeze({presence,recoveryCursor,initialize,open,management,financeView,progressionView,checkManagement,execute,recover,exportLatest,close:()=>db.close()});
+  return Object.freeze({presence,recoveryCursor,initialize,open,management,financeView,progressionView,checkManagement,execute,checkpointJournal,recover,exportLatest,close:()=>db.close()});
 }

@@ -1,0 +1,11 @@
+import {describe,it,expect} from 'vitest';
+import {createRailwaySaveKey,sealRailwaySave,decodeRailwaySave} from '../src/rail/persistence';
+const limits={maxJournalEntries:60000,maxBytes:16000000};
+const b=()=>({format:'railway-ceo-save' as const,schemaVersion:4 as const,companyId:'co',configurationSha256:'a'.repeat(64),revision:50003,previousTag:'b'.repeat(64),limits,snapshot:{fixture:true},quotes:[],clock:null,archives:[{sha256:'c'.repeat(64),count:512,byteLength:2000,firstRevision:2,lastRevision:513}],journal:[]});
+describe('C29 authenticated archive manifest codec (synthetic only)',()=>{
+ it('accepts v4 without altering archived revision or previous head',async()=>{const k=await createRailwaySaveKey(),x=b();expect(await decodeRailwaySave(await sealRailwaySave(x,k),k,limits)).toEqual(x);});
+ it('rejects an overlapping archive even with a valid HMAC',async()=>{const k=await createRailwaySaveKey(),x=b();x.archives.push({...x.archives[0],sha256:'d'.repeat(64)});await expect(decodeRailwaySave(await sealRailwaySave(x,k),k,limits)).rejects.toThrow('archive revision');});
+ it('rejects archive range beyond current head and impossible counts',async()=>{const k=await createRailwaySaveKey(),x=b();x.archives[0].lastRevision=x.revision;await expect(decodeRailwaySave(await sealRailwaySave(x,k),k,limits)).rejects.toThrow('archive revision');x.archives[0].lastRevision=3;await expect(decodeRailwaySave(await sealRailwaySave(x,k),k,limits)).rejects.toThrow('archive revision');});
+ it('authenticates 50001-entry manifest shape without pretending to have replayed gameplay',async()=>{const k=await createRailwaySaveKey(),x=b();x.archives=Array.from({length:98},(_,i)=>({sha256:i.toString(16).padStart(64,'0'),count:i===97?337:512,byteLength:1000,firstRevision:i*512+2,lastRevision:i*512+1+(i===97?337:512)}));expect(x.archives.reduce((n,r)=>n+r.count,0)).toBe(50001);expect(await decodeRailwaySave(await sealRailwaySave(x,k),k,limits)).toEqual(x);});
+ it('rejects oversized archive total before any recovery attempt',async()=>{const k=await createRailwaySaveKey(),x=b();x.archives=[{...x.archives[0],byteLength:64000000},{sha256:'d'.repeat(64),count:1,byteLength:1,firstRevision:514,lastRevision:514}];await expect(decodeRailwaySave(await sealRailwaySave(x,k),k,limits)).rejects.toThrow('archive history limit');});
+});

@@ -65,6 +65,26 @@ try {
   await x.rejects(()=>wrong.open(),'no valid latest');wrong.close();store.close();
  });
  console.log('PASS captured input and cursor cannot be mutated while awaiting; expired quote and wrong configuration fail closed');
+ // C29: checkpoint in the existing R39 store, not a second save engine.
+ await page.evaluate(async()=>{const x=r39,store=x.mod.createRailwayStore(x.f.runtime,{maxJournalEntries:1,maxBytes:16000000},{databaseName:'c29-checkpoint-evidence'}),v=await store.initialize(0,123,x.f.opening),q=x.cmd('quote-old','quote',{quoteId:'q1',trainId:'t1',templateId:'service-template'}),r=await store.execute(q,x.cursor(v));
+  const cp=await store.checkpointJournal(x.cursor(r.view));x.check(cp.revision===r.view.revision+1&&cp.snapshot.checksum===r.view.snapshot.checksum,'checkpoint state invariant');
+  const replay=await store.execute(q,x.cursor(v));x.check(replay.replayed&&replay.committedRevision===r.committedRevision&&JSON.stringify(replay.result)===JSON.stringify(r.result),'archived replay');
+  await x.rejects(()=>store.execute({...q,input:{...q.input,trainId:'t2'}},x.cursor(cp)),'ID conflict');
+  await x.rejects(()=>store.checkpointJournal(x.cursor(r.view)),'STALE_DURABLE_REVISION');
+  const next=await store.execute(x.cmd('dispatch-new','dispatch',{commandId:'c1',quoteId:'q1'}),x.cursor(cp));x.check(next.view.snapshot.state.receipts.length===1,'continued after cap');
+  const before=await store.exportLatest(),add=IDBObjectStore.prototype.add,put=IDBObjectStore.prototype.put;let attempted=false;
+  IDBObjectStore.prototype.add=function(...a){if(this.name==='archives')attempted=true;return add.apply(this,a);};
+  IDBObjectStore.prototype.put=function(value,...a){if(this.name==='slots'&&value.key==='co:mirror')throw new DOMException('checkpoint interrupted','AbortError');return put.call(this,value,...a);};
+  try{await x.rejects(()=>store.checkpointJournal(x.cursor(next.view)));}finally{IDBObjectStore.prototype.add=add;IDBObjectStore.prototype.put=put;}
+  x.check(attempted&&JSON.stringify(await store.exportLatest())===JSON.stringify(before),'atomic checkpoint rollback');
+  const done=await store.checkpointJournal(x.cursor(next.view));store.close();const reopened=x.mod.createRailwayStore(x.f.runtime,{maxJournalEntries:1,maxBytes:16000000},{databaseName:'c29-checkpoint-evidence'});x.check((await reopened.open()).tag===done.tag,'archive reload');reopened.close();
+ });
+ console.log('PASS C29 archive checkpoint cap transition, replay, stale CAS, interrupted write, reload');
+ await page.evaluate(async()=>{const x=r39,v=await x.store.open(),cp=await x.store.checkpointJournal(x.cursor(v)),seal=await x.store.exportLatest(),body=JSON.parse(seal.payload),ref=body.archives[0],key='co:'+ref.sha256,row=await x.read('archives',key);
+  await x.mutate(['archives'],t=>t.objectStore('archives').put({...row,payload:row.payload+' '}));await x.rejects(()=>x.store.open(),'no valid latest');await x.rejects(()=>x.store.recover(x.cursor(cp),seal),'archive');
+  await x.mutate(['archives'],t=>t.objectStore('archives').put(row));x.check((await x.store.open()).tag===cp.tag,'exact archive repair restores same head');
+ });
+ console.log('PASS C29 corrupt archive fails closed; same exact segment repair');
  await context.close();
  console.log('R39_BROWSER_ACCEPTANCE PASS');
 }finally{await browser.close();}
