@@ -253,7 +253,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       cashOut('energy-inventory',n);lots.set(a.lotId,{cost:n,quantity:BigInt(l.originalQuantity),usedCost:0n,usedQuantity:0n});
     }else if(a.type==='route-licence'){
       use('route-licence',a.eventId);const fee=c.routes?.fees.find(x=>x.eventId===a.eventId)??fail('missing route licence source');
-      const event=c.rb?.events.find(x=>x.eventId===a.eventId);if(!event||event.type!=='put'||fee.atSimS!==now||event.quote.expectedAccountingRevision!==idx)fail('route licence recognition basis mismatch');
+      const event=c.rb?.events.find(x=>x.eventId===a.eventId);if(!event||event.type!=='put'||fee.atSimS!==now||event.quote.expectedAccountingRevision!==idx)return fail('route licence recognition basis mismatch');
       if(event.quote.accountingSha256!==await digest({...s,revision:idx,transactions:[...commands.values()]}))fail('route licence opening digest mismatch');
       evidence.push(c.rb!.policy,event,fee);cashOut('route-licence',BigInt(fee.feeMinor));
     }else if(a.type==='market-fee'){
