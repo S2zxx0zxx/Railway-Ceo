@@ -2,7 +2,7 @@
 // never inferred actual Indian Railway demand. No wall clock, RNG or writable singleton.
 import { decodeDemandBucket } from '../../domain/models';
 import { integer, minor, seconds, seats, kilograms, checkedAdd, MAX_INTEGER } from '../../domain/units';
-import { object, list, distinct, enumeration, id, refine, version1, sha256, text, type Decoded } from '../../domain/validation';
+import { object, list, distinct, enumeration, id, refine, version1, sha256, text, record, type Decoded } from '../../domain/validation';
 import type { ReadonlyTree } from '../graph';
 import { digest } from '../routing';
 
@@ -70,7 +70,11 @@ const bucketEntry=object({kind,bucket:decodeDemandBucket});
 const claimInput=object({bucketId:id,boardIndex:integer,alightIndex:integer,requested:positive,outsideWeight:positive,services:distinct(list(weight,1,10000),v=>v.serviceId)});
 const tripSpec=object({tripId:id,serviceId:id,dispatchSimS:seconds,stopIds:list(id,2,32),capacitySeats:seats,cargoCapacityKg:kilograms,claims:distinct(list(claimInput,0,128),c=>c.bucketId)});
 const claimResult=object({...{bucketId:id,boardIndex:integer,alightIndex:integer,requested:positive},allocated:integer,marketQuota:integer,unmet:integer});
-const tripRecord=object({tripId:id,serviceId:id,dispatchSimS:seconds,stopIds:list(id,2,32),capacitySeats:seats,cargoCapacityKg:kilograms,status:enumeration(['reserved','served','released']),claims:distinct(list(claimResult,0,128),c=>c.bucketId)});
+const tripShape={tripId:id,serviceId:id,dispatchSimS:seconds,stopIds:list(id,2,32),capacitySeats:seats,cargoCapacityKg:kilograms,status:enumeration(['reserved','served','released','partial']),claims:distinct(list(claimResult,0,128),c=>c.bucketId)};
+const delivery=object({stopIndex:integer,quantities:distinct(list(object({bucketId:id,delivered:integer}),1,128),x=>x.bucketId)});
+const baseTrip=object(tripShape),partialTrip=object({...tripShape,delivery});
+type TripRow=Decoded<typeof baseTrip>&{delivery?:Decoded<typeof delivery>};
+const tripRecord=(v:unknown,p='trip'):TripRow=>Object.hasOwn(record(v,p),'delivery')?partialTrip(v,p):baseTrip(v,p);
 const book=object({schemaVersion:version1,revision:integer,buckets:distinct(list(bucketEntry,0,100000),e=>e.bucket.id),trips:distinct(list(tripRecord,0,10000),t=>t.tripId)});
 type Book=Decoded<typeof book>;
 type Bucket=Decoded<typeof bucketEntry>;
@@ -89,7 +93,7 @@ function checkClaim(c:{boardIndex:number;alightIndex:number},b:Bucket,t:Pick<Tri
 }
 function sorted(s:Book):Book{
   s.buckets.sort((a,b)=>order(a.bucket.id,b.bucket.id));s.trips.sort((a,b)=>order(a.tripId,b.tripId));
-  for(const t of s.trips)t.claims.sort(compareClaim);
+  for(const t of s.trips){t.claims.sort(compareClaim);t.delivery?.quantities.sort((a,b)=>order(a.bucketId,b.bucketId));}
   return s;
 }
 function indexes(s:Book){
@@ -109,13 +113,30 @@ function capacities(t:Pick<Trip,'stopIds'|'capacitySeats'|'cargoCapacityKg'>){
 function consumeCapacity(left:number[],c:{boardIndex:number;alightIndex:number},n:number){
   for(let i=c.boardIndex;i<c.alightIndex;i++){if(n>left[i])fail('segment capacity exceeded');left[i]-=n;}
 }
+/** Exact per-claim terminal delivery for partial cancellation; legacy served and
+ * released records retain their original serialization and semantics. */
+function partialQuantities(t:Trip):Map<string,number>{
+ if(t.status!=='partial'){if(t.delivery!==undefined)fail('delivery evidence only for partial trip');return new Map();}
+ const e=t.delivery;if(!e||e.stopIndex<1||e.stopIndex>=t.stopIds.length||e.quantities.length!==t.claims.length)fail('invalid partial delivery evidence');
+ const q=new Map(e!.quantities.map(x=>[x.bucketId,x.delivered]));let delivered=0n,released=0n;
+ for(const c of t.claims){
+  const n=q.get(c.bucketId);if(n===undefined||n>c.allocated||(n>0&&c.alightIndex>e!.stopIndex))fail('invalid delivered claim quantity or stop');
+  delivered+=BigInt(n!);released+=BigInt(c.allocated-n!);
+ }
+ if(delivered===0n||released===0n)fail('partial outcome requires both delivered and released quantities');
+ return q;
+}
+export function deliveredDemandQuantity(t:DemandBook['trips'][number],bucketId:string):number{
+ const c=t.claims.find(x=>x.bucketId===bucketId);if(!c)fail('unknown delivered claim');
+ return t.status==='served'?c!.allocated:t.status==='partial'?(t.delivery?.quantities.find(x=>x.bucketId===bucketId)?.delivered??fail('missing partial quantity')):0;
+}
 /** Decode any restored book and reconcile all reserved/served balances against trip
  * claims; released claims retain historical identity but do not consume OD stock. */
 export function decodeDemandBook(input:unknown):DemandBook{
   const s=sorted(book(input)),byId=indexes(s),sums=new Map(s.buckets.map(e=>[e.bucket.id,{reserved:0n,served:0n}]));
   for(const t of s.trips){
     checkPurpose(t);
-    const left=capacities(t);
+    const partial=partialQuantities(t),left=capacities(t);
     for(const c of t.claims){
       const b=lookup(byId,c.bucketId);checkClaim(c,b,t);
       if(c.allocated>c.requested||c.allocated>c.marketQuota||c.unmet!==c.requested-c.allocated||c.marketQuota>b.bucket.total)fail('invalid claim quantities');
@@ -123,6 +144,7 @@ export function decodeDemandBook(input:unknown):DemandBook{
       const sum=sums.get(c.bucketId)!;
       if(t.status==='reserved')sum.reserved+=BigInt(c.allocated);
       else if(t.status==='served')sum.served+=BigInt(c.allocated);
+      else if(t.status==='partial')sum.served+=BigInt(partial.get(c.bucketId)!);
     }
   }
   for(const e of s.buckets){const sum=sums.get(e.bucket.id)!;if(sum.reserved!==BigInt(e.bucket.reserved)||sum.served!==BigInt(e.bucket.served))fail('OD claim reconciliation mismatch');}
@@ -273,4 +295,16 @@ export function reserveDemandBatch(input:unknown,trustedMarkets:unknown,command:
   };
   for(const t of q.trips.sort((a,b)=>order(a.tripId,b.tripId)))reserveInto(s,t,take);
   s.revision++;return decodeDemandBook(s);
+}
+
+const partialClose=object({expectedRevision:integer,tripId:id,delivery});
+/** Candidate from trusted completed-stop/actual-delivery evidence. No wall clock,
+ * cash posting or dispatch mutation. Retain original allocated claims, release
+ * only undelivered units, and reject repeated terminal events by revision/status. */
+export function closeDemandPartial(input:unknown,command:unknown):DemandBook{
+ const q=partialClose(command),s=current(input,q.expectedRevision),t=s.trips.find(x=>x.tripId===q.tripId);
+ if(!t||t.status!=='reserved')return fail('trip not reserved');
+ t.status='partial';t.delivery=q.delivery;const delivered=partialQuantities(t),byId=indexes(s);
+ for(const c of t.claims){const b=lookup(byId,c.bucketId).bucket,n=delivered.get(c.bucketId)!;b.reserved-=c.allocated;b.served=checkedAdd(b.served,n);b.available=checkedAdd(b.available,c.allocated-n);}
+ s.revision++;return decodeDemandBook(s);
 }
