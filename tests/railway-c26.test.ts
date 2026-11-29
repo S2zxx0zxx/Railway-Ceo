@@ -88,7 +88,7 @@ import {createInflationBook,prepareAcquisitionQuote} from '../src/rail/economy/c
 import {accountingSnapshotHash} from '../src/rail/economy/accounting';
 import {prepareFleet} from '../src/rail/fleet';
 async function setup(extra:Record<string,unknown>={},options:Options={}){
- const f=await fixture({bound:true,...options}),s=f.authority.snapshot().state,c={catalog:f.catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives},rows=f.authority.inspectFleet();
+ const f=await fixture({bound:true,...options}),s=f.authority.snapshot().state,c={catalog:f.catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives},rows=f.authority.inspectFleet().map(x=>{if(x.nodeId===null)throw Error('stationary fixture missing node');return {...x,nodeId:x.nodeId};});
  const p={policyId:'synthetic-c26',companyId:'co',graphSha256:f.g.graphSha256,catalogSha256:f.catalog.sha256,maxOwnedTrains:10,starterModelIds:['engine'],models:[{modelId:'engine',deliveryDelayS:0,initialConditionBps:10000,residualMinor:'100',usefulLifeS:3000,service}],...extra};
  const inflation=createInflationBook({id:'synthetic-v1',startSimS:0,periodS:100,regions:[{regionId:f.g.regionId,initialIndexBps:11000,minIndexBps:8000,maxIndexBps:12000,minChangeBps:-1000,maxChangeBps:1000}]});
  const locked=await prepareAcquisitionQuote(inflation,f.catalog,f.catalog.reference('engine'),{expectedRevision:0,commandId:'q',contractId:'contract',regionId:f.g.regionId,atSimS:0,expiresAtSimS:100,expectedIndexVersion:0,rounding:'ceil'});
