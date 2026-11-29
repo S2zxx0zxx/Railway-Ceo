@@ -61,8 +61,10 @@ const releaseValid=(e:{outcome:string;actual:readonly unknown[]})=>e.outcome!=='
 const legacyClose=refine(object(closeShape),releaseValid,'release cannot consume energy'),boundClose=refine(object({...closeShape,planSha256:sha256,evidenceSha256:sha256}),releaseValid,'release cannot consume energy');
 type CloseEvent=Decoded<typeof legacyClose>&{planSha256?:string;evidenceSha256?:string};
 const close=(v:unknown,p='close'):CloseEvent=>Object.hasOwn(record(v,p),'planSha256')?boundClose(v,p):legacyClose(v,p);
+const capacityIncrease=object({type:enumeration(['increase-capacity']),upgradeId:id,unit,quantity:positive});
 function event(input:unknown,path='event'){
   const r=record(input,path);
+  if(r.type==='increase-capacity')return capacityIncrease(input,path);
   if(r.type==='register-contract')return registerContract(input,path);
   if(r.type==='purchase')return purchase(input,path);
   if(r.type==='reserve')return reserve(input,path);
@@ -89,13 +91,17 @@ function replay(input:unknown){
   const s=canonical(book(input));
   if(s.revision!==s.events.length)fail('revision does not match event history');
   const capacities=new Map(s.capacity.map(x=>[x.unit,BigInt(x.quantity)]));
-  const stock=new Map<Unit,bigint>();
+  const stock=new Map<Unit,bigint>(),upgrades=new Set<string>();
   const contracts=new Map(s.contracts.map(c=>[c.id,{terms:c,drawn:0n}]));
   for(const c of s.contracts)if(c.remainingQuantity!==c.quantity)fail('opening contract must have full unused quantity');
   const lots=new Map<string,Lot>(),reservations=new Map<string,Reservation>(),planned=new Map<string,string>();
   const unitLots=new Map<Unit,Lot[]>();
   for(const e of s.events){
-    if(e.type==='register-contract'){
+    if(e.type==='increase-capacity'){
+      if(upgrades.has(e.upgradeId))fail('duplicate capacity upgrade');
+      const next=(capacities.get(e.unit)??0n)+BigInt(e.quantity);qty(next);
+      capacities.set(e.unit,next);upgrades.add(e.upgradeId);
+    }else if(e.type==='register-contract'){
       const c=e.contract;
       if(contracts.has(c.id))fail('duplicate energy contract');
       if(c.remainingQuantity!==c.quantity)fail('new contract must have full unused quantity');
@@ -153,7 +159,7 @@ function replay(input:unknown){
   }
   const lotView=[...lots.values()].map(l=>({lot:decodeEnergyLot({id:l.id,energy:{unit:l.unit,quantity:qty(l.original-l.used)},reservedQuantity:qty(l.reserved),costMinor:money(l.cost-l.used*l.cost/l.original)}),originalQuantity:qty(l.original),originalCostMinor:money(l.cost),consumedQuantity:qty(l.used),consumedCostMinor:money(l.used*l.cost/l.original),source:l.source}));
   const contractView=[...contracts.values()].sort((a,b)=>order(a.terms.id,b.terms.id)).map(c=>decodeEnergyContract({...c.terms,remainingQuantity:qty(BigInt(c.terms.quantity)-c.drawn)}));
-  const inventory=s.capacity.map(c=>{
+  const inventory=[...capacities].sort((a,b)=>order(a[0],b[0])).map(([unit,capacity])=>({unit,quantity:qty(capacity)})).map(c=>{
     const group=unitLots.get(c.unit)??[],reserved=group.reduce((n,l)=>n+l.reserved,0n),onHand=stock.get(c.unit)??0n;
     const carryingCost=group.reduce((n,l)=>n+l.cost-l.used*l.cost/l.original,0n);
     return {unit:c.unit,capacity:c.quantity,onHand:qty(onHand),reserved:qty(reserved),available:qty(onHand-reserved),carryingCostMinor:money(carryingCost)};
@@ -179,6 +185,7 @@ function appendEnergyEvent(input:unknown,q:Decoded<typeof command>):EnergyBook{
 }
 export function applyEnergyEvent(input:unknown,cmd:unknown):EnergyBook{
   const q=command(cmd);
+  if(q.event.type==='increase-capacity')fail('capacity upgrade requires market authority');
   if((q.event.type==='reserve'||q.event.type==='close')&&q.event.planSha256!==undefined)fail('bound event requires TripEnergyPlan');
   return appendEnergyEvent(input,q);
 }

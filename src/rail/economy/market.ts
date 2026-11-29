@@ -1,7 +1,8 @@
 // R24 E11: original seeded scenario market. All prices are game inputs, not live tariffs.
 import { integer, minor, energyQuantity, seconds, basisPoints, MAX_INTEGER } from '../../domain/units';
-import { object, list, distinct, enumeration, id, refine, nullable, record, version1, type Decoded } from '../../domain/validation';
-import { decodeEnergyBook, inspectEnergyBook } from './energy';
+import { object, list, distinct, enumeration, id, refine, nullable, record, version1, sha256, type Decoded } from '../../domain/validation';
+import { decodeEnergyBook, inspectEnergyBook, TripEnergyPlan } from './energy';
+import { digest } from '../routing';
 import type { ReadonlyTree } from '../graph';
 
 const fail=(s:string):never=>{throw new TypeError('Market: '+s);};
@@ -18,16 +19,35 @@ function freeze<T>(v:T):ReadonlyTree<T>{
   return v as ReadonlyTree<T>;
 }
 const marketRule=refine(object({unit,priceQuantity:positive,minPriceMinor:minor,meanPriceMinor:minor,maxPriceMinor:minor,initialPriceMinor:minor,reversionBps:basisPoints,shockAmplitudeMinor:minor,contractDiscountBps:basisPoints}),r=>BigInt(r.minPriceMinor)<=BigInt(r.meanPriceMinor)&&BigInt(r.meanPriceMinor)<=BigInt(r.maxPriceMinor)&&BigInt(r.minPriceMinor)<=BigInt(r.initialPriceMinor)&&BigInt(r.initialPriceMinor)<=BigInt(r.maxPriceMinor),'price bounds inconsistent');
-const config=object({startSimS:seconds,periodS:positiveSeconds,seed,maxContractDurationS:positiveSeconds,rules:distinct(list(marketRule,1,3),r=>r.unit)});
+const capacityRule=object({unit,increment:positive,maxCapacity:positive,costMinor:minor});
+const consultantRule=object({unit,feeMinor:minor,durationS:positiveSeconds,extraDiscountBps:basisPoints});
+const procurementPolicy=object({policyId:id,revision:refine(integer,n=>n>0,'positive revision'),electricityMode:enumeration(['prepaid-stock']),capacityUpgrades:distinct(list(capacityRule,0,3),r=>r.unit),consultants:distinct(list(consultantRule,0,3),r=>r.unit)});
+const configShape={startSimS:seconds,periodS:positiveSeconds,seed,maxContractDurationS:positiveSeconds,rules:distinct(list(marketRule,1,3),r=>r.unit)};
+const legacyConfig=object(configShape),extendedConfig=object({...configShape,procurementPolicy});
+type Config=Decoded<typeof legacyConfig>&{procurementPolicy?:Decoded<typeof procurementPolicy>};
+const config=(v:unknown,p='config'):Config=>Object.hasOwn(record(v,p),'procurementPolicy')?extendedConfig(v,p):legacyConfig(v,p);
 const amount=object({unit,quantity:positive});
 const amounts=distinct(list(amount,0,3),a=>a.unit);
 const advance=object({type:enumeration(['advance']),targetSimS:seconds});
 const contract=object({type:enumeration(['contract']),contractId:id,unit,quantity:positive,expiresAtSimS:seconds});
 const purchase=object({type:enumeration(['purchase']),lotId:id,unit,quantity:positive,contractId:nullable(id),availableCashMinor:minor});
-const reserve=object({type:enumeration(['reserve']),reservationId:id,requirements:amounts});
-const close=refine(object({type:enumeration(['close']),reservationId:id,outcome:enumeration(['consumed','released']),actual:amounts}),e=>e.outcome!=='released'||e.actual.length===0,'release cannot consume energy');
+const reserveShape={type:enumeration(['reserve']),reservationId:id,requirements:amounts};
+const legacyReserve=object(reserveShape),boundReserve=object({...reserveShape,planSha256:sha256});
+type ReserveAction=Decoded<typeof legacyReserve>&{planSha256?:string};
+const reserve=(v:unknown,p='reserve'):ReserveAction=>Object.hasOwn(record(v,p),'planSha256')?boundReserve(v,p):legacyReserve(v,p);
+const closeShape={type:enumeration(['close']),reservationId:id,outcome:enumeration(['consumed','released']),actual:amounts};
+const releaseValid=(e:{outcome:string;actual:readonly unknown[]})=>e.outcome!=='released'||e.actual.length===0;
+const legacyClose=refine(object(closeShape),releaseValid,'release cannot consume energy'),boundClose=refine(object({...closeShape,planSha256:sha256,evidenceSha256:sha256}),releaseValid,'release cannot consume energy');
+type CloseAction=Decoded<typeof legacyClose>&{planSha256?:string;evidenceSha256?:string};
+const close=(v:unknown,p='close'):CloseAction=>Object.hasOwn(record(v,p),'planSha256')?boundClose(v,p):legacyClose(v,p);
+const prepaid=object({type:enumeration(['prepay-electricity']),contractId:id,lotId:id,quantity:positive,expiresAtSimS:seconds,availableCashMinor:minor});
+const upgrade=object({type:enumeration(['upgrade-capacity']),upgradeId:id,unit,availableCashMinor:minor});
+const consultant=object({type:enumeration(['hire-consultant']),consultantId:id,unit,availableCashMinor:minor});
 function action(input:unknown,path='action'){
   const r=record(input,path);
+  if(r.type==='prepay-electricity')return prepaid(input,path);
+  if(r.type==='upgrade-capacity')return upgrade(input,path);
+  if(r.type==='hire-consultant')return consultant(input,path);
   if(r.type==='advance')return advance(input,path);
   if(r.type==='contract')return contract(input,path);
   if(r.type==='purchase')return purchase(input,path);
@@ -44,6 +64,7 @@ export type EnergyMarketBook=ReadonlyTree<Book>;
 const sortUnits=<T extends {unit:Unit}>(a:T[])=>a.sort((x,y)=>order(x.unit,y.unit));
 function canonical(s:Book){
   sortUnits(s.config.rules);sortUnits(s.capacity);
+  if(s.config.procurementPolicy){sortUnits(s.config.procurementPolicy.capacityUpgrades);sortUnits(s.config.procurementPolicy.consultants);}
   for(const a of s.actions){if(a.type==='reserve')sortUnits(a.requirements);if(a.type==='close')sortUnits(a.actual);}
   return s;
 }
@@ -67,6 +88,14 @@ function replay(input:unknown){
   const history=c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,points:[{simTimeS:Number(c.startSimS),priceMinor:r.initialPriceMinor}]}));
   const terms=new Map<string,ContractTerms>();
   const events:unknown[]=[];
+  const policy=c.procurementPolicy,cap=new Map(s.capacity.map(x=>[x.unit,BigInt(x.quantity)]));
+  const consultants=new Map<Unit,{id:string;unit:Unit;issuedAtSimS:number;expiresAtSimS:number;extraDiscountBps:number;feeMinor:string}>();
+  const usedConsultants=new Set<string>(),usedUpgrades=new Set<string>(),prepaidIds=new Set<string>();
+  const fees:{id:string;kind:'capacity'|'consultant';unit:Unit;atSimS:number;costMinor:string}[]=[];
+  for(const r of policy?.capacityUpgrades??[])if(!rules.has(r.unit)||(cap.get(r.unit)??0n)>BigInt(r.maxCapacity))fail('invalid capacity policy');
+  for(const r of policy?.consultants??[]){const base=rules.get(r.unit);if(!base||base.contractDiscountBps+r.extraDiscountBps>10000)fail('consultant discount exceeds policy bound');}
+  if(policy&&!rules.has('Wh'))fail('prepaid electricity requires Wh market');
+  const discountAt=(r:Rule,at:number)=>{const x=consultants.get(r.unit);return r.contractDiscountBps+(x&&at<x.expiresAtSimS?x.extraDiscountBps:0);};
   let simTimeS=Number(c.startSimS),tick=0,rng=c.seed;
   const tickAt=(n:number)=>BigInt(c.startSimS)+BigInt(c.periodS)*BigInt(n);
   for(const a of s.actions){
@@ -83,21 +112,46 @@ function replay(input:unknown){
         }
       }
       simTimeS=a.targetSimS;
-    }else if(a.type==='contract'){
+    }else if(a.type==='upgrade-capacity'){
+      const rule=policy?.capacityUpgrades.find(r=>r.unit===a.unit)??fail('capacity policy unavailable');
+      if(usedUpgrades.has(a.upgradeId))fail('duplicate capacity upgrade');
+      const next=(cap.get(a.unit)??0n)+BigInt(rule.increment);
+      if(next>BigInt(rule.maxCapacity))fail('capacity upgrade exceeds maximum');
+      energyQuantity(String(next));if(BigInt(rule.costMinor)>BigInt(a.availableCashMinor))fail('insufficient capacity cash');
+      cap.set(a.unit,next);usedUpgrades.add(a.upgradeId);fees.push({id:a.upgradeId,kind:'capacity',unit:a.unit,atSimS:simTimeS,costMinor:rule.costMinor});
+      events.push({type:'increase-capacity',upgradeId:a.upgradeId,unit:a.unit,quantity:rule.increment});
+    }else if(a.type==='hire-consultant'){
+      const rule=policy?.consultants.find(r=>r.unit===a.unit)??fail('consultant policy unavailable');
+      if(usedConsultants.has(a.consultantId))fail('duplicate consultant ID');
+      if((consultants.get(a.unit)?.expiresAtSimS??-1)>simTimeS)fail('consultant already active');
+      if(BigInt(rule.feeMinor)>BigInt(a.availableCashMinor))fail('insufficient consultant cash');
+      const expiry=BigInt(simTimeS)+BigInt(rule.durationS);if(expiry>BigInt(MAX_INTEGER))fail('consultant expiry overflow');
+      usedConsultants.add(a.consultantId);consultants.set(a.unit,{id:a.consultantId,unit:a.unit,issuedAtSimS:simTimeS,expiresAtSimS:Number(expiry),extraDiscountBps:rule.extraDiscountBps,feeMinor:rule.feeMinor});
+      fees.push({id:a.consultantId,kind:'consultant',unit:a.unit,atSimS:simTimeS,costMinor:rule.feeMinor});
+    }else if(a.type==='contract'||a.type==='prepay-electricity'){
+      if(a.type==='prepay-electricity'&&!policy)fail('prepaid policy unavailable');
+      const u=a.type==='prepay-electricity'?'Wh':a.unit;
+      if(policy&&u==='Wh'&&a.type==='contract')fail('electricity requires prepaid stock contract');
       if(terms.has(a.contractId))fail('duplicate contract ID');
       if(a.expiresAtSimS<=simTimeS||a.expiresAtSimS-simTimeS>c.maxContractDurationS)fail('invalid contract expiry');
-      const r=rules.get(a.unit)??fail('market unit unavailable');
-      const p=prices.get(a.unit)!;
-      const total=money(ceil(BigInt(a.quantity)*p*(10000n-BigInt(r.contractDiscountBps)),BigInt(r.priceQuantity)*10000n));
-      const t:ContractTerms={id:a.contractId,unit:a.unit,quantity:a.quantity,totalPriceMinor:total,issuedAtSimS:simTimeS,expiresAtSimS:a.expiresAtSimS,spotPriceMinor:money(p),spotPriceQuantity:r.priceQuantity,discountBps:r.contractDiscountBps};
+      const r=rules.get(u)??fail('market unit unavailable');
+      const p=prices.get(u)!,discount=discountAt(r,simTimeS);
+      const total=money(ceil(BigInt(a.quantity)*p*(10000n-BigInt(discount)),BigInt(r.priceQuantity)*10000n));
+      const t:ContractTerms={id:a.contractId,unit:u,quantity:a.quantity,totalPriceMinor:total,issuedAtSimS:simTimeS,expiresAtSimS:a.expiresAtSimS,spotPriceMinor:money(p),spotPriceQuantity:r.priceQuantity,discountBps:discount};
       terms.set(t.id,t);
       events.push({type:'register-contract',contract:{id:t.id,unit:t.unit,quantity:t.quantity,remainingQuantity:t.quantity,totalPriceMinor:t.totalPriceMinor}});
+      if(a.type==='prepay-electricity'){
+        prepaidIds.add(t.id);
+        events.push({type:'purchase',lotId:a.lotId,energy:{unit:'Wh',quantity:t.quantity},source:{kind:'contract',contractId:t.id,priceMinor:t.totalPriceMinor,priceQuantity:t.quantity},availableCashMinor:a.availableCashMinor});
+      }
     }else if(a.type==='purchase'){
       const r=rules.get(a.unit)??fail('market unit unavailable');
       let source:unknown;
+      if(policy&&a.unit==='Wh')fail('electricity requires prepaid stock purchase');
       if(a.contractId===null)source={kind:'spot',contractId:null,priceMinor:money(prices.get(a.unit)!),priceQuantity:r.priceQuantity};
       else{
         const t=terms.get(a.contractId)??fail('unknown contract');
+        if(prepaidIds.has(t.id))fail('prepaid contract already fully drawn');
         if(t.unit!==a.unit)fail('contract unit mismatch');
         if(simTimeS>=t.expiresAtSimS)fail('contract expired');
         source={kind:'contract',contractId:t.id,priceMinor:t.totalPriceMinor,priceQuantity:t.quantity};
@@ -117,7 +171,7 @@ function replay(input:unknown){
   });
   const next=tickAt(tick+1);
   const nextUpdateSimS=next>BigInt(MAX_INTEGER)||tick===10000?null:Number(next);
-  return {book:s,view:{revision:s.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,prices:c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})),history,contracts,energy,inventory}};
+  return {book:s,view:{revision:s.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,prices:c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})),history,contracts,energy,inventory,procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:[...prepaidIds].sort(order),consultants:[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:simTimeS<x.expiresAtSimS})),fees}:null}};
 }
 /** Market book is the authoritative history of timed procurement actions; R23
  * inventory is a derived immutable projection. Contract activation is a locked
@@ -128,9 +182,79 @@ export function createEnergyMarket(config:unknown,capacity:unknown):EnergyMarket
 }
 export function decodeEnergyMarket(input:unknown):EnergyMarketBook{return freeze(replay(input).book);}
 export function inspectEnergyMarket(input:unknown){return freeze(replay(input).view);}
-export function applyMarketAction(input:unknown,cmd:unknown):EnergyMarketBook{
-  const q=command(cmd),s=replay(input).book;
+function appendMarketAction(input:unknown,q:Decoded<typeof command>):EnergyMarketBook{
+  const s=replay(input).book;
   if(s.revision!==q.expectedRevision)fail('STALE_MARKET_REVISION');
   s.actions.push(q.action);s.revision++;
   return decodeEnergyMarket(s);
 }
+export function applyMarketAction(input:unknown,cmd:unknown):EnergyMarketBook{
+  const q=command(cmd);
+  if((q.action.type==='reserve'||q.action.type==='close')&&q.action.planSha256!==undefined)fail('bound market action requires TripEnergyPlan');
+  if(q.action.type==='prepay-electricity'||q.action.type==='upgrade-capacity'||q.action.type==='hire-consultant')fail('procurement requires trusted cash candidate');
+  return appendMarketAction(input,q);
+}
+const boundCommand=object({expectedRevision:integer,planSha256:sha256});
+/** Derive the bound event through C14, append it to the authoritative R24
+ * history and require the resulting R23 projection to equal the C14 candidate.
+ * Neither API writes stock/cash outside the single market book. */
+export function reserveMarketTrip(input:unknown,plan:TripEnergyPlan,cmd:unknown):EnergyMarketBook{
+ const q=boundCommand(cmd),s=decodeEnergyMarket(input);
+ if(s.revision!==q.expectedRevision)fail('STALE_MARKET_REVISION');
+ if(!(plan instanceof TripEnergyPlan))fail('validated TripEnergyPlan required');
+ const energy=inspectEnergyMarket(s).energy,next=plan.reserve(energy,{expectedRevision:energy.revision,planSha256:q.planSha256});
+ const candidate=appendMarketAction(s,command({expectedRevision:s.revision,action:next.events[next.events.length-1]}));
+ if(JSON.stringify(inspectEnergyMarket(candidate).energy)!==JSON.stringify(next))fail('bound market projection mismatch');
+ return candidate;
+}
+export async function settleMarketTrip(input:unknown,plan:TripEnergyPlan,cmd:unknown,evidence:unknown):Promise<EnergyMarketBook>{
+ const q=boundCommand(cmd),s=decodeEnergyMarket(input);
+ if(s.revision!==q.expectedRevision)fail('STALE_MARKET_REVISION');
+ if(!(plan instanceof TripEnergyPlan))fail('validated TripEnergyPlan required');
+ const energy=inspectEnergyMarket(s).energy,next=await plan.settle(energy,{expectedRevision:energy.revision,planSha256:q.planSha256},evidence);
+ const candidate=appendMarketAction(s,command({expectedRevision:s.revision,action:next.events[next.events.length-1]}));
+ if(JSON.stringify(inspectEnergyMarket(candidate).energy)!==JSON.stringify(next))fail('bound market projection mismatch');
+ return candidate;
+}
+const purchaseIntent=object({type:enumeration(['purchase']),lotId:id,unit,quantity:positive,contractId:nullable(id)});
+const prepayIntent=object({type:enumeration(['prepay-electricity']),contractId:id,lotId:id,quantity:positive,expiresAtSimS:seconds});
+const upgradeIntent=object({type:enumeration(['upgrade-capacity']),upgradeId:id,unit});
+const consultantIntent=object({type:enumeration(['hire-consultant']),consultantId:id,unit});
+function intent(v:unknown,p='intent'){
+ const r=record(v,p);
+ if(r.type==='purchase')return purchaseIntent(v,p);
+ if(r.type==='prepay-electricity')return prepayIntent(v,p);
+ if(r.type==='upgrade-capacity')return upgradeIntent(v,p);
+ if(r.type==='hire-consultant')return consultantIntent(v,p);
+ return fail('unknown procurement intent');
+}
+const procurementCommand=object({expectedRevision:integer,expectedMarketSha256:sha256,intents:list(intent,1,128)});
+const cashContext=object({availableCashMinor:minor,ledgerRevision:integer});
+export const marketSnapshotHash=(input:unknown)=>digest(decodeEnergyMarket(input));
+/** Bounded all-or-nothing procurement candidate. One trusted opening cash budget,
+ * sequential deductions, locked market basis and ledger revision. Caller must
+ * atomically commit market/energy AND matching accounting postings; do not treat
+ * this returned cash projection as an authoritative wallet. */
+export async function prepareMarketProcurement(input:unknown,trustedCash:unknown,cmd:unknown){
+ const s=decodeEnergyMarket(input),q=procurementCommand(cmd),cash=cashContext(trustedCash);
+ if(s.revision!==q.expectedRevision||await digest(s)!==q.expectedMarketSha256)fail('STALE_MARKET_BASIS');
+ let current=s,remaining=BigInt(cash.availableCashMinor);
+ const receipts:{id:string;kind:string;costMinor:string}[]=[];
+ for(const i of q.intents){
+  const next=appendMarketAction(current,command({expectedRevision:current.revision,action:{...i,availableCashMinor:money(remaining)}}));
+  const v=inspectEnergyMarket(next);
+  let cost:string,id:string;
+  if(i.type==='purchase'||i.type==='prepay-electricity'){
+   id=i.lotId;cost=v.inventory.lots.find(x=>x.lot.id===id)?.originalCostMinor??fail('missing procurement lot');
+  }else{
+   id=i.type==='upgrade-capacity'?i.upgradeId:i.consultantId;
+   const kind=i.type==='upgrade-capacity'?'capacity':'consultant';
+   cost=v.procurement?.fees.find(x=>x.id===id&&x.kind===kind)?.costMinor??fail('missing procurement fee');
+  }
+  if(BigInt(cost)>remaining)fail('insufficient cumulative procurement cash');
+  remaining-=BigInt(cost);receipts.push({id,kind:i.type,costMinor:cost});current=next;
+ }
+ const result={schemaVersion:1 as const,openingMarketSha256:q.expectedMarketSha256,expectedLedgerRevision:cash.ledgerRevision,openingCashMinor:cash.availableCashMinor,spentMinor:money(BigInt(cash.availableCashMinor)-remaining),remainingCashMinor:money(remaining),receipts,market:current,energy:inspectEnergyMarket(current).energy};
+ return freeze({...result,sha256:await digest(result)});
+}
+
