@@ -231,7 +231,7 @@ export async function evaluateLockedExpansion(input:unknown,c:AccountingSources,
 }
 const intentShape={expectedRevision:integer,expectedAccountingRevision:integer,expectedAccountingSha256:sha256,expectedEquitySha256:sha256,expectedStockSha256:sha256,eventId:id,atSimS:seconds,buyerId:id,shares:(v:unknown,p?:string)=>integer(v,p,1)};
 const issueIntent=object({...intentShape,type:enumeration(['issue'])}),tradeIntent=object({...intentShape,type:enumeration(['trade']),sellerId:id});
-const equityIntent=(v:unknown)=>record(v).type==='issue'?issueIntent(v):tradeIntent(v);
+const equityIntent=(v:unknown)=>record(v,'intent').type==='issue'?issueIntent(v):tradeIntent(v);
 /** All-or-nothing fictional equity candidate, using R29's actual balance and
  * R30 stock projection. NPC secondary transfers do not affect company cash.
  * No dividends, real money, cross-company portfolios or external market.

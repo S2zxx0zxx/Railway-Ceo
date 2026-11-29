@@ -61,6 +61,7 @@ const versionShape={demand:integer,revenue:integer,energy:integer,operations:int
 const legacyVersions=object(versionShape),marketVersions=object({...versionShape,market:integer}),equityVersions=object({...versionShape,equity:integer}),combinedVersions=object({...versionShape,market:integer,equity:integer});
 type SourceVersions=Decoded<typeof legacyVersions>&{market?:number;equity?:number};
 const versions=(v:unknown,p='sources'):SourceVersions=>{const x=record(v,p);return Object.hasOwn(x,'equity')?(Object.hasOwn(x,'market')?combinedVersions(v,p):equityVersions(v,p)):(Object.hasOwn(x,'market')?marketVersions(v,p):legacyVersions(v,p));};
+export const decodeAccountingSourceVersions=versions;
 const command=object({expectedRevision:integer,expectedSources:versions,commandId:id,action});
 type Book=Decoded<typeof book>;
 type Action=Decoded<typeof action>;

@@ -2,12 +2,12 @@
 // All thresholds are explicit game-policy inputs. No paid dependency or mint.
 import { decodeMission } from '../../domain/models';
 import { integer, minor, seconds, basisPoints, MAX_INTEGER } from '../../domain/units';
-import { object, list, distinct, id, enumeration, refine, record, type Decoded } from '../../domain/validation';
-import { inspectAccountingTimeline, applyAccountingCommand, type AccountingSources, type AccountingBook } from './accounting';
+import { object, list, distinct, id, enumeration, refine, record, sha256, type Decoded } from '../../domain/validation';
+import { inspectAccountingTimeline, applyAccountingCommand, decodeAccountingSourceVersions, type AccountingSources, type AccountingBook } from './accounting';
 import { valueCompany } from './company';
 import { decodeDemandBook } from './demand';
 import { decodeRevenueBook } from './revenue';
-import { decodeOperatingBook, inspectOperatingBook, applyOperatingEvent, calculateDepreciation } from './operations';
+import { decodeOperatingBook, inspectOperatingBook, applyOperatingEvent, calculateDepreciation, prepareLifecycleAction, operatingSnapshotHash } from './operations';
 import { decodeEnergyBook, inspectEnergyBook, applyEnergyEvent } from './energy';
 import { decodeEnergyMarket, inspectEnergyMarket, applyMarketAction, type EnergyMarketBook } from './market';
 import { inspectIncentiveBook } from './incentives';
@@ -25,12 +25,16 @@ function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(co
 const metric=enumeration(['completed-trips','on-time-trips','served-routes','service-completions','subsidy-claims']);
 const milestone=object({id,metric,target:positiveCount});
 const unlock=object({id,minCompletedTrips:integer,minReliabilityBps:basisPoints,minAvailableCashMinor:minor,minEquityMinor:minor,requiredMilestones:distinct(list(id,0,1000),x=>x),fleetLimit:integer});
-const policy=object({id,companyId:id,startSimS:seconds,reviewPeriodS:positiveS,gracePeriodS:positiveS,minOperatingCashMinor:minor,minPayoffEquityMinor:minor,rescueBudgetMinor:minor,maxRescues:integer,rescueTermS:positiveS,rescueInterestBps:basisPoints,liquidationRecoveryBps:basisPoints,milestones:distinct(list(milestone,0,1000),x=>x.id),unlocks:distinct(list(unlock,0,1000),x=>x.id)});
-type Policy=Decoded<typeof policy>;
+const policyShape={id,companyId:id,startSimS:seconds,reviewPeriodS:positiveS,gracePeriodS:positiveS,minOperatingCashMinor:minor,minPayoffEquityMinor:minor,rescueBudgetMinor:minor,maxRescues:integer,rescueTermS:positiveS,rescueInterestBps:basisPoints,liquidationRecoveryBps:basisPoints,milestones:distinct(list(milestone,0,1000),x=>x.id),unlocks:distinct(list(unlock,0,1000),x=>x.id)};
+const progression=object({difficulty:enumeration(['easy','realism']),scenarioPolicySha256:sha256,rewards:distinct(list(object({milestoneId:shortId,points:positiveCount}),0,1000),x=>x.milestoneId),recoveryOfferIds:distinct(list(id,0,1000),x=>x)});
+const legacyPolicy=object(policyShape),extendedPolicy=object({...policyShape,progression});
+type Policy=Decoded<typeof legacyPolicy>&{progression?:Decoded<typeof progression>};
+const policy=(v:unknown,p='policy'):Policy=>Object.hasOwn(record(v,p),'progression')?extendedPolicy(v,p):legacyPolicy(v,p);
 export type GovernancePolicy=ReadonlyTree<Policy>;
 export function decodeGovernancePolicy(input:unknown):GovernancePolicy{
   const p=policy(input);p.milestones.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);p.unlocks.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   for(const u of p.unlocks){u.requiredMilestones.sort();if(u.requiredMilestones.some(id=>!p.milestones.some(m=>m.id===id)))fail('unknown required milestone');}
+  if(p.progression){p.progression.rewards.sort((a,b)=>a.milestoneId<b.milestoneId?-1:a.milestoneId>b.milestoneId?1:0);p.progression.recoveryOfferIds.sort();if(p.progression.rewards.some(r=>!p.milestones.some(m=>m.id===r.milestoneId)))fail('reward milestone unavailable');}
   return freeze(p);
 }
 type Timeline=Awaited<ReturnType<typeof inspectAccountingTimeline>>;
@@ -58,7 +62,8 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   if(x.book.startSimS!==p.startSimS)fail('policy start does not match accounting');
   let stage:Stage='HEALTHY',since:number|null=null,deadline:bigint|null=null,liquidatedAt:number|null=null;
   let boundary=BigInt(p.startSimS)+BigInt(p.reviewPeriodS),used=0n,count=0,restartId:string|null=null,policyBound=false;
-  const recoveryIds=new Set<string>(),history:{atSimS:number;state:Stage;reasons:string[]}[]=[];
+  const recoveryIds=new Set<string>(),claimedRewards=new Set<string>();let earnedPoints=0n;
+  const history:{atSimS:number;state:Stage;reasons:string[]}[]=[];
   function change(next:Stage,at:number,why:string[]){stage=next;history.push({atSimS:at,state:next,reasons:why});}
   function assess(s:Snapshot){
     if(stage==='LIQUIDATION'||stage==='RESTART_AUTHORIZED')return;
@@ -76,6 +81,17 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   function unique(id:string){if(recoveryIds.has(id))fail('recovery ID already used');recoveryIds.add(id);}
   const operations=inspectOperatingBook(c.catalog,c.operations);
   const energy=inspectEnergyBook(c.energy);
+  const demand=decodeDemandBook(c.demand),revenue=decodeRevenueBook(c.revenue,demand);
+  const served=new Set(demand.trips.filter(t=>t.status==='served').map(t=>t.tripId));
+  const settledTrips=new Set<string>(),recognizedGrants=new Set<string>();
+  function historicalCount(m:Decoded<typeof metric>,at:number){
+    const completed=revenue.records.filter(r=>served.has(r.terms.tripId)&&settledTrips.has(r.terms.tripId)&&!r.binding.serviceId.startsWith('r36:relocation:')&&r.closed?.evidence.arrivalSimS!=null&&r.closed.evidence.arrivalSimS<=at);
+    switch(m){case 'completed-trips':return completed.length;case 'on-time-trips':return completed.filter(r=>r.closed!.evidence.arrivalSimS!-r.binding.dispatchSimS<=r.terms.promisedDurationS).length;case 'served-routes':return new Set(completed.map(r=>JSON.stringify(r.binding.stopIds))).size;case 'service-completions':return operations.receipts.filter(r=>r.type==='service-complete'&&r.completedAtSimS<=at).length;case 'subsidy-claims':return inspectIncentiveBook(c.incentives,demand,revenue).receipts.filter(r=>r.type==='subsidy'&&r.subsidyRevenueMinor!=='0'&&recognizedGrants.has(r.tripId)).length;}
+  }
+  if(p.progression){
+    const ordinary=x.book.policy.ordinary;
+    if(p.progression.recoveryOfferIds.some(id=>!ordinary?.offers.some(o=>o.offerId===id&&o.termS===p.rescueTermS&&o.interestBps===p.rescueInterestBps)))fail('recovery offer not compatible with financing policy');
+  }
   assess(x.initial);
   for(let j=0;j<x.timeline.length;j++){
     const point=x.timeline[j],a=x.book.transactions[j].action,t=parseTag(point.commandId),at=point.before.atSimS;
@@ -86,7 +102,12 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
     if(t?.kind==='policy'){
       if(policyBound||t.id!==policyHash||a.type!=='advance')fail('governance policy binding mismatch');policyBound=true;
     }else if(t&&!policyBound)fail('recovery requires bound governance policy');
-    else if(t?.kind==='rescue'||t?.kind==='refinance'){
+    else if(t?.kind==='reward'){
+      if(state()!=='HEALTHY'||a.type!=='advance'||claimedRewards.has(t.id))fail('reward not eligible or already claimed');
+      const reward=p.progression?.rewards.find(r=>r.milestoneId===t.id),m=p.milestones.find(m=>m.id===t.id);
+      if(!reward||!m||historicalCount(m.metric,at)<m.target)fail('reward milestone not earned');
+      claimedRewards.add(t.id);earnedPoints+=BigInt(reward.points);if(earnedPoints>BigInt(MAX_INTEGER))fail('earned reward overflow');
+    }else if(t?.kind==='rescue'||t?.kind==='refinance'){
       if(state()!=='GRACE')fail('recovery loan requires grace state');
       let borrow=a;
       if(t.kind==='refinance'){
@@ -98,6 +119,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
         borrow=next.action;j++;
       }
       if(borrow.type!=='borrow'||borrow.loanId!==tag('loan',t.id)||borrow.interestBps!==p.rescueInterestBps||BigInt(borrow.maturityS)!==BigInt(at)+BigInt(p.rescueTermS)||borrow.principalMinor==='0')return fail('recovery terms not authorized');
+      if(x.book.policy.ordinary&&(!borrow.offerId||!p.progression?.recoveryOfferIds.includes(borrow.offerId)))fail('recovery requires designated lender offer');
       consume(t.id,BigInt(borrow.principalMinor));
     }else if(t?.kind==='train'){
       if(state()!=='LIQUIDATION'||point.before.activeReservations!==0||a.type!=='disposal')return fail('train liquidation not authorized');
@@ -119,9 +141,12 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
     }
     else if(state()==='GRACE'&&graceBlocked.has(a.type))fail('action prohibited during grace');
     else if(a.type==='write-off-energy')fail('writeoff requires controlled liquidation');
+    else if(a.type==='borrow'&&a.offerId&&p.progression?.recoveryOfferIds.includes(a.offerId))fail('designated recovery offer cannot be used ordinarily');
+    if(a.type==='settle-trip')settledTrips.add(a.tripId);
+    if(a.type==='subsidy')recognizedGrants.add(a.tripId);
     assess(x.timeline[j].after);
   }
-  return {stage:state(),policyBound,since,deadline:deadline===null?null:safeTime(deadline),liquidatedAt,nextReviewSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(boundary),nextActionDueSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(deadline!==null&&state()==='GRACE'?min(boundary,deadline):boundary),rescueUsedMinor:money(used),rescueRemainingMinor:money(BigInt(p.rescueBudgetMinor)-used),rescueCount:count,restartId,history};
+  return {stage:state(),policyBound,since,deadline:deadline===null?null:safeTime(deadline),liquidatedAt,nextReviewSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(boundary),nextActionDueSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(deadline!==null&&state()==='GRACE'?min(boundary,deadline):boundary),rescueUsedMinor:money(used),rescueRemainingMinor:money(BigInt(p.rescueBudgetMinor)-used),rescueCount:count,restartId,history,...(p.progression?{progression:{difficulty:p.progression.difficulty,scenarioPolicySha256:p.progression.scenarioPolicySha256,claimedMilestones:[...claimedRewards].sort(),earnedPoints:Number(earnedPoints)}}:{})};
 }
 async function evaluate(input:unknown,c:AccountingSources,policyInput:unknown){
   const p=decodeGovernancePolicy(policyInput),x=await inspectAccountingTimeline(input,c);
@@ -137,7 +162,8 @@ async function evaluate(input:unknown,c:AccountingSources,policyInput:unknown){
   const policyHash=Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
   const life=lifecycle(p,x,c,policyHash);
   const commercial=r.records.filter(t=>!t.binding.serviceId.startsWith('r36:relocation:'));
-  const completed=commercial.filter(t=>t.closed&&t.closed.evidence.arrivalSimS!==null),closed=commercial.filter(t=>t.closed!==null);
+  const served=new Set(d.trips.filter(t=>t.status==='served').map(t=>t.tripId));
+  const completed=commercial.filter(t=>served.has(t.terms.tripId)&&t.closed&&t.closed.evidence.arrivalSimS!==null),closed=commercial.filter(t=>t.closed!==null);
   const onTime=completed.filter(t=>BigInt(t.closed!.evidence.arrivalSimS!)-BigInt(t.binding.dispatchSimS)<=BigInt(t.terms.promisedDurationS)).length;
   const reliability=closed.length?Number(BigInt(onTime)*10000n/BigInt(closed.length)):null;
   const fleet=op.maintenance.filter(t=>t.asset?.disposedAtSimS===null).length;
@@ -155,7 +181,8 @@ async function evaluate(input:unknown,c:AccountingSources,policyInput:unknown){
     return {id:u.id,eligible:missing.length===0,missing,fleetLimit:u.fleetLimit,canExpand:missing.length===0&&fleet<u.fleetLimit,remainingFleetCapacity:missing.length===0?Math.max(0,u.fleetLimit-fleet):0};
   });
   const stockEmpty=energy.inventory.every(t=>t.onHand==='0'),debt=BigInt(l.totalPayoffMinor),cash=BigInt(l.cashMinor);
-  const terminal=fleet===0&&activeJobs===0&&active.length===0&&l.reservedCashMinor==='0'&&stockEmpty&&(debt===0n||cash===0n);
+  const outstandingDuties=op.workforce?.duties.filter(d=>d.status==='assigned').length??0;
+  const terminal=fleet===0&&activeJobs===0&&outstandingDuties===0&&active.length===0&&l.reservedCashMinor==='0'&&stockEmpty&&(debt===0n||cash===0n);
   if(life.stage==='RESTART_AUTHORIZED'&&!terminal)fail('restart cannot abandon live assets or payable cash');
   return {p,x,v,o,energy,life,policyHash,view:freeze({companyId:p.companyId,accountingRevision:x.book.revision,sourceVersions:x.view.sourceVersions,atSimS:l.simTimeS,...life,policySha256:policyHash,currentReasons:reasons(p,x.timeline.at(-1)?.after??x.initial),completedTrips:completed.length,closedTrips:closed.length,onTimeTrips:onTime,reliabilityBps:reliability,activeFleet:fleet,activeJobs,activeTripIds:active,missions,unlocks,availableCashMinor:v.availableCashMinor,netEquityMinor:v.netEquityMinor,payoffAdjustedEquityMinor:v.payoffAdjustedEquityMinor,remainingDebtMinor:l.totalPayoffMinor,stockEmpty,liquidationComplete:life.stage==='LIQUIDATION'&&terminal,restart:life.stage==='RESTART_AUTHORIZED'?{archivedCompanyId:p.companyId,authorizationId:life.restartId,archivedCashMinor:l.cashMinor,archivedDebtMinor:l.totalPayoffMinor,newOpeningCashMinor:'0',requiresSeparateScenarioAuthorization:true}:null})};
 }
@@ -163,40 +190,50 @@ export async function evaluateSolvency(input:unknown,c:AccountingSources,policy:
 export async function evaluateUnlock(input:unknown,c:AccountingSources,policy:unknown,unlockId:unknown){
   const v=await evaluateSolvency(input,c,policy);return v.unlocks.find(x=>x.id===id(unlockId))??fail('unknown unlock');
 }
-const rescue=object({type:enumeration(['rescue']),principalMinor:positiveMoney});
-const refinance=object({type:enumeration(['refinance']),loanId:id,replacementPrincipalMinor:positiveMoney});
+const rescueShape={type:enumeration(['rescue']),principalMinor:positiveMoney};
+const refinanceShape={type:enumeration(['refinance']),loanId:id,replacementPrincipalMinor:positiveMoney};
+const baseRescue=object(rescueShape),offerRescue=object({...rescueShape,offerId:id});
+const baseRefinance=object(refinanceShape),offerRefinance=object({...refinanceShape,offerId:id});
+type Rescue=Decoded<typeof baseRescue>&{offerId?:string};
+type Refinance=Decoded<typeof baseRefinance>&{offerId?:string};
+const rescue=(v:unknown,p='rescue'):Rescue=>Object.hasOwn(record(v,p),'offerId')?offerRescue(v,p):baseRescue(v,p);
+const refinance=(v:unknown,p='refinance'):Refinance=>Object.hasOwn(record(v,p),'offerId')?offerRefinance(v,p):baseRefinance(v,p);
+const reward=object({type:enumeration(['claim-reward']),milestoneId:shortId});
 const train=object({type:enumeration(['liquidate-train']),trainId:id});
 const stock=object({type:enumeration(['liquidate-stock'])});
 const restart=object({type:enumeration(['restart'])});
 function recovery(v:unknown,path='recovery'){
-  switch(record(v,path).type){case 'rescue':return rescue(v,path);case 'refinance':return refinance(v,path);case 'liquidate-train':return train(v,path);case 'liquidate-stock':return stock(v,path);case 'restart':return restart(v,path);default:return fail('unknown recovery action');}
+  switch(record(v,path).type){case 'claim-reward':return reward(v,path);case 'rescue':return rescue(v,path);case 'refinance':return refinance(v,path);case 'liquidate-train':return train(v,path);case 'liquidate-stock':return stock(v,path);case 'restart':return restart(v,path);default:return fail('unknown recovery action');}
 }
-const versions=object({demand:integer,revenue:integer,energy:integer,operations:integer,incentives:integer});
+const versions=decodeAccountingSourceVersions;
 const command=object({id:shortId,expectedAccountingRevision:integer,expectedSources:versions,action:recovery});
 /** Pure aggregate candidate. Policy is trusted immutable scenario authority,
  * not editable client input. R35/R39 must enforce the gate on all actions and
  * atomically CAS the returned accounting + source books. A restart marker
  * archives the old company and never creates or transfers funds. */
-export async function applyRecoveryCommand(input:unknown,c:AccountingSources,policy:unknown,cmd:unknown,marketInput?:unknown){
+export async function applyRecoveryCommand(input:unknown,c:AccountingSources,policy:unknown,cmd:unknown,marketInput?:unknown,trustedDisposalEvidence?:unknown){
   const q=command(cmd),s=await evaluate(input,c,policy),p=s.p,at=s.view.atSimS;
   if(q.expectedAccountingRevision!==s.x.book.revision||!same(q.expectedSources,s.x.view.sourceVersions))fail('STALE_RECOVERY_REVISION');
   const a=q.action;
   let accounting:AccountingBook=s.x.book,operations=s.o,energy=decodeEnergyBook(c.energy),market:EnergyMarketBook|null=null;
-  if(marketInput!==undefined){
-    market=decodeEnergyMarket(marketInput);const v=inspectEnergyMarket(market);
+  if(marketInput!==undefined||c.market!==undefined){
+    market=decodeEnergyMarket(marketInput??c.market);const v=inspectEnergyMarket(market);
     if(v.simTimeS!==at||!same(v.energy,energy))fail('market projection or clock mismatch');
   }
-  const sources=()=>({...c,operations,energy});
+  const sources=()=>({...c,operations,energy,...(c.market!==undefined&&market?{market}:{})});
   const apply=async(commandId:string,action:unknown)=>{
     if(accounting.transactions.some(t=>t.commandId===commandId))fail('recovery command already used');
-    accounting=await applyAccountingCommand(accounting,sources(),{expectedRevision:accounting.revision,expectedSources:{...s.x.view.sourceVersions,operations:operations.revision,energy:energy.revision},commandId,action});
+    accounting=await applyAccountingCommand(accounting,sources(),{expectedRevision:accounting.revision,expectedSources:{...s.x.view.sourceVersions,operations:operations.revision,energy:energy.revision,...(c.market!==undefined&&market?{market:market.revision}:{})},commandId,action});
   };
   if(!s.life.policyBound)await apply(tag('policy',s.policyHash),{type:'advance',atSimS:at});
-  if(a.type==='rescue'||a.type==='refinance'){
+  if(a.type==='claim-reward'){
+    await apply(tag('reward',a.milestoneId),{type:'advance',atSimS:at});
+  }else if(a.type==='rescue'||a.type==='refinance'){
     if(s.life.stage!=='GRACE')fail('recovery loan requires grace state');
     const n=a.type==='rescue'?a.principalMinor:a.replacementPrincipalMinor,maturity=BigInt(at)+BigInt(p.rescueTermS);
     if(maturity>BigInt(MAX_INTEGER)||BigInt(n)>BigInt(s.life.rescueRemainingMinor)||s.life.rescueCount>=p.maxRescues)fail('rescue authorization exhausted or maturity overflow');
-    const b={type:'borrow',atSimS:at,loanId:tag('loan',q.id),principalMinor:n,maturityS:Number(maturity),interestBps:p.rescueInterestBps};
+    if(s.x.book.policy.ordinary&&(!a.offerId||!p.progression?.recoveryOfferIds.includes(a.offerId)))fail('recovery requires designated lender offer');
+    const b={type:'borrow',atSimS:at,loanId:tag('loan',q.id),principalMinor:n,maturityS:Number(maturity),interestBps:p.rescueInterestBps,...(a.offerId?{offerId:a.offerId}:{})};
     if(a.type==='refinance'){
       const old=s.x.view.liquidityView.loans.find(t=>t.loan.id===a.loanId)??fail('unknown refinance loan');
       if(old.status==='repaid'||BigInt(n)>BigInt(old.loan.remainingMinor)||maturity<=BigInt(old.loan.maturityS))fail('invalid refinance principal or maturity');
@@ -215,7 +252,11 @@ export async function applyRecoveryCommand(input:unknown,c:AccountingSources,pol
       if(!asset||asset.disposedAtSimS!==null)fail('asset already disposed or missing');
       const v=calculateDepreciation({asset:conf.asset,fromElapsedS:0,toElapsedS:at-opening.acquiredAtSimS});
       const proceeds=money(BigInt(v.bookValueMinor)*BigInt(p.liquidationRecoveryBps)/10000n);
-      operations=applyOperatingEvent(c.catalog,operations,{expectedRevision:operations.revision,event:{type:'dispose',trainId:a.trainId,atSimS:at,proceedsMinor:proceeds}});
+      const event={type:'dispose',trainId:a.trainId,atSimS:at,proceedsMinor:proceeds};
+      if(operations.policy.lifecycle){
+        const candidate=await prepareLifecycleAction(c.catalog,operations,{ledgerRevision:accounting.revision,availableCashMinor:s.view.availableCashMinor},{expectedRevision:operations.revision,expectedOperatingSha256:await operatingSnapshotHash(c.catalog,operations)},{...event,evidence:trustedDisposalEvidence});
+        operations=candidate.operating;
+      }else operations=applyOperatingEvent(c.catalog,operations,{expectedRevision:operations.revision,event});
       await apply(tag('train',q.id),{type:'disposal',atSimS:at,trainId:a.trainId});
     }else if(a.type==='liquidate-stock'){
       const requirements=s.energy.inventory.filter(x=>x.onHand!=='0').map(x=>({unit:x.unit,quantity:x.onHand}));
