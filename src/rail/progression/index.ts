@@ -1,5 +1,5 @@
 // R45: recognition only. Monetary rewards and event effects require approved policies.
-import {integer} from '../../domain/units';
+import {integer,MAX_INTEGER} from '../../domain/units';
 import {object,id,enumeration,list,distinct,refine,sha256,text,version1} from '../../domain/validation';
 import {decodeMission} from '../../domain/models';
 const fail=(s:string):never=>{throw Error('R45: '+s);};
@@ -51,4 +51,20 @@ export function projectRivalRankings(input:unknown,companyId:unknown,completedTr
  const ticks=BigInt(Math.floor(Math.max(0,at-p.startSimS)/p.periodS));
  const rows=[{id:player,name:'Your company',completedTrips:actual,simulated:false},...p.rivals.map(r=>{const n=BigInt(r.openingTrips)+ticks*BigInt(r.tripsPerPeriod);return {id:r.id,name:r.name,completedTrips:Number(n>BigInt(r.maxTrips)?BigInt(r.maxTrips):n),simulated:true};})].sort((a,b)=>b.completedTrips-a.completedTrips||(a.id<b.id?-1:a.id>b.id?1:0));
  return {asOfSimS:at,metric:'completed-trips' as const,online:false as const,rows:rows.map((r,i)=>({...r,rank:i>0&&rows[i-1].completedTrips===r.completedTrips?rows.findIndex(x=>x.completedTrips===r.completedTrips)+1:i+1}))};
+}
+
+// Candidate for C12 recurring demand. Explicit factors only; old buckets are
+// never edited, and windows which straddle an event boundary are not boosted.
+const seasonalFactor=object({eventId:id,multiplierBps:(v,p)=>integer(v,p,10000,100000)});
+export function prepareSeasonalDemandTransform(windows:unknown,factors:unknown){
+ const events=decodeEventWindows(windows),rules=distinct(list(seasonalFactor,0,1000),x=>x.eventId)(factors);
+ for(const rule of rules)if(!events.some(e=>e.id===rule.eventId&&e.kind==='seasonal-demand'))fail('unknown seasonal effect event');
+ return (window:Readonly<{kind:string;origin:string;destination:string;intervalStartS:number;intervalEndS:number;baseDemand:number}>)=>{
+  const start=integer(window.intervalStartS),end=integer(window.intervalEndS),base=integer(window.baseDemand),origin=id(window.origin),destination=id(window.destination);
+  if(end<=start)fail('invalid demand window');if(window.kind!=='passenger')return base;
+  const applicable=events.filter(e=>e.kind==='seasonal-demand'&&e.startSimS<=start&&end<=e.endSimS&&(e.stationIds.includes(origin)||e.stationIds.includes(destination))).flatMap(e=>rules.filter(r=>r.eventId===e.id));
+  if(applicable.length>1)fail('overlapping seasonal effect policies');
+  const total=BigInt(base)*BigInt(applicable[0]?.multiplierBps??10000)/10000n;
+  if(total>BigInt(MAX_INTEGER))fail('seasonal demand overflow');return Number(total);
+ };
 }

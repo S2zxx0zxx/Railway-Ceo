@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {achievementReceipts,claimAchievement,projectAchievements,projectEventWindows,projectRivalRankings} from '../src/rail/progression';
+import {achievementReceipts,claimAchievement,projectAchievements,projectEventWindows,projectRivalRankings,prepareSeasonalDemandTransform} from '../src/rail/progression';
 import {fixture} from './fixtures/railway-r39';
 import {createRailwaySaveKey,sealRailwaySave,decodeRailwaySave} from '../src/rail/persistence';
 const hash='a'.repeat(64),mission={id:'first',target:1,progress:1,metric:'completed-trips',completed:true};
@@ -59,3 +59,5 @@ describe('R45 deterministic recognition and event boundaries',()=>{
   const result=projectRivalRankings(policy,'co',4,20);expect(result.rows.map(r=>r.rank)).toEqual([1,1,1]);expect(result.online).toBe(false);expect(result.rows.filter(r=>r.simulated)).toHaveLength(2);expect(projectRivalRankings(policy,'co',4,20)).toEqual(result);expect(projectRivalRankings(policy,'co',4,100).rows[0].completedTrips).toBe(9);expect(()=>projectRivalRankings(policy,'npc-a',4,20)).toThrow();
  });
 });
+
+it('C35 seasonal candidate only affects fully covered passenger OD windows at configured stations',()=>{const event={id:'season',kind:'seasonal-demand',startSimS:10,endSimS:20,stationIds:['s-a']};const t=prepareSeasonalDemandTransform([event],[{eventId:'season',multiplierBps:15000}]);const w={kind:'passenger',origin:'s-a',destination:'s-b',intervalStartS:10,intervalEndS:20,baseDemand:10};expect(t(w)).toBe(15);expect(t({...w,intervalStartS:9})).toBe(10);expect(t({...w,kind:'freight'})).toBe(10);expect(t({...w,origin:'s-c'})).toBe(10);expect(t({...w,intervalStartS:20,intervalEndS:30})).toBe(10);});
