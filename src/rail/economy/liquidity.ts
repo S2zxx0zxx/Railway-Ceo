@@ -65,7 +65,8 @@ export type LiquidityReceipt=
  * outstanding principal-time, not on accrued interest. Accrual stops at maturity
  * (no invented default penalty). Carry fractional paise until the next recognition.
  * A repayment crystallizes the partial period through its timestamp. */
-function projection(s:Book){
+type ProjectionSeed={cash:bigint;locked:bigint;now:number;activeReservations:number;loans:Map<string,RuntimeLoan>;reservations:Map<string,Reservation>;commands:Set<string>;sources:Set<string>;usedOffers:Set<string>;receipts:LiquidityReceipt[]};
+function projection(s:Book,seed?:ProjectionSeed){
   const p=s.policy;
   if(s.revision!==s.entries.length)fail('revision does not match history');
   p.ordinary?.offers.sort((a,b)=>order(a.offerId,b.offerId));
@@ -76,6 +77,7 @@ function projection(s:Book){
   const loans=new Map<string,RuntimeLoan>(),reservations=new Map<string,Reservation>();
   const commands=new Set<string>(),sources=new Set<string>();
   const receipts:LiquidityReceipt[]=[];
+  if(seed){({cash,locked,now,activeReservations}=seed);for(const [k,v] of seed.loans)loans.set(k,v);for(const [k,v] of seed.reservations)reservations.set(k,v);for(const v of seed.commands)commands.add(v);for(const v of seed.sources)sources.add(v);for(const v of seed.usedOffers)usedOffers.add(v);receipts.push(...seed.receipts);}
   function free(){return cash-locked;}
   function pay(n:bigint){if(n>free())fail('insufficient available cash');cash-=n;}
   function recognize(l:RuntimeLoan,to:number,commandId:string){
@@ -189,16 +191,19 @@ function projection(s:Book){
   const payoff=loanRows.reduce((n,l)=>n+BigInt(l.payoffMinor),0n);
   return {revision:s.revision,simTimeS:now,cashMinor:money(cash),reservedCashMinor:money(locked),availableCashMinor:money(free()),principalOutstandingMinor:money(principal),interestOutstandingMinor:money(interest),totalDebtMinor:money(principal+interest),totalPayoffMinor:money(payoff),remainingCreditMinor:money(BigInt(p.creditLimitMinor)-principal),loans:loanRows,reservations:[...reservations.values()],receipts};
   }
-  return {apply,view,summary,receiptCount:()=>receipts.length,receiptDelta:(from:number)=>receipts.slice(from),totals:()=>({cashMinor:money(cash),principalOutstandingMinor:money(principalTotal()),interestOutstandingMinor:money([...loans.values()].reduce((n,l)=>n+l.interest,0n))})};
+  return {checkpoint:():ProjectionSeed=>structuredClone({cash,locked,now,activeReservations,loans,reservations,commands,sources,usedOffers,receipts}),apply,view,summary,receiptCount:()=>receipts.length,receiptDelta:(from:number)=>receipts.slice(from),totals:()=>({cashMinor:money(cash),principalOutstandingMinor:money(principalTotal()),interestOutstandingMinor:money([...loans.values()].reduce((n,l)=>n+l.interest,0n))})};
 }
 function replay(input:unknown){const s=book(input),p=projection(s);for(const x of s.entries)p.apply(x);return {book:s,view:p.view()};}
 /** Single-use in-memory replay session for R29. It starts from validated opening terms,
  * never accepts imported projections, never persists cash or bypasses the R29 source checks.
  * A failed transition poisons the session: partially applied candidate state cannot escape. */
 export function createLiquidityReplay(openingCashMinor:unknown,startSimS:unknown,policyInput:unknown){
- const s=book({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]}),p=projection(s);
+ const s=book({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]});return liquiditySession(s,projection(s));
+}
+type LiquiditySession={append(command:unknown):ReadonlyTree<LiquidityReceipt[]>;revision():number;totals():ReturnType<ReturnType<typeof projection>['totals']>;summary():ReadonlyTree<ReturnType<ReturnType<typeof projection>['summary']>>;inspect():ReadonlyTree<ReturnType<ReturnType<typeof projection>['view']>>;snapshot():LiquidityBook;fork():LiquiditySession};
+function liquiditySession(s:Book,p:ReturnType<typeof projection>):LiquiditySession{
  let failed=false;const guard=()=>{if(failed)fail('replay session invalidated');};
- return Object.freeze({append(command:unknown){guard();try{const q=cmd(command);if(q.expectedRevision!==s.revision)fail('STALE_LIQUIDITY_REVISION');if(s.entries.length>=10000)fail('liquidity history limit');const row={commandId:q.commandId,event:q.event},before=p.receiptCount();p.apply(row);s.entries.push(row);s.revision++;return freeze(structuredClone(p.receiptDelta(before)));}catch(e){failed=true;throw e;}},revision:()=>{guard();return s.revision;},totals:()=>{guard();return p.totals();},summary:()=>{guard();return freeze(p.summary());},inspect:()=>{guard();return freeze(structuredClone(p.view()));},snapshot:()=>{guard();return freeze(structuredClone(s));}});
+ return Object.freeze({fork(){guard();const next=structuredClone(s);return liquiditySession(next,projection(next,p.checkpoint()));},append(command:unknown){guard();try{const q=cmd(command);if(q.expectedRevision!==s.revision)fail('STALE_LIQUIDITY_REVISION');if(s.entries.length>=10000)fail('liquidity history limit');const row={commandId:q.commandId,event:q.event},before=p.receiptCount();p.apply(row);s.entries.push(row);s.revision++;return freeze(structuredClone(p.receiptDelta(before)));}catch(e){failed=true;throw e;}},revision:()=>{guard();return s.revision;},totals:()=>{guard();return p.totals();},summary:()=>{guard();return freeze(p.summary());},inspect:()=>{guard();return freeze(structuredClone(p.view()));},snapshot:()=>{guard();return freeze(structuredClone(s));}});
 }
 export function createLiquidityBook(openingCashMinor:unknown,startSimS:unknown,policyInput:unknown):LiquidityBook{
   return decodeLiquidityBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]});

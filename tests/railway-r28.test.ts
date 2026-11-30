@@ -82,3 +82,15 @@ it('F02 scalar liquidity summary equals the full replay view at every transition
   expect(Object.isFrozen(summary)).toBe(true);
  }
 });
+it('F02 fork retains fractional interest and isolates failed and successful sibling candidates',()=>{
+ const initial=make();let r=createLiquidityReplay(initial.openingCashMinor,initial.startSimS,initial.policy);
+ const events=[borrow('10000'),reserve('500','first'),advance(75),close('100','first',75),repay('50',100),advance(300),repay('10237',300)];
+ for(const [i,event] of events.entries()){
+  const before=r.snapshot(),fork=r.fork(),bad=r.fork();
+  expect(()=>bad.append({expectedRevision:bad.revision(),commandId:'bad-'+i,event:close('1','absent',300)})).toThrow();
+  expect(()=>bad.fork()).toThrow('invalidated');
+  fork.append({expectedRevision:fork.revision(),commandId:'fork-'+i,event});
+  expect(fork.inspect()).toEqual(inspectLiquidityBook(fork.snapshot()));
+  expect(r.snapshot()).toEqual(before);r=fork;
+ }
+});

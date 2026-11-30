@@ -85,7 +85,7 @@ function sources(c:AccountingSources){
   if(eq&&eq.policy.companyId!==o.companyId)fail('equity company identity mismatch');
   const rb=c.routes===undefined?null:decodeLicensedRouteBook(c.routes),routes=rb?inspectLicensedRoutes(rb):null;
   if(rb&&rb.policy.companyId!==o.companyId)fail('route company identity mismatch');
-  return {d,r,e,o,i,m,market,eq,equity,rb,routes,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{}),...(rb?{routes:rb.revision}:{})}};
+  return {catalog:c.catalog,d,r,e,o,i,m,market,eq,equity,rb,routes,energy:inspectEnergyBook(e),operations:inspectOperatingBook(c.catalog,o),incentives:inspectIncentiveBook(i,d,r),versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{}),...(rb?{routes:rb.revision}:{})}};
 }
 type Sources=ReturnType<typeof sources>;
 type Leg={accountId:Account;debitMinor:string;creditMinor:string;currency:'INR'};
@@ -98,7 +98,31 @@ type FinancialPoint={revision:number;commandId:string;type:Action['type'];before
 function firstIndex<T>(rows:readonly T[],identity:(row:T)=>string|undefined){
   const result=new Map<string,T>();for(const row of rows){const key=identity(row);if(key!==undefined&&!result.has(key))result.set(key,row);}return result;
 }
-async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},captureTimeline=false){
+type ReplaySeed={liquidity:ReturnType<typeof createLiquidityReplay>;balances:Map<Account,bigint>;journal:JournalEntry[];claims:Set<string>;commands:Map<string,Transaction>;reversible:Map<string,{from:Expense;to:Expense;amount:bigint;reversed:boolean}>;assets:Map<string,AssetRuntime>;lots:Map<string,LotRuntime>;flows:Record<Flow,{in:bigint;out:bigint}>;now:number;initial:FinancialSnapshot;timeline:FinancialPoint[]};
+// Only fully authenticated process-local workspaces enter this cache. Exact
+// complete source/book bytes are required; no caller revision or imported
+// projection can authorize continuation. A child always forks private state.
+const replayContinuations=new WeakMap<RollingStockCatalog,Map<string,ReplaySeed>>();
+const dependencyContinuations=new WeakMap<RollingStockCatalog,Map<string,{footprint:string;seed:ReplaySeed}>>();
+function dependencyFootprint(s:Book,c:Sources):string|null{
+  const trips=firstIndex(c.d.trips,x=>x.tripId),revenues=firstIndex(c.r.records,x=>x.terms.tripId),energy=firstIndex(c.energy.reservations,x=>x.id),lots=firstIndex(c.energy.lots,x=>x.lot.id);
+  const owned=firstIndex(c.o.opening,x=>x.train.id),configuration=firstIndex(c.o.events,x=>x.type==='configure-maintenance'?x.trainId:undefined),reserve=firstIndex(c.e.events,x=>x.type==='reserve'?x.reservationId:undefined),close=firstIndex(c.e.events,x=>x.type==='close'?x.reservationId:undefined),op=firstIndex(c.operations.receipts,x=>x.type==='trip'?x.tripId:undefined),oe=firstIndex(c.o.events,x=>x.type==='trip'?x.trip.tripId:undefined);
+  const rows:unknown[]=[];
+  for(const {action:a} of s.transactions){
+    // A conservative, explicit read set for these reducer branches. Unsupported
+    // actions take cold replay. New source books are still completely decoded.
+    // Missing/changed referenced evidence cannot inherit an old validated state.
+    if(a.type==='advance'||a.type==='borrow'||a.type==='repay'||a.type==='reclassify'||a.type==='reverse')rows.push([]);
+    else if(a.type==='acquire-asset')rows.push([owned.get(a.trainId)??null,configuration.get(a.trainId)??null]);
+    else if(a.type==='buy-energy'){const l=lots.get(a.lotId);rows.push(l?[l.lot.id,l.lot.energy.unit,l.originalQuantity,l.originalCostMinor,l.source]:null);}
+    else if(a.type==='reserve-trip'){const t=trips.get(a.tripId),r=revenues.get(a.tripId),e=energy.get(a.tripId),b=reserve.get(a.tripId);rows.push([t?.dispatchSimS??null,r?.terms??null,r?.binding??null,e?.allocations??null,b?.type==='reserve'&&b.planSha256?b:null]);}
+    else if(a.type==='settle-trip'){const b=close.get(a.tripId);rows.push([trips.get(a.tripId)??null,revenues.get(a.tripId)??null,energy.get(a.tripId)??null,b?.type==='close'&&b.planSha256?b:null,op.get(a.tripId)??null,oe.get(a.tripId)??null]);}
+    else return null;
+  }
+  return JSON.stringify(canonicalSchedulerJson(rows));
+}
+function continuationKey(s:Book,c:Sources){return JSON.stringify(canonicalSchedulerJson([s,c.d,c.r,c.e,c.o,c.i,c.m,c.eq,c.rb]));}
+async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},captureTimeline=true){
   const finishProfile=beginRailwayProfile('accounting.replay');
   try {
   if(s.revision!==s.transactions.length)fail('revision mismatch');
@@ -112,24 +136,28 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   const boundReserveIndex=firstIndex(c.e.events,x=>x.type==='reserve'?x.reservationId:undefined),boundCloseIndex=firstIndex(c.e.events,x=>x.type==='close'?x.reservationId:undefined);
   const depreciationIndex=firstIndex(c.operations.receipts,x=>x.type==='depreciation'?key(x.trainId,x.throughSimS):undefined),disposalIndex=firstIndex(c.operations.receipts,x=>x.type==='disposal'?x.trainId:undefined);
   indexEnd();
-  const liquidity=createLiquidityReplay(s.openingCashMinor,s.startSimS,s.policy);
+  const continuationEvidence=continuationKey(s,c),continuations=replayContinuations.get(c.catalog),bookEvidence=JSON.stringify(canonicalSchedulerJson(s));
+  let seed=continuations?.get(continuationEvidence);
+  if(!seed){const prior=dependencyContinuations.get(c.catalog)?.get(bookEvidence);if(prior&&dependencyFootprint(s,c)===prior.footprint){seed=prior.seed;const end=beginRailwayProfile('accounting.authenticatedDependencyContinuation');end();}}
+  const liquidity=seed?seed.liquidity.fork():createLiquidityReplay(s.openingCashMinor,s.startSimS,s.policy);
   const balances=new Map<Account,bigint>(accounts.map(a=>[a,0n]));
   const journal:JournalEntry[]=[],claims=new Set<string>(),commands=new Map<string,Transaction>();
   const reversible=new Map<string,{from:Expense;to:Expense;amount:bigint;reversed:boolean}>();
   const assets=new Map<string,AssetRuntime>(),lots=new Map<string,LotRuntime>();
   const flows:Record<Flow,{in:bigint;out:bigint}>={operating:{in:0n,out:0n},investing:{in:0n,out:0n},financing:{in:0n,out:0n}};
-  let now=Number(s.startSimS);
+  let now=seed?.now??Number(s.startSimS);
+  if(seed){for(const [k,v] of seed.balances)balances.set(k,v);journal.push(...structuredClone(seed.journal));for(const k of seed.claims)claims.add(k);for(const [k,v] of seed.commands)commands.set(k,structuredClone(v));for(const [k,v] of seed.reversible)reversible.set(k,{...v});for(const [k,v] of seed.assets)assets.set(k,{...v});for(const [k,v] of seed.lots)lots.set(k,{...v});for(const k of ['operating','investing','financing'] as const)flows[k]={...seed.flows[k]};const end=beginRailwayProfile('accounting.authenticatedContinuation');end();}
   const balance=(a:Account)=>balances.get(a)!;
   function post(legs:Leg[],dr:Account,cr:Account,n:bigint){
     if(n===0n)return;
     const x=money(n);legs.push({accountId:dr,debitMinor:x,creditMinor:'0',currency:'INR'},{accountId:cr,debitMinor:'0',creditMinor:x,currency:'INR'});
     balances.set(dr,balance(dr)+n);balances.set(cr,balance(cr)-n);
   }
-  if(s.openingCashMinor!=='0'){
+  if(!seed&&s.openingCashMinor!=='0'){
     const legs:Leg[]=[];post(legs,'cash','opening-equity',BigInt(s.openingCashMinor));
     journal.push(decodeJournalEntry({eventId:'r29-opening',commandId:'r29-opening',simTimeS:now,postings:legs,payloadSha256:await digest({openingCashMinor:s.openingCashMinor,startSimS:s.startSimS,policy:s.policy})}));
   }
-  const timeline:FinancialPoint[]=[];
+  const timeline:FinancialPoint[]=seed?structuredClone(seed.timeline):[];
   const authentication:Promise<void>[]=[];
   async function authenticate(){
     if(!authentication.length)return;
@@ -140,9 +168,9 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
     return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.activeReservations,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.overdueLoans};
   }
-  const initial=captureTimeline?snapshot(liquidity.summary()):null;
+  const initial=seed?.initial??snapshot(liquidity.summary());
   const rows=[...s.transactions,...(append?[{...append,payloadSha256:null}]:[])];
-  for(let idx=0;idx<rows.length;idx++){
+  for(let idx=seed?s.transactions.length:0;idx<rows.length;idx++){
     const row=rows[idx],a=row.action;
     // These actions hash the prior prefix. Authenticate it before using that
     // evidence. Other transitions have no dependency on digest completion order.
@@ -430,6 +458,11 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
   const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
   const out={...s,revision:commands.size,transactions:[...commands.values()]};
+  if(captureTimeline){
+    const evidence=append?continuationKey(out,c):continuationEvidence;
+    if(evidence.length<=4000000){let cache=replayContinuations.get(c.catalog);if(!cache){cache=new Map();replayContinuations.set(c.catalog,cache);}const workspace={liquidity,balances,journal,claims,commands,reversible,assets,lots,flows,now,initial,timeline};cache.set(evidence,workspace);while(cache.size>4)cache.delete(cache.keys().next().value!);
+      const footprint=dependencyFootprint(out,c);if(footprint!==null){let dependencies=dependencyContinuations.get(c.catalog);if(!dependencies){dependencies=new Map();dependencyContinuations.set(c.catalog,dependencies);}dependencies.set(JSON.stringify(canonicalSchedulerJson(out)),{footprint,seed:workspace});while(dependencies.size>4)dependencies.delete(dependencies.keys().next().value!);}}
+  }
   return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity:liquidity.snapshot(),liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}}};
   } finally { finishProfile(); }
 }
