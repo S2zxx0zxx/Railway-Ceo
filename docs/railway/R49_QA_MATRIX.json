@@ -15,24 +15,30 @@
       "id": "R49-Q01",
       "scope": "Chromium and Firefox integrated synthetic guest loop",
       "status": "PASS_SYNTHETIC_BROWSER",
-      "runId": 45881400844
+      "runId": 46363386169
     },
     {
       "id": "R49-Q02",
       "scope": "320/360/800/1024 viewport and five screens",
-      "status": "PASS_SYNTHETIC_BROWSER",
-      "runId": 45881400844
+      "status": "PASS_EXISTING_SYNTHETIC_BROWSER_NEW_C39_PENDING",
+      "runId": 46363386169
     },
     {
       "id": "R49-Q03",
       "scope": "Android emulator offline navigation and native back",
-      "status": "FAILED_GUEST_CONTROL",
-      "runId": 45881400823
+      "status": "PASS_SYNTHETIC_ANDROID_EMULATOR",
+      "runId": 46363386233
     },
     {
       "id": "R49-Q04",
       "scope": "Existing R39/R40/R47 recovery/process death/update/clock replay regression",
-      "status": "PENDING_CI"
+      "status": "PASS_EXISTING_SYNTHETIC_REGRESSION",
+      "runIds": [
+        46363386197,
+        46363385963,
+        46363385970,
+        46363386171
+      ]
     },
     {
       "id": "R49-Q05",
@@ -68,7 +74,7 @@
         "R45",
         "R47"
       ],
-      "availableScope": "Offline guest/recovery verified in R47; language/help incomplete",
+      "availableScope": "Guest/recovery and local privacy; C37 fixed setup only",
       "blockers": "DV-074",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -81,7 +87,7 @@
         "R43",
         "R47"
       ],
-      "availableScope": "No approved starter name/base/difficulty",
+      "availableScope": "C37 approved setup review; actual release scenario and selectable alternatives absent",
       "blockers": "DV-066 DV-072 DV-074",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -93,7 +99,7 @@
         "R43",
         "R46"
       ],
-      "availableScope": "Synthetic catalogue only; acquisition blocked",
+      "availableScope": "C36 exact model art manifest and catalogue; approved electric starter absent",
       "blockers": "DV-072",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -105,7 +111,7 @@
         "R43",
         "R46"
       ],
-      "availableScope": "Synthetic catalogue only; acquisition blocked",
+      "availableScope": "C36 exact model art manifest and catalogue; approved diesel starter absent",
       "blockers": "DV-072",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -117,7 +123,7 @@
         "R42",
         "R44"
       ],
-      "availableScope": "Real map unavailable",
+      "availableScope": "C32 synthetic map projection; actual installed renderer unavailable",
       "blockers": "R19 R42",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -130,7 +136,7 @@
         "R42",
         "R43"
       ],
-      "availableScope": "Configured route only; map unavailable",
+      "availableScope": "Configured template route worker preview/cancel; real region unavailable",
       "blockers": "R42 DV-066",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -144,7 +150,7 @@
         "R27",
         "R42"
       ],
-      "availableScope": "Domain/configured routes only; map UI incomplete",
+      "availableScope": "Configured route and synthetic demand/dispatch; arbitrary route absent",
       "blockers": "R42 DV-066",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -156,7 +162,7 @@
         "R10",
         "R42"
       ],
-      "availableScope": "Map path preview blocked",
+      "availableScope": "C32 alternative path worker synthetic preview; real graph unavailable",
       "blockers": "R42",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -169,7 +175,7 @@
         "R34",
         "R43"
       ],
-      "availableScope": "Durable arbitrary route creation absent",
+      "availableScope": "C33 fixed geometry licence/name/colour command; dedicated durable browser coverage absent",
       "blockers": "DV-066",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -181,7 +187,7 @@
         "R27",
         "R43"
       ],
-      "availableScope": "Editing/inspection controls incomplete",
+      "availableScope": "Configured ticketing/inspection read-only; arbitrary fare editing absent",
       "blockers": "DV-066",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -195,7 +201,7 @@
         "R43",
         "R44"
       ],
-      "availableScope": "Synthetic itemized receipt tested R43",
+      "availableScope": "Actual synthetic quote/dispatch/settlement receipts in R49",
       "blockers": "DV-066 DV-068",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -206,7 +212,7 @@
         "R33",
         "R42"
       ],
-      "availableScope": "Map position display blocked",
+      "availableScope": "C32 synthetic active train projection/follow and offline preview",
       "blockers": "R42",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -217,7 +223,7 @@
         "R36",
         "R43"
       ],
-      "availableScope": "Configured dispatch/service/park/settle tested",
+      "availableScope": "Existing configured fleet management; actual new asset acquisition unavailable",
       "blockers": "DV-066",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -229,7 +235,7 @@
         "R31",
         "R45"
       ],
-      "availableScope": "No approved rival dataset",
+      "availableScope": "C35 configured fictional rivals; new C39 browser regression pending",
       "blockers": "DV-070",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -240,7 +246,7 @@
         "R31",
         "R45"
       ],
-      "availableScope": "Recognition claim tested; reward policy pending",
+      "availableScope": "Recognition and configured earned points; C39 regression pending",
       "blockers": "DV-070",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -251,7 +257,7 @@
         "R31",
         "R45"
       ],
-      "availableScope": "Synthetic milestones tested",
+      "availableScope": "Milestone history and duplicate protection; C39 reload regression pending",
       "blockers": "DV-070",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -263,7 +269,7 @@
         "R36",
         "R43"
       ],
-      "availableScope": "Yard/service fixture tested; acquisition incomplete",
+      "availableScope": "Yard/service fixture; acquisition and expansion unavailable",
       "blockers": "DV-066 DV-072",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -275,7 +281,7 @@
         "R24",
         "R44"
       ],
-      "availableScope": "Inventory domain only; approved electric scope pending",
+      "availableScope": "C34 configured Wh storage and prepaid command; dedicated UI transaction coverage pending",
       "blockers": "DV-068",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -286,7 +292,7 @@
         "R24",
         "R44"
       ],
-      "availableScope": "Simulated history/lock; consultant absent",
+      "availableScope": "C34 configured consultant; new browser transaction regression pending",
       "blockers": "DV-068",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -298,7 +304,7 @@
         "R24",
         "R44"
       ],
-      "availableScope": "Synthetic purchase tested; expansion absent",
+      "availableScope": "C34 capacity upgrade; new browser transaction regression pending",
       "blockers": "DV-068",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -309,7 +315,7 @@
         "R24",
         "R44"
       ],
-      "availableScope": "Synthetic contract tested; approved scenario pending",
+      "availableScope": "Existing configured price lock and history; production pricing unavailable",
       "blockers": "DV-068",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -322,7 +328,7 @@
         "R44",
         "R45"
       ],
-      "availableScope": "IPO disabled; policy absent",
+      "availableScope": "Actual valuation, IPO disabled pending ownership policy",
       "blockers": "DV-068 DV-070",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     },
@@ -334,7 +340,7 @@
         "R30",
         "R44"
       ],
-      "availableScope": "Ledger and cash/profit projection; approved full history pending",
+      "availableScope": "C34 balance sheet and ledger; C39 six-tab responsive browser coverage pending",
       "blockers": "DV-068",
       "status": "PARTIAL_OR_BLOCKED_NOT_FINAL_ACCEPTANCE"
     }
@@ -346,5 +352,76 @@
     "passed": 15,
     "total": 16,
     "pending": "native failure; retry required"
-  }
+  },
+  "c39": {
+    "executableRevision": "350649564f464d24fab44024e89a2fbb6c9bdae3",
+    "previousExactRevision": "5bfad9545a80c16b935469a2c19f461e693fc7a3",
+    "previousVerify": {
+      "runId": 46363386042,
+      "jobId": 141663390650,
+      "tests": 1657,
+      "passed": 1657,
+      "suites": 62
+    },
+    "previousBrowser": {
+      "runId": 46363386169,
+      "status": "success"
+    },
+    "previousAndroid": {
+      "runId": 46363386233,
+      "status": "success",
+      "scope": "emulator QA only"
+    },
+    "newBrowser": {
+      "runId": 46364428152,
+      "status": "PENDING",
+      "coverage": "Chromium and Firefox existing loop plus six finance sections, earned points, simulated ranks, separate C34 configured capacity/consultant/employment commits and reload"
+    },
+    "newVerify": {
+      "runId": 46364427972,
+      "status": "PENDING"
+    },
+    "newBundleAudit": {
+      "runId": 46364428051,
+      "status": "PENDING",
+      "fix": "Exact C38 JSON payload identity and evidence verified; no arbitrary JSON allowlist"
+    }
+  },
+  "unseenScreens": [
+    {
+      "screen": "Shop",
+      "status": "PARTIAL",
+      "scope": "Catalogue and disabled acquisition; C26/C36 actual acquisition pending"
+    },
+    {
+      "screen": "Staff",
+      "status": "PARTIAL",
+      "scope": "C34 configured hire/fire and payroll; C39 new browser flow pending"
+    },
+    {
+      "screen": "Marketing",
+      "status": "BLOCKED",
+      "scope": "Domain candidates; no approved durable UI command"
+    },
+    {
+      "screen": "Service detail",
+      "status": "PARTIAL",
+      "scope": "Existing fleet maintenance; detailed approved service workflow pending"
+    },
+    {
+      "screen": "Post-IPO",
+      "status": "BLOCKED",
+      "scope": "DV-160 ownership authority pending"
+    },
+    {
+      "screen": "Notifications",
+      "status": "PARTIAL",
+      "scope": "Local status/receipt messages; durable notification history pending"
+    },
+    {
+      "screen": "Help/settings",
+      "status": "PARTIAL",
+      "scope": "Guest help/privacy/licenses and optional status; approved settings/localization pending"
+    }
+  ]
 }
