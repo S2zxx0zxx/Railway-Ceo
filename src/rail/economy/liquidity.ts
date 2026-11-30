@@ -65,8 +65,8 @@ export type LiquidityReceipt=
  * outstanding principal-time, not on accrued interest. Accrual stops at maturity
  * (no invented default penalty). Carry fractional paise until the next recognition.
  * A repayment crystallizes the partial period through its timestamp. */
-function replay(input:unknown){
-  const s=book(input),p=s.policy;
+function projection(s:Book){
+  const p=s.policy;
   if(s.revision!==s.entries.length)fail('revision does not match history');
   p.ordinary?.offers.sort((a,b)=>order(a.offerId,b.offerId));
   const offers=new Map(p.ordinary?.offers.map(x=>[x.offerId,x])??[]),usedOffers=new Set<string>();
@@ -104,11 +104,11 @@ function replay(input:unknown){
   function principalTotal(){return [...loans.values()].reduce((n,l)=>n+l.principal,0n);}
   function principalDue(l:RuntimeLoan,at:number){if(!l.offer)return 0n;const elapsed=Math.max(0,Math.min(at,l.terms.maturityS)-l.terms.openedS);const count=BigInt(Math.floor(elapsed/l.offer.installmentPeriodS));return BigInt(l.terms.principalMinor)*count/BigInt(l.offer.termS/l.offer.installmentPeriodS);}
   function overdue(l:RuntimeLoan){return l.closedAtSimS===null&&(now>=l.terms.maturityS||principalDue(l,now)>l.principalPaid);}
-  for(const x of s.entries){
+  function apply(x:Decoded<typeof entry>){
     const e=x.event;
     if(commands.has(x.commandId))fail('duplicate command');
     commands.add(x.commandId);advance(e.atSimS,x.commandId);
-    if(e.type==='advance')continue;
+    if(e.type==='advance')return;
     if(e.type==='borrow'){
       if(loans.has(e.loanId))fail('duplicate loan');
       if(e.interestBps>p.maxInterestBps||e.maturityS<=now||e.maturityS-now>p.maxTermS)fail('loan terms exceed policy');
@@ -171,6 +171,7 @@ function replay(input:unknown){
     }
     money(cash);money(locked);money(free());
   }
+  function view(){
   const loanRows=[...loans.values()].sort((a,b)=>order(a.terms.id,b.terms.id)).map(l=>{
     const end=Math.min(now,l.terms.maturityS);
     // Unrecognized stub is an informational payoff estimate, not a second expense.
@@ -179,7 +180,18 @@ function replay(input:unknown){
   });
   const principal=principalTotal(),interest=loans.size===0?0n:[...loans.values()].reduce((n,l)=>n+l.interest,0n);
   const payoff=loanRows.reduce((n,l)=>n+BigInt(l.payoffMinor),0n);
-  return {book:s,view:{revision:s.revision,simTimeS:now,cashMinor:money(cash),reservedCashMinor:money(locked),availableCashMinor:money(free()),principalOutstandingMinor:money(principal),interestOutstandingMinor:money(interest),totalDebtMinor:money(principal+interest),totalPayoffMinor:money(payoff),remainingCreditMinor:money(BigInt(p.creditLimitMinor)-principal),loans:loanRows,reservations:[...reservations.values()],receipts}};
+  return {revision:s.revision,simTimeS:now,cashMinor:money(cash),reservedCashMinor:money(locked),availableCashMinor:money(free()),principalOutstandingMinor:money(principal),interestOutstandingMinor:money(interest),totalDebtMinor:money(principal+interest),totalPayoffMinor:money(payoff),remainingCreditMinor:money(BigInt(p.creditLimitMinor)-principal),loans:loanRows,reservations:[...reservations.values()],receipts};
+  }
+  return {apply,view,receiptCount:()=>receipts.length,receiptDelta:(from:number)=>receipts.slice(from),totals:()=>({cashMinor:money(cash),principalOutstandingMinor:money(principalTotal()),interestOutstandingMinor:money([...loans.values()].reduce((n,l)=>n+l.interest,0n))})};
+}
+function replay(input:unknown){const s=book(input),p=projection(s);for(const x of s.entries)p.apply(x);return {book:s,view:p.view()};}
+/** Single-use in-memory replay session for R29. It starts from validated opening terms,
+ * never accepts imported projections, never persists cash or bypasses the R29 source checks.
+ * A failed transition poisons the session: partially applied candidate state cannot escape. */
+export function createLiquidityReplay(openingCashMinor:unknown,startSimS:unknown,policyInput:unknown){
+ const s=book({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]}),p=projection(s);
+ let failed=false;const guard=()=>{if(failed)fail('replay session invalidated');};
+ return Object.freeze({append(command:unknown){guard();try{const q=cmd(command);if(q.expectedRevision!==s.revision)fail('STALE_LIQUIDITY_REVISION');if(s.entries.length>=10000)fail('liquidity history limit');const row={commandId:q.commandId,event:q.event},before=p.receiptCount();p.apply(row);s.entries.push(row);s.revision++;return freeze(structuredClone(p.receiptDelta(before)));}catch(e){failed=true;throw e;}},revision:()=>{guard();return s.revision;},totals:()=>{guard();return p.totals();},inspect:()=>{guard();return freeze(structuredClone(p.view()));},snapshot:()=>{guard();return freeze(structuredClone(s));}});
 }
 export function createLiquidityBook(openingCashMinor:unknown,startSimS:unknown,policyInput:unknown):LiquidityBook{
   return decodeLiquidityBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]});

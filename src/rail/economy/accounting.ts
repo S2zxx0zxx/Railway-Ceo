@@ -11,7 +11,7 @@ import { decodeOperatingBook, inspectOperatingBook } from './operations';
 import { decodeIncentiveBook, inspectIncentiveBook } from './incentives';
 import {decodeFictionalEquityBook,inspectFictionalEquityBook} from './equity';
 import {decodeLicensedRouteBook,inspectLicensedRoutes} from '../dispatch/route-book';
-import { createLiquidityBook, applyLiquidityEvent, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow, type LiquidityBook } from './liquidity';
+import { createLiquidityReplay, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow } from './liquidity';
 import { basisPoints } from '../../domain/units';
 import type { RollingStockCatalog } from '../catalog';
 import type { ReadonlyTree } from '../graph';
@@ -97,7 +97,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   const finishProfile=beginRailwayProfile('accounting.replay');
   try {
   if(s.revision!==s.transactions.length)fail('revision mismatch');
-  let liquidity:LiquidityBook=createLiquidityBook(s.openingCashMinor,s.startSimS,s.policy);
+  const liquidity=createLiquidityReplay(s.openingCashMinor,s.startSimS,s.policy);
   const balances=new Map<Account,bigint>(accounts.map(a=>[a,0n]));
   const journal:JournalEntry[]=[],claims=new Set<string>(),commands=new Map<string,Transaction>();
   const reversible=new Map<string,{from:Expense;to:Expense;amount:bigint;reversed:boolean}>();
@@ -119,7 +119,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
     return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.reservations.filter(x=>!x.closed).length,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.loans.filter(x=>x.status==='matured-unpaid'||x.schedule?.overdue).length};
   }
-  const initial=captureTimeline?snapshot(inspectLiquidityBook(liquidity)):null;
+  const initial=captureTimeline?snapshot(liquidity.inspect()):null;
   const rows=[...s.transactions,...(append?[{...append,payloadSha256:null}]:[])];
   for(let idx=0;idx<rows.length;idx++){
     const row=rows[idx],a=row.action;
@@ -132,9 +132,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     // Each R28 subcommand uses a generated identity, never caller-supplied
     // receipt or cash amount. All automatic interest receipts are journaled once.
     function liquid(event:unknown){
-      const before=inspectLiquidityBook(liquidity).receipts.length;
-      liquidity=applyLiquidityEvent(liquidity,{expectedRevision:liquidity.revision,commandId:'r29-'+idx+'-'+serial++,event});
-      const delta=inspectLiquidityBook(liquidity).receipts.slice(before);
+      const delta=liquidity.append({expectedRevision:liquidity.revision(),commandId:'r29-'+idx+'-'+serial++,event});
       for(const r of delta)if(r.type==='interest')post(legs,'interest','interest-payable',BigInt(r.interestExpenseMinor));
       return delta;
     }
@@ -150,13 +148,13 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     }
     // One advance per action; even zero-money commands accrue due interest.
     liquid({type:'advance',atSimS:now});
-    const before=captureTimeline?snapshot(inspectLiquidityBook(liquidity)):null;
+    const before=captureTimeline?snapshot(liquidity.inspect()):null;
     if(a.type==='advance'){}
     else if(a.type==='equity-issue'){
       use('equity-issue',a.eventId);
       const source=c.eq??fail('missing fictional equity source'),event=source.events.find(e=>e.eventId===a.eventId),r=c.equity?.receipts.find(e=>e.eventId===a.eventId);
       if(!event||event.type!=='issue'||!r||r.type!=='issue')return fail('missing equity issuance receipt');
-      const l=inspectLiquidityBook(liquidity),snap=snapshot(l),b=event.basis;
+      const l=liquidity.inspect(),snap=snapshot(l),b=event.basis;
       const priorEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
       if(event.atSimS!==now||b.accountingRevision!==idx||b.bookEquityMinor!==signed(priorEquity)||b.payoffEquityMinor!==snap.payoffAdjustedEquityMinor||b.availableCashMinor!==snap.availableCashMinor||b.overdueLoans!==snap.overdueLoans)fail('equity issuance basis mismatch');
       // Bind the exact prior accounting history, not just its net balance.
@@ -356,8 +354,8 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     const tx={commandId:row.commandId,action:a,payloadSha256:digestValue};
     commands.set(row.commandId,tx);
     if(legs.length)journal.push(decodeJournalEntry({eventId:'r29-'+idx,commandId:row.commandId,simTimeS:now,postings:legs,payloadSha256:digestValue}));
-    const l=inspectLiquidityBook(liquidity);
-    if(before)timeline.push({revision:idx+1,commandId:row.commandId,type:a.type,before,after:snapshot(l),repaymentClosed:a.type==='repay'?l.loans.find(x=>x.loan.id===a.loanId)?.status==='repaid':null});
+    if(before){const l=liquidity.inspect();timeline.push({revision:idx+1,commandId:row.commandId,type:a.type,before,after:snapshot(l),repaymentClosed:a.type==='repay'?l.loans.find(x=>x.loan.id===a.loanId)?.status==='repaid':null});}
+    const l=liquidity.totals();
     if(balance('cash')!==BigInt(l.cashMinor)||-balance('loan-principal')!==BigInt(l.principalOutstandingMinor)||-balance('interest-payable')!==BigInt(l.interestOutstandingMinor))fail('liquidity and journal mismatch');
     if(balance('energy-inventory')!==[...lots.values()].reduce((n,x)=>n+x.cost-x.usedCost,0n))fail('energy carrying value mismatch');
     const active=[...assets.values()].filter(x=>!x.disposed);
@@ -365,7 +363,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     for(const b of balances.values())signed(b);
     if([...balances.values()].reduce((n,x)=>n+x,0n)!==0n)fail('unbalanced journal');
   }
-  const l=inspectLiquidityBook(liquidity);
+  const l=liquidity.inspect();
   const revenues=-balance('passenger-revenue')-balance('cargo-revenue')-balance('subsidy-revenue')-balance('fine-revenue');
   const operatingCosts=expenseAccounts.reduce((n,x)=>n+balance(x),0n);
   const margin=revenues-operatingCosts,operating=margin-balance('depreciation'),profit=operating-balance('interest')-balance('disposal-gain')-balance('disposal-loss');
@@ -400,7 +398,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
   const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
   const out={...s,revision:commands.size,transactions:[...commands.values()]};
-  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}}};
+  return {book:out,initial,timeline,view:{revision:out.revision,sourceVersions:c.versions,journal,liquidity:liquidity.snapshot(),liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}}};
   } finally { finishProfile(); }
 }
 export async function createAccountingBook(openingCashMinor:unknown,startSimS:unknown,policy:unknown,c:AccountingSources):Promise<AccountingBook>{

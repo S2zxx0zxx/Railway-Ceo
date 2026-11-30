@@ -422,6 +422,17 @@ export function applyOperatingEvent(catalog:RollingStockCatalog,input:unknown,cm
   if(guarded(q.event)&&(q.event.evidence||s.policy.lifecycle))fail('lifecycle action requires trusted candidate');
   return appendOperatingEvent(catalog,s,q);
 }
+/** Atomic configuration of an unconfigured opening roster. No evidence-bound lifecycle
+ * action is accepted; each event must match the train's own acquisition time.
+ * Canonical order and all R26 validation use the same replay as individual commands. */
+export function configureOpeningMaintenance(catalog:RollingStockCatalog,input:unknown,expectedRevision:unknown,events:unknown):OperatingBook{
+ const s=replay(catalog,input).book,revision=integer(expectedRevision);
+ if(s.revision!==revision||revision!==0||s.events.length!==0)fail('opening configuration requires empty history');
+ if(s.policy.lifecycle)fail('lifecycle action requires trusted candidate');
+ const rows=list(configureEvent,1,10000)(events),owned=new Map(s.opening.map(x=>[x.train.id,x.acquiredAtSimS]));
+ for(const e of rows)if(e.evidence||owned.get(e.trainId)!==e.atSimS)fail('opening configuration identity or evidence mismatch');
+ return decodeOperatingBook(catalog,{...s,revision:rows.length,events:rows});
+}
 const lifecycleCommand=object({expectedRevision:integer,expectedOperatingSha256:sha256});
 const cashContext=object({ledgerRevision:integer,availableCashMinor:minor});
 export const operatingSnapshotHash=async(catalog:RollingStockCatalog,input:unknown)=>digest(decodeOperatingBook(catalog,input));
