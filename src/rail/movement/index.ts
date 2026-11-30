@@ -464,6 +464,13 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const b=decodeFleetBook(input);
     return verifiedBooks.get(b)!.byTrip.get(tripIdInput);
   }
+  function syncRoster(extra:readonly {trainId:string;catalogReference:unknown;nodeId:string}[]){
+    for(const r of extra){
+      if(trains.has(r.trainId))continue;
+      const profile=catalog.profile(r.catalogReference);graph.node(r.nodeId);
+      trains.set(r.trainId,{trainId:r.trainId,modelId:profile.id,nodeId:r.nodeId,reference:catalog.reference(profile.id)});
+    }
+  }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip});
+  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
 }

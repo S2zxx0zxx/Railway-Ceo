@@ -4,7 +4,7 @@ import {catalogCard,stockCategory,catalogReferenceKey,type CatalogIdentity,type 
 import type {CatalogEntry} from '../../rail/catalog';
 const categories:readonly StockCategory[]=['diesel','electric','steam','dual','passenger-coach','freight-wagon'];
 const pageSize=24; // UI presentation bound, not a roster or economy limit.
-export function RailwayCatalogPanel({models,identity,preview}:{models:readonly CatalogEntry[];identity:CatalogIdentity;preview?:(entry:CatalogEntry)=>ReactNode}){
+export function RailwayCatalogPanel({models,identity,preview,actions}:{models:readonly CatalogEntry[];identity:CatalogIdentity;preview?:(entry:CatalogEntry)=>ReactNode;actions?:(entry:CatalogEntry)=>ReactNode}){
  const [search,setSearch]=useState(''),[category,setCategory]=useState('all'),[page,setPage]=useState(0),[selected,setSelected]=useState('');
  const key=(e:CatalogEntry)=>catalogReferenceKey({...identity,modelId:e.model.id,modelRevision:e.modelRevision});
  const query=search.trim().toLowerCase();
@@ -24,6 +24,7 @@ export function RailwayCatalogPanel({models,identity,preview}:{models:readonly C
     {preview?preview(entry):<ModelArtwork key={card.key} reference={card.reference} name={entry.name}/>}
     <p>{card.identity==='fictional'?'Fictional / game-balanced model':'Real-reference model with field-level review'} · {card.category}</p>
     {card.rows.map(x=><div key={x.field} className="rf-pair"><span>{x.label}<small style={{display:'block'}}>{x.classification==='verified-fact'?'Reviewed fact: '+x.evidenceId:'Game-balanced'}</small></span><strong>{x.value}</strong></div>)}
+    {actions&&<div className="rf-sub">{actions(entry)}</div>}
     <details><summary>Model identity and provenance</summary><p>Model: {card.reference.modelId} · revision {card.reference.modelRevision}</p><p>Catalogue: {card.reference.catalogId} · revision {card.reference.catalogRevision}</p><code>{card.reference.catalogSha256}</code><p>Source: {card.source.sourceId} · {card.source.sourceVersion}</p><p>License record: {card.source.license}</p><p>{card.source.qualityFlags.join(', ')}</p></details>
    </section>
   </>}

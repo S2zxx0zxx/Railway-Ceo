@@ -14,12 +14,13 @@ import { createScheduler, type EventTransition, type SchedulerSnapshot } from '.
 import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, type DemandBook } from '../economy/demand';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, type EnergyBook } from '../economy/energy';
-import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
+import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
 import {prepareOrdinaryBorrow, findLiquidityReservation, countActiveLiquidityReservations} from '../economy/liquidity';
-import {valueCompany} from '../economy/company';
+import {valueCompany, decodeFictionalStockBook, inspectFictionalStockBook, type FictionalStockBook} from '../economy/company';
+import {decodeFictionalEquityBook, inspectFictionalEquityBook, appendFictionalEquityEvent, type FictionalEquityBook} from '../economy/equity';
 import { decodeEnergyMarket, inspectEnergyMarket, applyMarketAction, prepareMarketProcurement, marketSnapshotHash, reserveMarketTrip, settleMarketTrip, type EnergyMarketBook } from '../economy/market';
 
 import {decodeEventWindows,projectEventWindows,decodeRivalPolicy,projectRivalRankings} from '../progression';
@@ -46,6 +47,8 @@ const energyFactor=object({loadFactorBps:factor,gradeFactorBps:factor,idleQuanti
 const risk=object({id,reason:text(240)});
 const template=object({id,movementPlanId:id,serviceId:id,request:raw,route:raw,claims:distinct(list(claim,0,128),x=>x.bucketId),energyFactors:list(energyFactor,1,100000),expectedCostMinor:minor,reserveMinor:minor,quoteTtlS:positive,delayRateMinorPerSecond:minor,delayCapMinor:minor,risks:distinct(list(risk,0,128),x=>x.id)});
 const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:(v,p)=>integer(v,p,1,100000),maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
+const commerceServiceDefaults=object({intervalS:positive,repairThresholdBps:basisPoints,restoreToBps:basisPoints,scheduledCostMinor:minor,repairMinorPerBps:minor,scheduledDurationS:positive,repairBaseDurationS:positive,repairSecondsPerBps:integer,usefulLifeS:positive});
+const commercePolicyDecoder=object({allowBuyTrain:enumeration(['yes','no']),allowSellTrain:enumeration(['yes','no']),allowExpandYard:enumeration(['yes','no']),yardExpandCostMinor:minor,yardStepCapacity:positive,maxYardCapacity:positive,resaleRecoveryBps:basisPoints,serviceDefaults:commerceServiceDefaults});
 const procurementUnit=enumeration(['mL','Wh','g']);
 const financePurchase=object({type:enumeration(['purchase']),unit:procurementUnit,quantity:energyQuantity,contractId:nullable(id)});
 const financeContract=object({type:enumeration(['contract']),unit:procurementUnit,quantity:energyQuantity,expiresAtSimS:integer});
@@ -59,16 +62,27 @@ const financeHire=object({type:enumeration(['hire-staff']),employeeId:id,roleId:
 const financeFire=object({type:enumeration(['fire-staff']),employeeId:id});
 const financeReward=object({type:enumeration(['claim-reward']),milestoneId:id});
 const financeStock=object({type:enumeration(['liquidate-stock'])});
+const financeBuyTrain=object({type:enumeration(['buy-train']),trainId:id,modelId:id,yardId:id});
+const financeSellTrain=object({type:enumeration(['sell-train']),trainId:id});
+const financeExpandYard=object({type:enumeration(['expand-yard']),yardId:id});
+const financeIpoIssue=object({type:enumeration(['ipo-issue']),buyerId:id,shares:positive});
+const financeIpoTrade=object({type:enumeration(['ipo-trade']),buyerId:id,sellerId:id,shares:positive});
 const financeAction=(v:unknown,p='finance action')=>{
   switch(record(v,p).type){
     case 'purchase':return financePurchase(v,p);case 'contract':return financeContract(v,p);
     case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'liquidate-stock':return financeStock(v,p);case 'claim-reward':return financeReward(v,p);
     case 'repay':return financeRepay(v,p);case 'rescue':return financeRescue(v,p);
-    case 'refinance':return financeRefinance(v,p);default:return fail('unsupported finance action');
+    case 'refinance':return financeRefinance(v,p);
+    case 'buy-train':return financeBuyTrain(v,p);case 'sell-train':return financeSellTrain(v,p);case 'expand-yard':return financeExpandYard(v,p);
+    case 'ipo-issue':return financeIpoIssue(v,p);case 'ipo-trade':return financeIpoTrade(v,p);
+    default:return fail('unsupported finance action');
   }
 };
 const financeCommand=object({commandId:id,action:financeAction});
-const licensedPut=object({eventId:id,type:enumeration(['create','edit']),templateId:id,expectedRouteRevision:integer,name:text(80),color:text(7,/^#[0-9a-f]{6}$/)});
+const licensedPutBase={eventId:id,type:enumeration(['create','edit']),templateId:id,expectedRouteRevision:integer,name:text(80),color:text(7,/^#[0-9a-f]{6}$/)};
+const licensedPutBaseDec=object(licensedPutBase);
+const licensedPutWithFares=object({...licensedPutBase,fares:distinct(list(object({classId:id,policy:fare}),1,128),x=>x.classId)});
+const licensedPut=(v:unknown,p='licensed put')=>Object.hasOwn(record(v,p),'fares')?licensedPutWithFares(v,p):licensedPutBaseDec(v,p);
 const licensedDelete=object({eventId:id,type:enumeration(['delete']),routeId:id,routeVersion:positive,expectedRouteRevision:integer});
 const licensedAssign=object({eventId:id,type:enumeration(['assign','unassign']),routeId:id,routeVersion:positive,expectedRouteRevision:integer,trainId:id});
 const licensedCommand=(v:unknown,p='licensed route command')=>{
@@ -92,8 +106,9 @@ const terminalCommand=object({commandId:id,tripId:id});
 const terminalEvent=object({commandId:id,tripId:id,outcome:enumeration(['settled','cancelled']),cancelEventId:nullable(id)});
 const terminalReceipt=object({commandId:id,tripId:id,outcome:enumeration(['settled','cancelled']),atSimS:integer,arrivalSimS:nullable(integer),nodeId:id,phaseIndex:(v,p)=>integer(v,p,-1),distanceM:integer,accountingCommandId:id});
 export type TerminalReceipt=ReturnType<typeof terminalReceipt>;
-type Opening={demand:DemandBook;revenue:RevenueBook;energy:EnergyBook;operations:OperatingBook;incentives:IncentiveBook;accounting:AccountingBook;market:EnergyMarketBook|null;routes?:LicensedRouteBook};
-export type DispatchState=Opening&{schemaVersion:1;revision:number;movement:MovementBook;receipts:DispatchReceipt[];closures:TerminalReceipt[];fleetHistory:FleetRecord[]};
+type ExtraRosterEntry={trainId:string;catalogReference:{catalogId:string;catalogRevision:number;catalogSha256:string;modelId:string;modelRevision:number};yardId:string;nodeId:string};
+type Opening={demand:DemandBook;revenue:RevenueBook;energy:EnergyBook;operations:OperatingBook;incentives:IncentiveBook;accounting:AccountingBook;market:EnergyMarketBook|null;routes?:LicensedRouteBook;equity?:FictionalEquityBook;stock?:FictionalStockBook};
+export type DispatchState=Opening&{schemaVersion:1;revision:number;movement:MovementBook;receipts:DispatchReceipt[];closures:TerminalReceipt[];fleetHistory:FleetRecord[];extraTrains?:ExtraRosterEntry[];retiredTrains?:string[];yardExtras?:Record<string,number>};
 export type Offer={templateId:string;quote:QuoteEnvelope;quoteSha256:string;allocationSha256:string};
 export type DispatchSnapshot=SchedulerSnapshot<DispatchState>;
 type Snapshot=DispatchSnapshot;
@@ -103,7 +118,7 @@ const persistedOffer=object({templateId:id,quote:(v:unknown)=>record(v,'quote') 
 const retiredQuote=object({quoteId:id,templateId:id,trainId:id,stateVersion:integer,issuedAtSimS:integer,quoteSha256:sha256});
 type RetiredQuote=ReturnType<typeof retiredQuote>;
 const MAX_RETIRED_QUOTES=100000;
-const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision,...(s.routes?{routes:s.routes.revision}:{}),...(s.market?.config.procurementPolicy?{market:s.market.revision}:{})});
+const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision,...(s.routes?{routes:s.routes.revision}:{}),...(s.market?.config.procurementPolicy?{market:s.market.revision}:{}),...(s.equity?{equity:s.equity.revision}:{})});
 const sortedIds=(xs:readonly string[])=>[...xs].sort(cmp);
 const sameSortedIds=(a:readonly string[],b:readonly string[])=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 const allocationKey=(claims:DemandBook['trips'][number]['claims'])=>claims.map(c=>({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:c.alightIndex,requested:c.requested,allocated:c.allocated,unmet:c.unmet}));
@@ -169,7 +184,10 @@ const trustedMarketEnergyPairs=new WeakMap<object,WeakSet<object>>();
  * The controller serializes commands and uses a snapshot checksum CAS. Durable
  * multi-process/tab CAS, authentication and quote registry persistence are R39. */
 export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalog,movement:Movement,configInput:unknown,lifecycleInput?:unknown,fleetInput?:unknown){
-  const {progressionEvents,progressionRivals,...baseConfig}=record(configInput,'dispatch configuration');
+  const {progressionEvents,progressionRivals,commerce:rawCommerce,allowDynamicFares:rawDynamicFares,...baseConfig}=record(configInput,'dispatch configuration');
+  const commerce=rawCommerce===undefined?null:commercePolicyDecoder(rawCommerce);
+  const allowDynamicFares=rawDynamicFares===true;
+  if(rawDynamicFares!==undefined&&typeof rawDynamicFares!=='boolean')fail('invalid allowDynamicFares flag');
   const eventWindows=progressionEvents===undefined?null:decodeEventWindows(progressionEvents);
   if(eventWindows)for(const e of eventWindows)for(const stationId of e.stationIds)graph.station(stationId);
   const rivals=progressionRivals===undefined?null:decodeRivalPolicy(progressionRivals);
@@ -180,10 +198,22 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   if(fleet&&!life)fail('fleet requires lifecycle configuration');
   const movementDecoder=fleet?movement.decodeFleetBook:movement.decodeBook;
   const movementPlanMap=new Map(movement.plans.map(p=>[p.id,p]));
-  const src=(s:Opening)=>({catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives,...(s.routes?{routes:s.routes}:{}),...(s.market?.config.procurementPolicy?{market:s.market}:{})});
+  const src=(s:Opening)=>({catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives,...(s.routes?{routes:s.routes}:{}),...(s.market?.config.procurementPolicy?{market:s.market}:{}),...(s.equity?{equity:s.equity}:{})});
+  const refDecoder=object({catalogId:id,catalogRevision:positive,catalogSha256:sha256,modelId:id,modelRevision:positive});
+  const extraTrainDec=object({trainId:id,catalogReference:refDecoder,yardId:id,nodeId:id});
+  const yardExtraListDec=list(object({yardId:id,extra:positive}),0,10000);
   const openingShape={demand:decodeDemandBook,revenue:raw,energy:decodeEnergyBook,operations:(v:unknown)=>decodeOperatingBook(catalog,v),incentives:raw,accounting:(v:unknown)=>record(v,'accounting') as unknown as AccountingBook,market:nullable(decodeEnergyMarket)};
   const legacyOpening=object(openingShape),licensedOpening=object({...openingShape,routes:decodeLicensedRouteBook});
-  const openingDecoder=(v:unknown)=>Object.hasOwn(record(v,'opening'),'routes')?licensedOpening(v):legacyOpening(v);
+  const decodeOptOpening=(v:unknown,baseDec:typeof legacyOpening)=>{
+    const r=record(v,'opening');
+    const clean={...r};
+    let equity:FictionalEquityBook|undefined,stock:FictionalStockBook|undefined;
+    if(Object.hasOwn(clean,'equity')){equity=decodeFictionalEquityBook(clean.equity);delete clean.equity;}
+    if(Object.hasOwn(clean,'stock')){stock=decodeFictionalStockBook(clean.stock);delete clean.stock;}
+    const out=baseDec(clean);
+    return {...out,...(equity?{equity}:{}),...(stock?{stock}:{})};
+  };
+  const openingDecoder=(v:unknown)=>decodeOptOpening(v,x=>Object.hasOwn(record(x,'opening'),'routes')?licensedOpening(x):legacyOpening(x));
   function checkMarketEnergyMatch(market:EnergyMarketBook|null,energy:EnergyBook){
     if(!market)return;
     if(isTrustedFrozen(market)&&isTrustedFrozen(energy)&&trustedMarketEnergyPairs.get(market)?.has(energy))return;
@@ -221,6 +251,17 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   };
   type VerifiedMeta={activeCount:number;hasActiveService:boolean};
   const crewByTrain=life?new Map(life.crew.map(c=>[c.trainId,c])):null;
+  const crewOf=(s:Pick<DispatchState,'operations'|'extraTrains'>,trainId:string)=>{
+    const fixed=crewByTrain?.get(trainId);
+    if(fixed)return fixed;
+    if(!life||!s.extraTrains?.length)return undefined;
+    const idxTrain=s.extraTrains.findIndex(t=>t.trainId===trainId);
+    if(idxTrain<0)return undefined;
+    const op=s.operations.policy;
+    const pool=op.crew.length?op.crew.map(c=>c.employeeId):op.workforce?inspectOperatingBook(catalog,s.operations).workforce!.employees.filter(e=>e.firedAtSimS===null&&op.workforce!.roles.some(r=>r.roleId===e.roleId&&r.kind==='crew')).map(e=>e.employeeId):[];
+    if(!pool.length)return undefined;
+    return {trainId,employeeIds:[pool[(life.crew.length+idxTrain)%pool.length]]};
+  };
   const terminalPolicyMap=life?new Map(life.templates.map(t=>[t.templateId,t])):null;
   const calibratedEnergyMap=life?.actualSettlement?new Map(life.actualSettlement.energyPlans.map(x=>[x.templateId,x])):null;
   const trustedStates=new WeakMap<object,StateIndex>();
@@ -231,7 +272,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   const fleetStateCache=new WeakMap<object,FleetState>();
   const fleetParentLinks=new WeakMap<object,{prev:DispatchState;addFleet?:FleetRecord;addReceipt?:DispatchReceipt;addClosure?:TerminalReceipt}>();
 
-  function buildIndex(receipts:readonly DispatchReceipt[],closures:readonly TerminalReceipt[],fleetHistory:readonly FleetRecord[],mTrips:MovementBook['trips']):StateIndex{
+  function buildIndex(receipts:readonly DispatchReceipt[],closures:readonly TerminalReceipt[],fleetHistory:readonly FleetRecord[],mTrips:MovementBook['trips'],s?:Pick<DispatchState,'operations'|'extraTrains'>):StateIndex{
     const rCmd=new Map<string,DispatchReceipt>(),rQuote=new Map<string,DispatchReceipt>(),rTrip=new Map<string,DispatchReceipt>(),rTrain=new Map<string,DispatchReceipt>(),active=new Map<string,DispatchReceipt>();
     const cCmd=new Map<string,TerminalReceipt>(),cTrip=new Map<string,TerminalReceipt>(),fCmd=new Map<string,FleetRecord>();
     const mMap=new Map<string,MovementBook['trips'][number]>(),mTrains=new Map<string,number>();
@@ -242,7 +283,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(!cTrip.has(r.tripId)){
         active.set(r.tripId,r);
         if(crewByTrain){
-          const crew=crewByTrain.get(r.trainId),p=plan(r.templateId);
+          const crew=s?crewOf(s,r.trainId):crewByTrain.get(r.trainId),p=plan(r.templateId);
           if(crew){
             const end=checkedAdd(r.atSimS,p.movement.durationS);
             for(const empId of crew.employeeIds){
@@ -265,22 +306,39 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   function getIdx(s:DispatchState):StateIndex{
     let idx=trustedStates.get(s);
-    if(!idx){idx=buildIndex(s.receipts,s.closures,s.fleetHistory,s.movement.trips);trustedStates.set(s,idx);}
+    if(!idx){idx=buildIndex(s.receipts,s.closures,s.fleetHistory,s.movement.trips,s);trustedStates.set(s,idx);}
     return idx;
   }
   const stateShape={schemaVersion:version1,revision:integer,movement:movementDecoder,receipts:distinct(list(receiptDecoder,0,cfg.maxReceipts),r=>r.commandId),closures:distinct(list(terminalReceipt,0,cfg.maxReceipts),r=>r.tripId),fleetHistory:list(fleetRecord,0,fleet?.config.maxHistory??0),demand:raw,revenue:raw,energy:raw,operations:raw,incentives:raw,accounting:raw,market:raw};
   const legacyState=object(stateShape),licensedState=object({...stateShape,routes:decodeLicensedRouteBook});
-  const stateRaw=(v:unknown)=>Object.hasOwn(record(v,'state'),'routes')?licensedState(v):legacyState(v);
+  const stateRaw=(v:unknown)=>{
+    const r=record(v,'state');
+    const clean={...r};
+    let equity:FictionalEquityBook|undefined,stock:FictionalStockBook|undefined,extraTrains:ExtraRosterEntry[]|undefined,retiredTrains:string[]|undefined,yardExtras:Record<string,number>|undefined;
+    if(Object.hasOwn(clean,'equity')){equity=decodeFictionalEquityBook(clean.equity);delete clean.equity;}
+    if(Object.hasOwn(clean,'stock')){stock=decodeFictionalStockBook(clean.stock);delete clean.stock;}
+    if(Object.hasOwn(clean,'extraTrains')){extraTrains=list(extraTrainDec,0,10000)(clean.extraTrains);delete clean.extraTrains;}
+    if(Object.hasOwn(clean,'retiredTrains')){retiredTrains=distinct(list(id,0,10000),x=>x)(clean.retiredTrains);delete clean.retiredTrains;}
+    if(Object.hasOwn(clean,'yardExtras')){
+      const ye=record(clean.yardExtras,'yardExtras');
+      const entries=yardExtraListDec(Object.entries(ye).map(([yardId,extra])=>({yardId,extra})));
+      yardExtras=Object.fromEntries(entries.map(x=>[x.yardId,x.extra]));
+      delete clean.yardExtras;
+    }
+    const base=Object.hasOwn(clean,'routes')?licensedState(clean):legacyState(clean);
+    return {...base,...(equity?{equity}:{}),...(stock?{stock}:{}),...(extraTrains?{extraTrains}:{}),...(retiredTrains?{retiredTrains}:{}),...(yardExtras?{yardExtras}:{})};
+  };
   const decodeState:Decoder<DispatchState>=v=>{
     if(v!==null&&typeof v==='object'&&trustedStates.has(v))return v as DispatchState;
-    const b=stateRaw(v),{schemaVersion,revision,movement:m,receipts,closures,fleetHistory,...books}=b;
+    const b=stateRaw(v),{schemaVersion,revision,movement:m,receipts,closures,fleetHistory,extraTrains,retiredTrains,yardExtras,...books}=b;
+    if(extraTrains?.length)movement.syncRoster(extraTrains);
     if(new Set(receipts.map(r=>r.quoteId)).size!==receipts.length||new Set(receipts.map(r=>r.tripId)).size!==receipts.length||(!fleet&&new Set(receipts.map(r=>r.trainId)).size!==receipts.length))fail('duplicate dispatch receipt identity');
     if(!life&&closures.length)fail('lifecycle not configured');
     const commands=[...receipts.map(r=>r.commandId),...closures.map(r=>r.commandId)];
     if(new Set(commands).size!==commands.length)fail('duplicate aggregate command ID');
     const sortedR=receipts.sort((a,b)=>cmp(a.commandId,b.commandId)),sortedC=closures.sort((a,b)=>cmp(a.tripId,b.tripId));
-    const out=trustAndFreeze({schemaVersion,revision,movement:m,receipts:sortedR,closures:sortedC,fleetHistory,...opening(books)}) as DispatchState;
-    trustedStates.set(out,buildIndex(out.receipts,out.closures,out.fleetHistory,out.movement.trips));
+    const out=trustAndFreeze({schemaVersion,revision,movement:m,receipts:sortedR,closures:sortedC,fleetHistory,...(extraTrains?{extraTrains}:{}),...(retiredTrains?{retiredTrains}:{}),...(yardExtras?{yardExtras}:{}),...opening(books)}) as DispatchState;
+    trustedStates.set(out,buildIndex(out.receipts,out.closures,out.fleetHistory,out.movement.trips,out));
     return out;
   };
   function deriveState(
@@ -301,7 +359,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       receiptByTrain=receiptByTrain.set(r.trainId,r);
       activeReceiptsByTrip=activeReceiptsByTrip.set(r.tripId,r);
       if(crewByTrain){
-        const crew=crewByTrain.get(r.trainId);
+        const crew=crewOf(prev,r.trainId);
         if(crew){
           const end=checkedAdd(r.atSimS,plan(r.templateId).movement.durationS);
           const slot={tripId:r.tripId,atSimS:r.atSimS,endSimS:end};
@@ -321,7 +379,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const orig=activeReceiptsByTrip.get(c.tripId);
       activeReceiptsByTrip=activeReceiptsByTrip.del(c.tripId);
       if(orig&&crewByTrain){
-        const crew=crewByTrain.get(orig.trainId);
+        const crew=crewOf(prev,orig.trainId);
         if(crew){
           for(const empId of crew.employeeIds){
             const cur=activeCrew.get(empId);
@@ -418,7 +476,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const cached=fleetStateCache.get(s);
     if(cached)return cached;
     const parent=fleetParentLinks.get(s);
-    if(parent){
+    if(parent&&s.extraTrains===parent.prev.extraTrains&&s.retiredTrains===parent.prev.retiredTrains){
       const pState=getFleetState(parent.prev);
       const e=parent.addFleet;
       if(!e){
@@ -432,8 +490,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       let {byTrain,yardOcc,baseOcc,activeJobs}=pState;
       const incYard=(yardId:string)=>{
         const y=fleet.yard(yardId),yc=yardOcc.get(yardId)??0,bc=baseOcc.get(y.base.id)??0;
-        if(yc>=y.yard.capacity)throw Error('R36: yard capacity exhausted');
-        if(bc>=y.base.capacity)throw Error('R36: base capacity exhausted');
+        const yCap=y.yard.capacity+(s.yardExtras?.[yardId]??0);
+        let bExtra=0;if(s.yardExtras)for(const z of fleet.config.yards)if(z.baseId===y.base.id)bExtra+=s.yardExtras[z.id]??0;
+        if(yc>=yCap)throw Error('R36: yard capacity exhausted');
+        if(bc>=y.base.capacity+bExtra)throw Error('R36: base capacity exhausted');
         yardOcc=yardOcc.set(yardId,yc+1);baseOcc=baseOcc.set(y.base.id,bc+1);
         return y;
       };
@@ -488,8 +548,9 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(isTrustedFrozen(s)){fleetStateCache.set(s,nextState);fleetParentLinks.delete(s);}
       return nextState;
     }
-    if(s.operations.opening.length!==movement.roster.length)fail('fleet roster mismatch');
-    const starts=movement.roster.map(r=>{
+    const fullRoster=s.extraTrains?.length?[...movement.roster,...s.extraTrains.map(e=>({trainId:e.trainId,nodeId:e.nodeId,reference:catalog.reference(e.catalogReference.modelId)}))]:movement.roster;
+    if(s.operations.opening.length!==fullRoster.length)fail('fleet roster mismatch');
+    const starts=fullRoster.map(r=>{
       const own=findOperatingOpening(catalog,s.operations,r.trainId)??fail('missing owned roster train');
       if(!same(own.catalogReference,r.reference)||own.train.companyId!==cfg.governance.companyId)fail('fleet opening model/company mismatch');
       return {trainId:r.trainId,nodeId:r.nodeId,state:own.train.state,baseId:own.train.baseId,routeId:own.train.routeId};
@@ -500,11 +561,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const jobs=[];
     let activeJobs=0;
     for(const x of op.receipts)if(x.type==='service-start'){const done=completeByJob.get(x.job.id)??null;if(done===null)activeJobs++;jobs.push({jobId:x.job.id,trainId:x.job.trainId,startS:x.job.startS,endS:x.job.endS,completedAtSimS:done});}
-    const rows=fleet.project(starts,s.fleetHistory,s.receipts.map(r=>({...r,origin:plan(r.templateId).movement.origin,routeId:plan(r.templateId).movement.routeId})),s.closures,jobs);
+    const rows=fleet.project(starts,s.fleetHistory,s.receipts.map(r=>({...r,origin:plan(r.templateId).movement.origin,routeId:plan(r.templateId).movement.routeId})),s.closures,jobs,s.extraTrains||s.retiredTrains||s.yardExtras?{extra:s.extraTrains,retired:s.retiredTrains,yardExtras:s.yardExtras}:undefined);
     const byTrainMap=new Map<string,FleetProjectionRow>();
     const yOcc=new Map<string,number>(),bOcc=new Map<string,number>();
     for(const row of rows){
       byTrainMap.set(row.trainId,row);
+      if(row.state==='OUT_OF_SERVICE')continue;
       const held=row.yardId??row.inboundYardId;
       if(held!==null){
         yOcc.set(held,(yOcc.get(held)??0)+1);
@@ -520,7 +582,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   function projectFleet(s:DispatchState){
     const st=getFleetState(s);
     if(!st.rows){
-      const rows=movement.roster.map(r=>st.byTrain.get(r.trainId)!);
+      const rows=s.extraTrains?.length?[...movement.roster,...s.extraTrains].map(r=>st.byTrain.get(r.trainId)!):movement.roster.map(r=>st.byTrain.get(r.trainId)!);
       st.rows=freeze(rows);
     }
     return st.rows;
@@ -529,12 +591,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   const fleetCheckCapacity=(s:DispatchState,yardId:string)=>{
     if(!fleet)throw Error('R36: fleet not configured');
     const st=getFleetState(s),y=fleet.yard(yardId);
-    if((st.yardOcc.get(yardId)??0)>=y.yard.capacity)throw Error('R36: yard capacity exhausted');
-    if((st.baseOcc.get(y.base.id)??0)>=y.base.capacity)throw Error('R36: base capacity exhausted');
+    const yCap=y.yard.capacity+(s.yardExtras?.[yardId]??0);
+    let bExtra=0;if(s.yardExtras)for(const z of fleet.config.yards)if(z.baseId===y.base.id)bExtra+=s.yardExtras[z.id]??0;
+    if((st.yardOcc.get(yardId)??0)>=yCap)throw Error('R36: yard capacity exhausted');
+    if((st.baseOcc.get(y.base.id)??0)>=y.base.capacity+bExtra)throw Error('R36: base capacity exhausted');
     return y;
   };
   const fleetLog=(s:DispatchState,e:FleetRecord)=>fleet?[...s.fleetHistory,fleetRecord(e)]:s.fleetHistory;
-  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
+  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
   const tripId=async(quoteId:string)=>'r34:trip:'+await digest({configurationSha256,quoteId});
   const accountingId=async(commandId:string)=>'r34:dispatch:'+await digest({configurationSha256,commandId});
   // Only internal scheduler states are deeply frozen. Reuse a successful
@@ -596,7 +660,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(a.pending.assets||a.pending.operations||a.pending.incentives||a.pending.energyLots.length||a.pending.energyReservations.length||a.pending.trips.length)fail('unreconciled accounting sources');
     if(!hasAccountingAsset(s.accounting,trainId))fail('train asset not booked');
     if(life){
-      const crew=crewByTrain?.get(trainId)??fail('missing explicit train crew assignment');
+      const crew=crewOf(s,trainId)??fail('missing explicit train crew assignment');
       const tp=terminalPolicy(p.settings.id),op=s.operations.policy;
       if(!op.workforce&&crew.employeeIds.some(x=>!op.crew.some(c=>c.employeeId===x)))fail('unknown crew member');
       if(p.route.steps.some((x,i)=>!op.trackRates.some(r=>r.regionId===graph.regionId&&r.trackClass===tp.trackClasses[i])))fail('missing configured track rate');
@@ -632,16 +696,19 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   function dutyCandidate(s:DispatchState,p:ReturnType<typeof plan>,tripId:string,trainId:string,at:number){
     if(!s.operations.policy.workforce)return s.operations;
-    const crew=crewByTrain?.get(trainId)??fail('missing dynamic crew assignment');
+    const crew=crewOf(s,trainId)??fail('missing dynamic crew assignment');
     return applyOperatingEvent(catalog,s.operations,{expectedRevision:s.operations.revision,event:{type:'assign-duty',tripId,trainId,atSimS:at,startSimS:at,endSimS:checkedAdd(at,p.movement.durationS),members:crew.employeeIds.map((employeeId,i)=>({employeeId,shiftId:tripId+':crew:'+i}))}});
   }
   async function preview(s:DispatchState,at:number,trainId:string,templateId:string,quoteId:string){
     const p=plan(templateId),t=p.settings;await ready(s,at,trainId,p);
+    let overrideFares:Map<string,ReturnType<typeof fare>>|null=null;
     if(s.routes){
       const registry=inspectLicensedRoutes(s.routes),r=registry.routes.find(x=>x.routeId===p.route.route.id)??fail('route licence missing');
       if(!registry.assignments.some(x=>x.trainId===trainId&&x.routeId===r.routeId)||r.routeSha256!==p.movement.routeSha256||r.catalogReference.modelId!==p.reference.modelId||r.settings.serviceId!==t.serviceId)fail('registered route or assignment mismatch');
       const f=r.settings.fares;
-      if(t.claims.some(x=>x.pricing.kind==='passenger'&&!f.some(y=>x.pricing.kind==='passenger'&&y.classId===x.pricing.classId&&same(y.policy,x.pricing.policy))))fail('registered fare mismatch');
+      if(allowDynamicFares&&f.length>0){
+        overrideFares=new Map(f.map(x=>[x.classId,x.policy]));
+      }else if(t.claims.some(x=>x.pricing.kind==='passenger'&&!f.some(y=>x.pricing.kind==='passenger'&&y.classId===x.pricing.classId&&same(y.policy,x.pricing.policy))))fail('registered fare mismatch');
       const inspection=life?terminalPolicy(templateId):null;
       if(inspection?(inspection.inspectionMode!==r.settings.inspection.mode||inspection.checkedBps!==r.settings.inspection.checkedBps||inspection.collectedBps!==r.settings.inspection.collectedBps):r.settings.inspection.mode!=='none')fail('registered inspection mismatch');
       if(s.receipts.some(x=>plan(x.templateId).route.route.id===r.routeId&&at-x.atSimS<s.routes!.policy.minDepartureGapS))fail('minimum departure gap');
@@ -657,8 +724,9 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(!c.allocated)continue;
       const metres=p.segments.slice(c.boardIndex,c.alightIndex).reduce((n,x)=>checkedAdd(n,x),0);
       if(rule.pricing.kind==='passenger'){
-        passengers.push({bucketId:c.bucketId,classId:rule.pricing.classId,quantity:c.allocated,policy:rule.pricing.policy});
-        expected+=BigInt(c.allocated)*BigInt(calculateFare({distanceM:metres,policy:rule.pricing.policy}));
+        const activePolicy=overrideFares?.get(rule.pricing.classId)??rule.pricing.policy;
+        passengers.push({bucketId:c.bucketId,classId:rule.pricing.classId,quantity:c.allocated,policy:activePolicy});
+        expected+=BigInt(c.allocated)*BigInt(calculateFare({distanceM:metres,policy:activePolicy}));
       }else{
         const term={bucketId:c.bucketId,consignmentId:tid+':'+cargo.length,massKg:c.allocated,paidDistanceM:metres,rateMinorPerTonneKm:rule.pricing.rateMinorPerTonneKm,serviceFactorBps:rule.pricing.serviceFactorBps};
         cargo.push(term);expected+=BigInt(calculateCargoRevenue({deliveredKg:c.allocated,paidDistanceM:metres,rateMinorPerTonneKm:term.rateMinorPerTonneKm,serviceFactorBps:term.serviceFactorBps}));
@@ -680,29 +748,38 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   // Only immutable configured templates may be licensed here. New geometry,
   // fares, roster or movement plans still require authenticated config migration.
   async function runLicensedRoute(s:DispatchState,q:ReturnType<typeof licensedCommand>,at:number){
-    const idx=getIdx(s),book=s.routes??fail('licensed route policy not configured'),ctx=src(s);
-    const v=await inspectAccountingBook(s.accounting,ctx),registry=inspectLicensedRoutes(book);
-    if(book.revision!==q.expectedRouteRevision||v.liquidityView.simTimeS!==at)fail('stale route revision or accounting clock');
+    const idx=getIdx(s),book=s.routes??fail('licensed route policy not configured'),ctx0=src(s);
+    const v0=await inspectAccountingBook(s.accounting,ctx0),registry=inspectLicensedRoutes(book);
+    if(book.revision!==q.expectedRouteRevision||v0.liquidityView.simTimeS>at)fail('stale route revision or accounting clock');
     if(book.events.some(e=>e.eventId===q.eventId)||findAccountingTransaction(s.accounting,q.eventId)||idx.receiptByCmd.has(q.eventId)||idx.closureByCmd.has(q.eventId)||idx.fleetByCmd.has(q.eventId))fail('route event ID already used');
     if(s.movement.trips.length||projectFleet(s).some(t=>t.tripId||t.inboundYardId||t.jobId))fail('finish movement and service before route mutation');
+    let curAcc=s.accounting,v=v0;
+    if(v0.liquidityView.simTimeS<at){
+      curAcc=await post(s,{type:'advance',atSimS:at},'r33-sync:'+await digest(q));
+      v=await inspectAccountingBook(curAcc,ctx0);
+    }
+    const curState=curAcc===s.accounting?s:{...s,accounting:curAcc};
     if(q.type==='create'||q.type==='edit'){
       const p=plan(q.templateId),inspection=life?terminalPolicy(q.templateId):null;
       const fares=p.settings.claims.flatMap(c=>c.pricing.kind==='passenger'?[{classId:c.pricing.classId,policy:c.pricing.policy}]:[]);
       const uniqueFares=[...new Map(fares.map(f=>[f.classId,f])).values()];
       if(fares.some(f=>!same(f.policy,uniqueFares.find(x=>x.classId===f.classId)?.policy)))fail('ambiguous configured fare class');
-      const quote=await prepareRouteLicenceQuote(graph,s.accounting,ctx,{quoteId:'c33:'+await digest(q),operation:q.type,expectedRouteRevision:book.revision,expectedAccountingRevision:v.revision,settings:{name:q.name,color:q.color,serviceId:p.settings.serviceId,fares:uniqueFares,inspection:{mode:inspection?.inspectionMode??'none',checkedBps:inspection?.checkedBps??0,collectedBps:inspection?.collectedBps??0}},catalogReference:p.reference,request:p.request,route:p.route});
-      const result=await prepareRouteLicencePurchase(graph,s.accounting,ctx,cfg.governance,{eventId:q.eventId,expectedQuoteSha256:quote.quoteSha256,quote});
+      const customFares=('fares' in q&&q.fares)?q.fares:null;
+      if(customFares&&!allowDynamicFares)fail('dynamic fare editing requires scenario authorization');
+      const chosenFares=customFares??uniqueFares;
+      const quote=await prepareRouteLicenceQuote(graph,curAcc,ctx0,{quoteId:'c33:'+await digest(q),operation:q.type,expectedRouteRevision:book.revision,expectedAccountingRevision:v.revision,settings:{name:q.name,color:q.color,serviceId:p.settings.serviceId,fares:chosenFares,inspection:{mode:inspection?.inspectionMode??'none',checkedBps:inspection?.checkedBps??0,collectedBps:inspection?.collectedBps??0}},catalogReference:p.reference,request:p.request,route:p.route});
+      const result=await prepareRouteLicencePurchase(graph,curAcc,ctx0,cfg.governance,{eventId:q.eventId,expectedQuoteSha256:quote.quoteSha256,quote});
       return {state:deriveState(s,{routes:result.routes,accounting:result.accounting,revision:checkedAdd(s.revision,1)},{kind:'other'}),feeMinor:result.feeMinor};
     }
     if(!('routeId' in q))return fail('invalid route mutation');
     const route=registry.routes.find(t=>t.routeId===q.routeId)??fail('unknown route');
     if(q.type==='assign'){
-      const row=projectFleet(s).find(t=>t.trainId===q.trainId)??fail('unknown train');
+      const row=projectFleet(curState).find(t=>t.trainId===q.trainId)??fail('unknown train');
       if(!['IDLE','ASSIGNED','PARKED'].includes(row.state)||row.tripId||row.jobId)fail('train not stationary');
       if(!plans.some(p=>p.route.route.id===route.routeId&&p.movement.routeSha256===route.routeSha256))fail('route has no compatible configured movement plan');
     }
-    const result=await prepareRouteMutation(graph,s.accounting,ctx,cfg.governance,{...q,expectedAccountingRevision:v.revision,expectedAccountingSha256:await accountingSnapshotHash(s.accounting,ctx)});
-    return {state:deriveState(s,{routes:result.routes,revision:checkedAdd(s.revision,1)},{kind:'other'}),feeMinor:'0'};
+    const result=await prepareRouteMutation(graph,curAcc,ctx0,cfg.governance,{...q,expectedAccountingRevision:v.revision,expectedAccountingSha256:await accountingSnapshotHash(curAcc,ctx0)});
+    return {state:deriveState(s,{routes:result.routes,accounting:curAcc,revision:checkedAdd(s.revision,1)},{kind:'other'}),feeMinor:'0'};
   }
   async function post(s:DispatchState,action:unknown,commandId:string){
     return (await applyGovernedAccountingCommand(s.accounting,src(s),cfg.governance,{expectedRevision:s.accounting.revision,expectedSources:versionMap(s),commandId,action})).accounting;
@@ -756,6 +833,62 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       }
     }else if(action.type==='repay'){
       next={...next,accounting:await post(next,{type:'repay',atSimS:at,loanId:action.loanId,amountMinor:action.amountMinor},aid)};
+    }else if(action.type==='buy-train'){
+      const cm=commerce;
+      if(!cm||cm.allowBuyTrain!=='yes')return fail('train purchase disabled');
+      if(g.stage!=='HEALTHY')fail('acquisition requires healthy company');
+      const entry=catalog.entry(action.modelId);
+      if(!('energyPerKm' in entry))return fail('powered rolling stock model required');
+      const y=fleetCheckCapacity(next,action.yardId);
+      if(y.base.companyId!==cfg.governance.companyId)fail('unowned yard');
+      if(BigInt(entry.model.purchasePriceMinor)>BigInt(a.liquidityView.availableCashMinor))fail('insufficient available cash');
+      const ref=catalog.reference(entry.model.id),{usefulLifeS,...serviceRule}=cm.serviceDefaults;
+      const operations=await appendDynamicTrain(catalog,next.operations,{train:{id:action.trainId,companyId:cfg.governance.companyId,modelId:entry.model.id,state:'PARKED',conditionBps:10000,baseId:y.base.id,routeId:null},catalogReference:ref,acquiredAtSimS:at,ageAtAcquisitionS:0,odometerM:0},{type:'configure-maintenance',trainId:action.trainId,atSimS:at,service:serviceRule,asset:{purchaseMinor:entry.model.purchasePriceMinor,residualMinor:String(BigInt(entry.model.purchasePriceMinor)/10n),usefulLifeS}});
+      const extraTrains=[...(next.extraTrains??[]),{trainId:action.trainId,catalogReference:ref,yardId:action.yardId,nodeId:y.nodeId}];
+      movement.syncRoster(extraTrains);
+      if(crewByTrain&&s.operations.policy.crew.length){
+        const fallbackCrew=s.operations.policy.crew[0]?.employeeId;
+        if(fallbackCrew)crewByTrain.set(action.trainId,{trainId:action.trainId,employeeIds:[fallbackCrew]});
+      }
+      next={...next,operations,extraTrains};
+      next={...next,accounting:await post(next,{type:'acquire-asset',atSimS:at,trainId:action.trainId},aid)};
+    }else if(action.type==='sell-train'){
+      const cm=commerce;
+      if(!cm||cm.allowSellTrain!=='yes')return fail('train sale disabled');
+      if(g.stage!=='HEALTHY')fail('train sale requires healthy company');
+      const row=fleetRow(next,action.trainId);
+      if(row.state!=='PARKED'||row.yardId===null||row.tripId||row.jobId)fail('park unassigned train at owned yard before sale');
+      if(next.routes&&inspectLicensedRoutes(next.routes).assignments.some(x=>x.trainId===action.trainId))fail('unassign train route before sale');
+      const maintAsset=findOperatingMaintenance(catalog,next.operations,action.trainId)?.asset;
+      if(!maintAsset||maintAsset.disposedAtSimS!==null)return fail('missing or already disposed train asset');
+      const bv=BigInt(maintAsset.purchaseMinor)-BigInt(maintAsset.accumulatedDepreciationMinor);
+      const proceeds=minor(String((bv>0n?bv:0n)*BigInt(cm.resaleRecoveryBps)/10000n));
+      const operations=applyOperatingEvent(catalog,next.operations,{expectedRevision:next.operations.revision,event:{type:'dispose',trainId:action.trainId,atSimS:at,proceedsMinor:proceeds}});
+      const retiredTrains=[...(next.retiredTrains??[]),action.trainId];
+      next={...next,operations,retiredTrains};
+      next={...next,accounting:await post(next,{type:'disposal',atSimS:at,trainId:action.trainId},aid)};
+    }else if(action.type==='expand-yard'){
+      const cm=commerce;
+      if(!cm||cm.allowExpandYard!=='yes')return fail('yard expansion disabled');
+      if(g.stage!=='HEALTHY')fail('yard expansion requires healthy company');
+      const y=fleet!.yard(action.yardId);
+      if(y.base.companyId!==cfg.governance.companyId)fail('unowned yard');
+      const curExtra=next.yardExtras?.[action.yardId]??0;
+      if(y.yard.capacity+curExtra+cm.yardStepCapacity>cm.maxYardCapacity)fail('yard at maximum configured capacity');
+      if(BigInt(cm.yardExpandCostMinor)>BigInt(a.liquidityView.availableCashMinor))fail('insufficient available cash');
+      const yardExtras={...(next.yardExtras??{}),[action.yardId]:curExtra+cm.yardStepCapacity};
+      next={...next,yardExtras,accounting:await post(next,{type:'yard-upgrade',atSimS:at,eventId:aid,yardId:action.yardId,costMinor:cm.yardExpandCostMinor},aid)};
+    }else if(action.type==='ipo-issue'||action.type==='ipo-trade'){
+      if(g.stage!=='HEALTHY')fail('equity action requires healthy company');
+      const eqBook=next.equity??fail('fictional equity not configured');
+      const stockBook=next.stock?inspectFictionalStockBook(next.stock):null;
+      const acctHash=await accountingSnapshotHash(next.accounting,src(next));
+      const overdueLoans=a.liquidityView.loans.filter(l=>l.status==='matured-unpaid').length;
+      const equityBasis={accountingRevision:next.accounting.revision,accountingSha256:acctHash,bookEquityMinor:a.equityMinor,payoffEquityMinor:g.payoffAdjustedEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,overdueLoans,stockRevision:stockBook?.revision??0,multiplierBps:stockBook?.multiplierBps??10000};
+      const eqEvent=action.type==='ipo-issue'?{type:'issue' as const,eventId:aid,atSimS:at,buyerId:action.buyerId,shares:action.shares,basis:equityBasis}:{type:'trade' as const,eventId:aid,atSimS:at,buyerId:action.buyerId,sellerId:action.sellerId,shares:action.shares,basis:equityBasis};
+      const equity=appendFictionalEquityEvent(eqBook,eqBook.revision,eqEvent);
+      next={...next,equity};
+      next={...next,accounting:await post(next,action.type==='ipo-issue'?{type:'equity-issue',atSimS:at,eventId:aid}:{type:'advance',atSimS:at},aid)};
     }else{
       // R31 owns recovery terms. Advance the same accounting clock first,
       // never grant a loan or alter fleet/stock liquidation from the UI.
@@ -853,7 +986,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(distance===0&&operations.policy.workforce)operations=applyOperatingEvent(catalog,operations,{expectedRevision:operations.revision,event:{type:'cancel-duty',tripId:q.tripId,atSimS:at}});
     if(distance>0){
       const segments=p.route.steps.slice(0,completed.length).map((x,i)=>({edgeId:x.edgeId,regionId:graph.regionId,trackClass:tp.trackClasses[i],distanceM:x.distanceM}));
-      const crew=crewByTrain?.get(r.trainId)??fail('missing crew assignment');
+      const crew=crewOf(s,r.trainId)??fail('missing crew assignment');
       const terminals=tp.terminals.filter(x=>q.outcome==='settled'||x.stopIndex<=stopIndex&&x.activity!=='arrival');
       operations=applyOperatingEvent(catalog,operations,{expectedRevision:operations.revision,event:{type:'trip',trip:{tripId:q.tripId,trainId:r.trainId,departureSimS:r.atSimS,arrivalSimS:actualAt,settledAtSimS:at,stopIds:p.route.route.stopIds,distanceM:distance,segments,terminals,shifts:crew.employeeIds.map((employeeId,i)=>({shiftId:q.tripId+':crew:'+i,employeeId,startSimS:r.atSimS,endSimS:actualAt})),loadFactorBps:tp.loadFactorBps}}});
     }
@@ -1330,9 +1463,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const s=current.state,accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
       const end=Number(accounting.liquidityView.simTimeS),start=Number(s.accounting.startSimS);
       const period=end>start?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(start,end-7*86400),endSimS:end}):null;
+      const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
-      try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:null,stock:null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarket(s.market):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null});
+      try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarket(s.market):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
@@ -1353,10 +1487,13 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       });
       const templates=plans.map(p=>({id:p.settings.id,serviceId:p.settings.serviceId,modelId:p.reference.modelId,origin:p.movement.origin,destination:p.movement.destination,route:p.route.route,stations:p.route.route.stopIds.map(id=>({id,name:graph.station(id).name})),durationS:p.movement.durationS,relocationYardId:fleet?.destination(p.settings.id)??null,claims:p.settings.claims,requirements:p.requirements,risks:p.settings.risks,inferences:p.route.inferences,inspection:life?terminalPolicy(p.settings.id):null}));
       const yards=(fleet?.config.yards??[]).map(y=>{
-        const base=fleet!.config.bases.find(b=>b.id===y.baseId)!,nodeId=fleet!.config.anchors.find(a=>a.baseId===base.id)!.nodeId;
-        const occupied=rows.filter(r=>r.yardId===y.id||r.inboundYardId===y.id).length;
-        const baseOccupied=rows.filter(r=>fleet!.config.yards.some(z=>z.baseId===base.id&&(z.id===r.yardId||z.id===r.inboundYardId))).length;
-        return {...y,base,nodeId,stationName:graph.station(base.stationId).name,owned:base.companyId===cfg.governance.companyId,occupied,baseOccupied};
+        const rawBase=fleet!.config.bases.find(b=>b.id===y.baseId)!,nodeId=fleet!.config.anchors.find(a=>a.baseId===rawBase.id)!.nodeId;
+        const yExtra=s.yardExtras?.[y.id]??0;
+        let bExtra=0;if(s.yardExtras)for(const z of fleet!.config.yards)if(z.baseId===rawBase.id)bExtra+=s.yardExtras[z.id]??0;
+        const base={...rawBase,capacity:rawBase.capacity+bExtra};
+        const occupied=rows.filter(r=>r.state!=='OUT_OF_SERVICE'&&(r.yardId===y.id||r.inboundYardId===y.id)).length;
+        const baseOccupied=rows.filter(r=>r.state!=='OUT_OF_SERVICE'&&fleet!.config.yards.some(z=>z.baseId===rawBase.id&&(z.id===r.yardId||z.id===r.inboundYardId))).length;
+        return {...y,capacity:y.capacity+yExtra,base,nodeId,stationName:graph.station(rawBase.stationId).name,owned:rawBase.companyId===cfg.governance.companyId,occupied,baseOccupied};
       });
       const trips=s.receipts.map(r=>{
         const closure=idx.closureByTrip.get(r.tripId)??null;
@@ -1365,7 +1502,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const postings=closure?(journalByCmd.get(closure.accountingCommandId)??[]):[];
         return {receipt:r,closure,revenue,energy,postings};
       });
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:s.routes?inspectLicensedRoutes(s.routes):null,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory});
+      const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,commerce,allowDynamicFares});
     });}
     async function advance(target:unknown,budget:unknown,expectedChecksum:unknown){
       const t=integer(target),n=limit(budget),expected=sha256(expectedChecksum);
@@ -1417,7 +1555,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const s=await verify(input),idx=getIdx(s.state),offerList=distinct(list(persistedOffer,0,cfg.maxQuotes),o=>id(o.quote.quote.id));
     const registry=Array.isArray(quotes)?{active:offerList(quotes),retired:[] as RetiredQuote[]}:object({schemaVersion:(v:unknown)=>v===2?2 as const:fail('unsupported quote registry'),active:offerList,retired:distinct(list(retiredQuote,0,MAX_RETIRED_QUOTES),r=>r.quoteId)})(quotes);
     const offers=registry.active,activeIds=new Set(offers.map(o=>o.quote.quote.id));
-    const rosterTrains=new Set(movement.roster.map(x=>x.trainId));
+    const rosterTrains=new Set([...movement.roster.map(x=>x.trainId),...(s.state.extraTrains?.map(x=>x.trainId)??[])]);
     for(const r of registry.retired){
       plan(r.templateId);
       if(activeIds.has(r.quoteId)||r.stateVersion>s.state.revision||r.issuedAtSimS>s.simTimeS||!rosterTrains.has(r.trainId))fail('invalid retired quote identity');
@@ -1439,6 +1577,6 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return controller(s,offers,registry.retired);
     } finally { finishProfile(); }
   }
-  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals})},lifecycle:life,fleet:fleet?.config??null}));
+  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{})},lifecycle:life,fleet:fleet?.config??null}));
   return Object.freeze({graph,catalog,workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});
 }

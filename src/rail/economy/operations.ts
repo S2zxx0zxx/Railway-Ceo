@@ -1113,3 +1113,21 @@ export async function appendAcquiredTrain(catalog:RollingStockCatalog,input:unkn
    ?{schemaVersion:2,revision:s.revision+1,companyId:s.companyId,policy:s.policy,opening:nextOpening,events:finalEvents,archive}
    :{schemaVersion:1,revision:s.revision+1,companyId:s.companyId,policy:s.policy,opening:nextOpening,events:finalEvents});
 }
+
+export async function appendDynamicTrain(catalog:RollingStockCatalog,input:unknown,trustedOpening:unknown,trustedConfiguration:unknown){
+ const prevNode=readOperatingNode(catalog,input),s=prevNode.book,o=opening(trustedOpening),e=configureEvent(trustedConfiguration);
+ if(e.trainId!==o.train.id||e.atSimS!==o.acquiredAtSimS)fail('dynamic train acquisition identity mismatch');
+ if(lookupOpTrain(prevNode,o.train.id)||o.train.companyId!==s.companyId||o.train.state!=='PARKED'||o.train.baseId===null||o.train.routeId!==null||o.odometerM!==0||o.ageAtAcquisitionS!==0)fail('invalid or duplicate dynamic train');
+ if(s.opening.length>=DOMAIN_MAX_LIST_SIZE)fail('operating history limit');
+ const nextOpening=[...(s.opening as Book['opening']),o].sort((a,b)=>order(a.train.id,b.train.id));
+ const nextEvents=[...(s.events as Event[]),e];
+ let archive=s.archive as DomainArchive<Event>|undefined;
+ let finalEvents=nextEvents;
+ if(finalEvents.length>=DOMAIN_COMPACT_TRIGGER){
+  const res=compactAppendLog(archive,finalEvents);
+  if(res.compacted){archive=res.archive;finalEvents=res.tail;}
+ }
+ return decodeOperatingBook(catalog,archive
+  ?{schemaVersion:2,revision:s.revision+1,companyId:s.companyId,policy:s.policy,opening:nextOpening,events:finalEvents,archive}
+  :{schemaVersion:1,revision:s.revision+1,companyId:s.companyId,policy:s.policy,opening:nextOpening,events:finalEvents});
+}

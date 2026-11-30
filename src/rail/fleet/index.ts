@@ -44,26 +44,34 @@ export function prepareFleet(graph:RailGraph,companyId:string,input:unknown){
   }
   for(const r of config.relocations)yard(r.yardId);
   const destination=(templateId:string)=>relocationMap.get(templateId)??null;
-  function capacity(rows:readonly Row[],yardId:string){
+  function capacity(rows:readonly Row[],yardId:string,yardExtras?:Readonly<Record<string,number>>){
     const y=yard(yardId);let yardCount=0,baseCount=0;
     for(const r of rows){
+      if(r.state==='OUT_OF_SERVICE')continue;
       const held=r.yardId??r.inboundYardId;
       if(held===null)continue;
       if(held===yardId)yardCount++;
       if(yards.get(held)?.baseId===y.base.id)baseCount++;
     }
-    if(yardCount>=y.yard.capacity)fail('yard capacity exhausted');
-    if(baseCount>=y.base.capacity)fail('base capacity exhausted');
+    const yExtra=yardExtras?.[yardId]??0;
+    let bExtra=0;
+    if(yardExtras)for(const z of config.yards)if(z.baseId===y.base.id)bExtra+=yardExtras[z.id]??0;
+    if(yardCount>=y.yard.capacity+yExtra)fail('yard capacity exhausted');
+    if(baseCount>=y.base.capacity+bExtra)fail('base capacity exhausted');
     return y;
   }
-  function project(starts:readonly Start[],history:readonly FleetRecord[],trips:readonly Trip[],closures:readonly Closure[],jobs:readonly Job[]){
-    if(starts.length!==config.opening.length||history.length>config.maxHistory)fail('fleet opening or history limit');
+  function project(starts:readonly Start[],history:readonly FleetRecord[],trips:readonly Trip[],closures:readonly Closure[],jobs:readonly Job[],dynamic?:{extra?:readonly {trainId:string;yardId:string;nodeId:string}[];retired?:readonly string[];yardExtras?:Readonly<Record<string,number>>}){
+    const extraCount=dynamic?.extra?.length??0;
+    if(starts.length!==config.opening.length+extraCount||history.length>config.maxHistory)fail('fleet opening or history limit');
     const rows:Row[]=[],rowByTrain=new Map<string,Row>();
     const yardOcc=new Map<string,number>(),baseOcc=new Map<string,number>();
+    const yardExtras=dynamic?.yardExtras;
+    const baseExtras=new Map<string,number>();
+    if(yardExtras)for(const z of config.yards)baseExtras.set(z.baseId,(baseExtras.get(z.baseId)??0)+(yardExtras[z.id]??0));
     const checkAndIncYard=(yardId:string)=>{
       const y=yard(yardId),yc=yardOcc.get(yardId)??0,bc=baseOcc.get(y.base.id)??0;
-      if(yc>=y.yard.capacity)fail('yard capacity exhausted');
-      if(bc>=y.base.capacity)fail('base capacity exhausted');
+      if(yc>=y.yard.capacity+(yardExtras?.[yardId]??0))fail('yard capacity exhausted');
+      if(bc>=y.base.capacity+(baseExtras.get(y.base.id)??0))fail('base capacity exhausted');
       yardOcc.set(yardId,yc+1);baseOcc.set(y.base.id,bc+1);
       return y;
     };
@@ -73,8 +81,9 @@ export function prepareFleet(graph:RailGraph,companyId:string,input:unknown){
       yardOcc.set(yardId,(yardOcc.get(yardId)??1)-1);
       if(bId)baseOcc.set(bId,(baseOcc.get(bId)??1)-1);
     };
+    const extraMap=new Map((dynamic?.extra??[]).map(e=>[e.trainId,e]));
     for(const x of [...starts].sort((a,b)=>order(a.trainId,b.trainId))){
-      const init=openingMap.get(x.trainId)??fail('missing fleet opening');
+      const init=openingMap.get(x.trainId)??extraMap.get(x.trainId)??fail('missing fleet opening');
       if(!['IDLE','ASSIGNED','PARKED','BLOCKED','OUT_OF_SERVICE'].includes(x.state))fail('unsupported opening train state');
       if(init.yardId!==null){
         const y=checkAndIncYard(init.yardId);
@@ -130,6 +139,14 @@ export function prepareFleet(graph:RailGraph,companyId:string,input:unknown){
     }
     let finishedJobs=0;for(const j of jobs)if(j.completedAtSimS!==null)finishedJobs++;
     if(started.size!==trips.length||finished.size!==closures.length||serviceStarted.size!==jobs.length||serviceFinished.size!==finishedJobs)fail('missing fleet transition evidence');
+    if(dynamic?.retired){
+      for(const tid of dynamic.retired){
+        const r=rowByTrain.get(tid);
+        if(!r||r.state!=='PARKED'||r.yardId===null||r.tripId||r.jobId)return fail('invalid retired train state');
+        decYard(r.yardId);
+        r.yardId=null;r.state='OUT_OF_SERVICE';r.routeId=null;
+      }
+    }
     return freezeResult(rows);
   }
   /** A future configuration candidate, not a replacement of an active
