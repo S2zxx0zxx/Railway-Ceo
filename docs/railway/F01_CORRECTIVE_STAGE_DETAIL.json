@@ -1,0 +1,179 @@
+{
+  "schemaVersion": 1,
+  "scope": "Independent supplemental readback of corrective run 46374225037, adds complete stage summaries omitted from F01_CORRECTIVE_READBACK.json; no acceptance change",
+  "implementationHead": "939ada03f6cdc82cd1161ceda6ffc893dddb36d3",
+  "testedMerge": "88692a5d8d62d31cf57c8876918452b393fe9126",
+  "artifactsVerified": 5,
+  "allZipCrcClean": true,
+  "sourceManifestSha256": "76e980819daa5c55e5f83dc04265e490e271d7332734c323c9dfbfe336e74585",
+  "counterIntegrity": "1117 C40 profile snapshots and 51 durable snapshots, every stage started=completed+active",
+  "fleet": [
+    {
+      "n": 100,
+      "artifact": 15356128299,
+      "profileRows": 390,
+      "lastElapsedMs": 899072.516128,
+      "budget": 256,
+      "stages": {
+        "operations.replay": {
+          "started": 8667,
+          "completed": 8667,
+          "active": 0,
+          "wallTotalMs": 13226.872020000272,
+          "cpuUserTotalUs": 13959015,
+          "cpuSystemTotalUs": 271443,
+          "sampledPeakRssBytes": 194355200,
+          "wallMinMs": 0.8752780000000939,
+          "wallMaxMs": 3.2585939999844413,
+          "sampledPeakHeapUsedBytes": 88196624
+        },
+        "accounting.replay": {
+          "started": 2096,
+          "completed": 2096,
+          "active": 0,
+          "wallTotalMs": 1334747.6998140013,
+          "cpuUserTotalUs": 1333178698,
+          "cpuSystemTotalUs": 9558749,
+          "sampledPeakRssBytes": 194457600,
+          "wallMinMs": 0.9450319999999692,
+          "wallMaxMs": 1473.886046999949,
+          "sampledPeakHeapUsedBytes": 83994336
+        },
+        "movement.reservationIndex": {
+          "started": 726,
+          "completed": 726,
+          "active": 0,
+          "wallTotalMs": 15.25391000053969,
+          "cpuUserTotalUs": 29570,
+          "cpuSystemTotalUs": 2368,
+          "sampledPeakRssBytes": 193871872,
+          "wallMinMs": 0.00526999999419786,
+          "wallMaxMs": 0.08598500001244247,
+          "sampledPeakHeapUsedBytes": 74974448
+        },
+        "aggregate.verify": {
+          "started": 75,
+          "completed": 75,
+          "active": 0,
+          "wallTotalMs": 175889.14349300013,
+          "cpuUserTotalUs": 174932800,
+          "cpuSystemTotalUs": 1491476,
+          "sampledPeakRssBytes": 193867776,
+          "wallMinMs": 1242.3123500000002,
+          "wallMaxMs": 3679.1119620000245,
+          "sampledPeakHeapUsedBytes": 72684704
+        },
+        "quote.makeOffer": {
+          "started": 100,
+          "completed": 100,
+          "active": 0,
+          "wallTotalMs": 76025.26902500005,
+          "cpuUserTotalUs": 75893722,
+          "cpuSystemTotalUs": 656924,
+          "sampledPeakRssBytes": 161320960,
+          "wallMinMs": 750.4716469999985,
+          "wallMaxMs": 788.9803849999989,
+          "sampledPeakHeapUsedBytes": 45775096
+        },
+        "dispatch.bulk": {
+          "started": 1,
+          "completed": 0,
+          "active": 1,
+          "wallTotalMs": 0,
+          "wallMinMs": null,
+          "wallMaxMs": 0,
+          "cpuUserTotalUs": null,
+          "cpuSystemTotalUs": null,
+          "sampledPeakRssBytes": 159838208,
+          "sampledPeakHeapUsedBytes": 25992056
+        }
+      }
+    },
+    {
+      "n": 1000,
+      "artifact": 15356891172,
+      "profileRows": 285,
+      "lastElapsedMs": 896745.859595,
+      "budget": 256,
+      "stages": {
+        "operations.replay": {
+          "started": 4013,
+          "completed": 4013,
+          "active": 0,
+          "wallTotalMs": 39364.7693649986,
+          "cpuUserTotalUs": 42169158,
+          "cpuSystemTotalUs": 498231,
+          "sampledPeakRssBytes": 191217664,
+          "wallMinMs": 6.067531000000031,
+          "wallMaxMs": 26.418126000004122,
+          "sampledPeakHeapUsedBytes": 96527168
+        },
+        "accounting.replay": {
+          "started": 506,
+          "completed": 506,
+          "active": 0,
+          "wallTotalMs": 855598.0857429997,
+          "cpuUserTotalUs": 859559420,
+          "cpuSystemTotalUs": 8567227,
+          "sampledPeakRssBytes": 191217664,
+          "wallMinMs": 0.8109999999978754,
+          "wallMaxMs": 5159.015944999992,
+          "sampledPeakHeapUsedBytes": 79827328
+        }
+      }
+    },
+    {
+      "n": 10000,
+      "artifact": 15355987950,
+      "profileRows": 442,
+      "lastElapsedMs": 900286.855478,
+      "budget": 256,
+      "stages": {
+        "operations.replay": {
+          "started": 8743,
+          "completed": 8743,
+          "active": 0,
+          "wallTotalMs": 883337.4912239971,
+          "cpuUserTotalUs": 952026163,
+          "cpuSystemTotalUs": 15290612,
+          "sampledPeakRssBytes": 286060544,
+          "wallMinMs": 87.96309999999994,
+          "wallMaxMs": 130.5478379999986,
+          "sampledPeakHeapUsedBytes": 182788952
+        }
+      }
+    }
+  ],
+  "durable": {
+    "artifact": 15355567715,
+    "profileRows": 51,
+    "sourceManifestRows": 69,
+    "sourceManifestSha256": "8d5cdae947495f4e5e487627aa46564e72f6db4abf111528261d0c8bb0838f7c",
+    "maxObservedPageEpochCompletedCalls": {
+      "accounting.replay": 1168,
+      "aggregate.openPersisted": 120,
+      "aggregate.verify": 130,
+      "dispatch.bulk": 1,
+      "movement.occupancy": 1,
+      "movement.reservationIndex": 167,
+      "operations.replay": 4623,
+      "persistence.decode": 84,
+      "persistence.execute": 39,
+      "persistence.idbRead": 85,
+      "persistence.initialize": 1,
+      "persistence.load": 84,
+      "persistence.publish": 36,
+      "quote.makeOffer": 116
+    },
+    "peakSampledProcessTreeRssBytes": 574902272,
+    "occupancyWallMs": 0.29999999998835847,
+    "browserPackageManifestSha256": "0a02262cc4121713f91015c23ee6d10c42f89a8a4ad66cfcea45dbd6d78e8362",
+    "browserCorePackageManifestSha256": "62b41d50841a9fda81578442b5bf10f7b6544f969ca9b7b70bc7996547294218"
+  },
+  "limitations": [
+    "Inclusive overlapping process CPU/wall; sampled endpoint memory not exclusive attribution. Unfinished bulk latency missing, zero total represents completed calls only.",
+    "Browser inner-stage CPU/RSS and worker spans unavailable; maximum observed cumulative count is not sum across page epochs. Executable hashes runner reported; binaries not independently rehashed.",
+    "No completed large fleet or 1024 partition result; no >50000 durable request acceptance. No status changes or owner gate waiver."
+  ],
+  "productionAccepted": false
+}
