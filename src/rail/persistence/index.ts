@@ -15,7 +15,7 @@ const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),x=>x.toString(16).padSta
 const bytes=(s:string)=>new TextEncoder().encode(s);
 const raw=(v:unknown)=>v;
 const dbName='railway-ceo-save-v1';
-const kinds=['quote','dispatch','bulk','settle','cancel','fleet','advance','catchup','finance','achievement'] as const;
+const kinds=['quote','dispatch','bulk','settle','cancel','fleet','advance','catchup','finance','achievement','licensed-route'] as const;
 const kind=enumeration(kinds);
 const request=object({requestId:id,kind,input:raw});
 type Request=ReturnType<typeof request>;
@@ -235,6 +235,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
         const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);break;
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
+      case 'licensed-route':result=(await c.licensedRoute(captured,checksum)).result;break;
       case 'quote':result=await c.quoteTrip(captured,checksum);break;
         case 'dispatch':result=(await c.dispatch(captured,checksum)).receipt;break;
         case 'bulk':result=(await c.bulkDispatch(captured,checksum)).results;break;
@@ -282,6 +283,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
         const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);break;
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
+      case 'licensed-route':result=(await c.licensedRoute(captured,checksum)).result;break;
       case 'quote':result=await c.quoteTrip(captured,checksum);break;
       case 'dispatch':{const {snapshot,...r}=await c.dispatch(captured,checksum);result=r;break;}
       case 'bulk':{const {snapshot,...r}=await c.bulkDispatch(captured,checksum);result=r;break;}
