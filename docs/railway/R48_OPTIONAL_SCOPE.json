@@ -78,5 +78,12 @@
     "revocation and offline independence",
     "R52 and final device/store compliance"
   ],
-  "nativeNotes": "QA Android wrapper may retain INTERNET for local WebView; no assertion of OS-wide network denial; explicit OS share export is not online social gameplay"
+  "nativeNotes": "QA Android wrapper may retain INTERNET for local WebView; no assertion of OS-wide network denial; explicit OS share export is not online social gameplay",
+  "c38": {
+    "ownerDirection": "Preserve all nine services disabled; no unauthorized activation; no blanket N/A",
+    "runtimeContract": "src/rail/optional/release-scope.json",
+    "buildGuard": "scripts/railway-c38-scope.mjs",
+    "releaseAcceptance": "PENDING",
+    "futureEnablement": "Separate explicit owner authorization, implementation and review required"
+  }
 }
