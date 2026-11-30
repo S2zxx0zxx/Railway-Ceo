@@ -212,7 +212,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   }
   async function progressionView(){
     const l=await load(await read()),f=await l.controller.inspectFinance();
-    return {view:l.view,companyId:f.companyId,missions:projectAchievements(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS),unlocks:f.governance.unlocks,events:f.progressionEvents,eventEffectsEnabled:false,onlineEnabled:false};
+    return {view:l.view,companyId:f.companyId,missions:projectAchievements(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS).map(m=>{const reward=f.governancePolicy.progression?.rewards.find(r=>r.milestoneId===m.id),claimed=!!f.governance.progression?.claimedMilestones.includes(m.id);return {...m,points:reward?.points??null,rewardClaimed:claimed,claimable:reward?m.completed&&!claimed&&f.governance.stage==='HEALTHY':m.claimable};}),earnedPoints:f.governance.progression?.earnedPoints??null,difficulty:f.governance.progression?.difficulty??null,unlocks:f.governance.unlocks,events:f.progressionEvents,eventEffectsEnabled:false,onlineEnabled:false};
   }
   async function financeView(){const l=await load(await read());return {view:l.view,finance:await l.controller.inspectFinance()};}
   async function checkManagement(input:unknown,expected:unknown){
@@ -232,7 +232,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       let result:unknown;
       switch(q.kind){        case 'achievement':{
         if(c.snapshot().pendingEvents.some(e=>e.simTimeS<=c.snapshot().simTimeS))fail('process due events before achievement claim');
-        const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);break;
+        const f=await c.inspectFinance(),q=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);if(f.governancePolicy.progression?.rewards.some(r=>r.milestoneId===q.missionId))fail('use configured earned reward command');result=q;break;
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
       case 'licensed-route':result=(await c.licensedRoute(captured,checksum)).result;break;
@@ -280,7 +280,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       }
       case 'achievement':{
         if(c.snapshot().pendingEvents.some(e=>e.simTimeS<=c.snapshot().simTimeS))fail('process due events before achievement claim');
-        const f=await c.inspectFinance();result=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);break;
+        const f=await c.inspectFinance(),q=claimAchievement(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS,captured);if(f.governancePolicy.progression?.rewards.some(r=>r.milestoneId===q.missionId))fail('use configured earned reward command');result=q;break;
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
       case 'licensed-route':result=(await c.licensedRoute(captured,checksum)).result;break;

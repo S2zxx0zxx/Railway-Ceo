@@ -53,11 +53,12 @@ const financeUpgrade=object({type:enumeration(['upgrade-capacity','hire-consulta
 const financePrepaid=object({type:enumeration(['prepay-electricity']),quantity:energyQuantity,expiresAtSimS:integer});
 const financeHire=object({type:enumeration(['hire-staff']),employeeId:id,roleId:id});
 const financeFire=object({type:enumeration(['fire-staff']),employeeId:id});
+const financeReward=object({type:enumeration(['claim-reward']),milestoneId:id});
 const financeStock=object({type:enumeration(['liquidate-stock'])});
 const financeAction=(v:unknown,p='finance action')=>{
   switch(record(v,p).type){
     case 'purchase':return financePurchase(v,p);case 'contract':return financeContract(v,p);
-    case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'liquidate-stock':return financeStock(v,p);
+    case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'liquidate-stock':return financeStock(v,p);case 'claim-reward':return financeReward(v,p);
     case 'repay':return financeRepay(v,p);case 'rescue':return financeRescue(v,p);
     case 'refinance':return financeRefinance(v,p);default:return fail('unsupported finance action');
   }
