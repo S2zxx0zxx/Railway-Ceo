@@ -2,7 +2,8 @@ name: C40 actual train fleet tiers
 on:
   pull_request:
     paths:
-      - 'tools/stress/railway-stress.ts'
+      - 'src/rail/**'
+      - 'tools/stress/**'
       - 'tests/railway-c40-scale.test.ts'
       - '.github/workflows/railway-c40-scale.yml'
   workflow_dispatch:
@@ -20,13 +21,17 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '22.23.5'
       - run: npm ci --no-audit --no-fund
       - name: Actual aggregate workload with partition replay
         run: |
           set -euo pipefail
           mkdir -p c40-evidence
+          git rev-parse HEAD >c40-evidence/source-commit.txt
+          git ls-files -z src/rail tools/stress tests/fixtures tests/railway-c40-scale.test.ts package-lock.json | xargs -0 sha256sum >c40-evidence/source-sha256.txt
+          sha256sum "$(command -v node)" >c40-evidence/node-sha256.txt
           node --version >c40-evidence/environment.txt
+          npm --version >>c40-evidence/environment.txt
           uname -a >>c40-evidence/environment.txt
           lscpu >>c40-evidence/environment.txt
           free -b >>c40-evidence/environment.txt

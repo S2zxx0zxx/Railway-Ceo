@@ -1,3 +1,4 @@
+import {beginRailwayProfile} from '../profiling';
 import { integer, checkedAdd, minor, energyQuantity, basisPoints } from '../../domain/units';
 import { object, list, distinct, id, sha256, text, version1, nullable, enumeration, record, type Decoder, type Registry } from '../../domain/validation';
 import type { SimEvent } from '../../domain/models';
@@ -320,9 +321,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return {p,tid,demand,revenue,terms,energyPlan,operations,allocationSha256:await digest(allocationKey(allocated.claims))};
   }
   async function makeOffer(s:DispatchState,at:number,q:ReturnType<typeof quoteInput>):Promise<Offer>{
+    const finishProfile=beginRailwayProfile('quote.makeOffer');
+    try {
     const v=await preview(s,at,q.trainId,q.templateId,q.quoteId);
     const envelope=await createTripQuote(graph,v.p.request,v.p.route,{id:q.quoteId,trainId:q.trainId,stateVersion:s.revision,issuedAtSimS:at,expiresAtSimS:checkedAdd(at,v.p.settings.quoteTtlS),configurationSha256,terms:v.terms});
     return freeze({templateId:q.templateId,quote:envelope,quoteSha256:envelope.quoteSha256,allocationSha256:v.allocationSha256});
+    } finally { finishProfile(); }
   }
   const events:Registry=Object.freeze({...movement.events,'fleet.command':fleetCommand,'fleet.complete':fleetCompletion,'dispatch.execute':executeInput,'dispatch.terminal':terminalEvent,'dispatch.financial-boundary':object({atSimS:integer}),'finance.command':financeCommand,'licensed-route.command':licensedCommand});
   // Only immutable configured templates may be licensed here. New geometry,
@@ -616,6 +620,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const {due}=await financialBoundary(s);return due===null?null:{simTimeS:due,kind:'dispatch.financial-boundary'};
   }});
   async function verify(input:unknown):Promise<Snapshot>{
+    const finishProfile=beginRailwayProfile('aggregate.verify');
+    try {
     const s=await scheduler.restore(input),b=s.state;
     if(b.routes){await verifyLicensedRoutes(graph,catalog,b.routes);if(b.routes.policy.companyId!==cfg.governance.companyId||inspectLicensedRoutes(b.routes).simTimeS>s.simTimeS)fail('route registry company or clock mismatch');}
     await decodeAccountingBook(b.accounting,src(b));
@@ -701,6 +707,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     }
     if(expected.size||servicePending.size)fail('missing movement or service phase');
     return s;
+    } finally { finishProfile(); }
   }
   // Keep exactly one next mandatory event in the single R32 queue. Explicit
   // resequencing of same-time ordinary events guarantees boundary first without
@@ -755,8 +762,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       });
     }
     async function bulkDispatch(input:unknown,expectedChecksum:unknown){
+      const finishProfile=beginRailwayProfile('dispatch.bulk');
+      try {
       const qs=distinct(list(command,1,cfg.maxBulk),q=>q.commandId)(input),expected=sha256(expectedChecksum);
-      return serial(async()=>{
+      return await serial(async()=>{
         cas(expected);const base=current;
         const train=(q:typeof qs[number])=>base.state.receipts.find(r=>r.commandId===q.commandId)?.trainId??issued.get(q.quoteId)?.quote.quote.trainId??'~';
         qs.sort((a,b)=>cmp(train(a),train(b))||cmp(a.commandId,b.commandId));
@@ -764,6 +773,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         for(const q of qs){try{const out=await run(current,q,base);current=out.snapshot;results.push({commandId:q.commandId,ok:true as const,receipt:out.receipt,replayed:out.replayed});}catch(e){results.push({commandId:q.commandId,ok:false as const,reason:reason(e)});}}
         return freeze({snapshot:current,results});
       });
+      } finally { finishProfile(); }
     }
     async function terminal(input:unknown,expectedChecksum:unknown,outcome:'settled'|'cancelled'){
       const q=terminalCommand(input),expected=sha256(expectedChecksum);
@@ -901,6 +911,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   // R39 calls this ONLY after verifying the authenticated local save envelope.
   // The caller must never pass untrusted imported quote digests as authority.
   async function openPersisted(input:unknown,quotes:unknown){
+    const finishProfile=beginRailwayProfile('aggregate.openPersisted');
+    try {
     const s=await verify(input),offers=distinct(list(persistedOffer,0,cfg.maxQuotes),o=>id(o.quote.quote.id))(quotes);
     for(const o of offers){
       const p=plan(o.templateId),q=o.quote.quote;
@@ -915,6 +927,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       }
     }
     return controller(s,offers);
+    } finally { finishProfile(); }
   }
   const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals})},lifecycle:life,fleet:fleet?.config??null}));
   return Object.freeze({graph,catalog,workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});

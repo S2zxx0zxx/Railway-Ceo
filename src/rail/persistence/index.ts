@@ -1,3 +1,4 @@
+import {beginRailwayProfile} from '../profiling';
 import Dexie,{type Table} from 'dexie';
 import {integer,checkedAdd} from '../../domain/units';
 import {object,list,distinct,id,sha256,nullable,enumeration,record,text} from '../../domain/validation';
@@ -122,7 +123,10 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   if(offline?.autoSettleArrivals&&!runtime.supportsLifecycle)fail('automatic settlement requires R35 lifecycle');
   const db=new RailwayDB(options.databaseName??dbName),slot=(s:'active'|'mirror')=>companyId+':'+s;
   async function read():Promise<Read>{
-    return db.transaction('r',db.heads,db.slots,db.keys,async()=>({head:await db.heads.get(companyId),active:await db.slots.get(slot('active')),mirror:await db.slots.get(slot('mirror')),key:await db.keys.get(companyId)}));
+    const finishProfile=beginRailwayProfile('persistence.idbRead');
+    try {
+    return await db.transaction('r',db.heads,db.slots,db.keys,async()=>({head:await db.heads.get(companyId),active:await db.slots.get(slot('active')),mirror:await db.slots.get(slot('mirror')),key:await db.keys.get(companyId)}));
+    } finally { finishProfile(); }
   }
   function checkHead(r:Read){if(!r.head||!r.key||r.key.companyId!==companyId)fail('no trusted save head or installation key');const h=headDecoder(r.head);if(h.companyId!==companyId)fail('wrong company head');return {head:h,key:validKey((r.key??fail('missing installation key')).key)};}
   const archiveKey=(hash:string)=>companyId+':'+hash;
@@ -142,6 +146,8 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     return history;
   }
   async function decode(r:Read,s:unknown,supplied?:ReadonlyMap<string,ArchiveRow>){
+    const finishProfile=beginRailwayProfile('persistence.decode');
+    try {
     const {head,key}=checkHead(r),seal=sealDecoder(s);
     if(seal.tag!==head.tag)fail('not latest committed save');
     const body=await decodeRailwaySave(seal,key,limits);
@@ -153,9 +159,12 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     // A committed dispatch/terminal/fleet result is bound by the actual domain
     // history; the durable wrapper journal adds identity for quote/bulk/advance.
     return {body,seal,controller,history};
+    } finally { finishProfile(); }
   }
   const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(body.journal.length>=limits.maxJournalEntries?{journalCheckpointRequired:true}:{}),...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
   async function load(r:Read):Promise<Loaded>{
+    const finishProfile=beginRailwayProfile('persistence.load');
+    try {
     checkHead(r);
     let active:Awaited<ReturnType<typeof decode>>|undefined,mirror:Awaited<ReturnType<typeof decode>>|undefined;
     try{if(r.active?.key===slot('active'))active=await decode(r,r.active.seal);}catch{/* explicit mirror recovery, never older history */}
@@ -163,9 +172,12 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     const x=active??mirror??fail('no valid latest copy; authenticated export required');
     if(active&&mirror&&!same(active.seal,mirror.seal))fail('divergent authenticated latest copies');
     return {read:r,...x,view:viewFor(x.body,x.seal,x.controller,!active||!mirror)};
+    } finally { finishProfile(); }
   }
   function checkExpected(v:View,e:unknown){const c=cursor(e);if(c.revision!==v.revision||c.tag!==v.tag)fail('STALE_DURABLE_REVISION');}
   async function publish(before:Read,body:CurrentBody,seal:SealedRailwaySave,archives:ArchiveRow[]=[]){
+    const finishProfile=beginRailwayProfile('persistence.publish');
+    try {
     await db.transaction('rw',db.heads,db.slots,db.keys,db.archives,async()=>{
       const h=await db.heads.get(companyId),a=await db.slots.get(slot('active')),m=await db.slots.get(slot('mirror')),k=await db.keys.get(companyId);
       if(!k||!same(h,before.head)||!same(a,before.active)||!same(m,before.mirror))fail('STALE_DURABLE_REVISION');
@@ -174,6 +186,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       await db.slots.put({key:slot('mirror'),seal});
       await db.heads.put({companyId,revision:body.revision,tag:seal.tag});
     });
+    } finally { finishProfile(); }
   }
   const bodyFor=(l:Loaded,snapshot:unknown,quotes:unknown,journal:Journal[],clock?:OfflineClock):CurrentBody=>{
     const base:Body={format:'railway-ceo-save',schemaVersion:2,companyId,configurationSha256,revision:checkedAdd(l.body.revision,1),previousTag:l.seal.tag,limits,snapshot,quotes,journal};
@@ -184,6 +197,8 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   async function recoveryCursor(){const {head}=checkHead(await read());return {revision:head.revision,tag:head.tag};}
   async function presence(){const r=await read();return !r.head&&!r.active&&!r.mirror&&!r.key?'absent' as const:r.head&&r.key&&(r.active||r.mirror)?'present' as const:'incomplete' as const;}
   async function initialize(start:unknown,seed:unknown,opening:unknown):Promise<View>{
+    const finishProfile=beginRailwayProfile('persistence.initialize');
+    try {
     const c=await runtime.initialize(start,seed,opening),key=await createRailwaySaveKey();
     const body:Body={format:'railway-ceo-save',schemaVersion:2,companyId,configurationSha256,revision:1,previousTag:null,limits,snapshot:c.snapshot(),quotes:[],journal:[]};
     const seal=await sealRailwaySave(body,key);
@@ -195,6 +210,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       await db.heads.add({companyId,revision:1,tag:seal.tag});
     });
     return {revision:1,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired:false};
+    } finally { finishProfile(); }
   }
   async function open():Promise<View>{
     const l=await load(await read());
@@ -248,6 +264,8 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     }catch(e){return {ok:false as const,reason:e instanceof Error?e.message:String(e)};}
   }
   async function execute(input:unknown,expected:unknown){
+    const finishProfile=beginRailwayProfile('persistence.execute');
+    try {
     const q:Request=request(input),payload=fingerprint(q.input),captured:unknown=JSON.parse(payload),expectedCursor=cursor(expected);
     if(payload.length>1000000)fail('command payload limit');
     const l=await load(await read());
@@ -299,6 +317,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     await runtime.openPersisted(body.snapshot,body.quotes);
     await publish(l.read,body,seal);
     return {view:viewFor(body,seal,c),result,committedRevision:revision,replayed:false};
+    } finally { finishProfile(); }
   }
   /** Explicit lossless checkpoint. Old requests remain authoritative, including
    * their exact results. No economic state, quote, clock or domain receipt changes.

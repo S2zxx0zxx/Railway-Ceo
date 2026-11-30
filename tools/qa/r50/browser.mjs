@@ -1,10 +1,31 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
-import {mkdirSync,writeFileSync} from 'node:fs';
+import {execFileSync} from 'node:child_process';
+import {mkdirSync,writeFileSync,appendFileSync} from 'node:fs';
 const b=await chromium.launch({headless:true}),ctx=await b.newContext(),p=await ctx.newPage(),errors=[],external=[];
 ctx.on('request',r=>{const u=new URL(r.url());if(['http:','https:'].includes(u.protocol)&&u.origin!=='http://127.0.0.1:4190')external.push(r.url());});
 p.on('pageerror',e=>errors.push(String(e)));mkdirSync('r50-durable-evidence',{recursive:true});
-const call=(name,...args)=>p.evaluate(([k,a])=>r50Qa[k](...a),[name,args]),backup=()=>call('export'),read=()=>call('read');
+const profiling=process.env.F01_PROFILE==='1';
+const cdp=profiling?await ctx.newCDPSession(p):null;if(cdp)await cdp.send('Performance.enable');
+function processTreeSample(){
+ // Linux runner: CPU ticks and RSS for live browser/driver descendants;
+ // endpoint samples, shared pages may be double-counted, not renderer-exclusive.
+ const rows=execFileSync('ps',['-eo','pid=,ppid=,rss=,times='],{encoding:'utf8'}).trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
+ const ids=new Set([process.pid]);for(let i=0;i<rows.length;i++){let changed=false;for(const [pid,ppid] of rows)if(ids.has(ppid)&&!ids.has(pid)){ids.add(pid);changed=true;}if(!changed)break;}
+ const descendants=rows.filter(([pid])=>pid!==process.pid&&ids.has(pid));
+ return {rssBytes:descendants.reduce((n,r)=>n+r[2]*1024,0),cpuSeconds:descendants.reduce((n,r)=>n+r[3],0),processes:descendants.length};
+}
+const rawCall=(name,...args)=>p.evaluate(([k,a])=>r50Qa[k](...a),[name,args]);
+const call=async(name,...args)=>{
+ if(!profiling)return rawCall(name,...args);
+ const started=performance.now(),before=processTreeSample(),metricsBefore=await cdp.send('Performance.getMetrics');
+ try{return await rawCall(name,...args);}finally{
+  const wallMs=performance.now()-started,after=processTreeSample(),metricsAfter=await cdp.send('Performance.getMetrics');
+  const value=(m,n)=>m.metrics.find(x=>x.name===n)?.value??null;
+  const a=value(metricsBefore,'TaskDuration'),z=value(metricsAfter,'TaskDuration');
+  appendFileSync('r50-durable-evidence/f01-profile.jsonl',JSON.stringify({command:name,wallMs,processTreeBefore:before,processTreeAfter:after,rendererTaskSeconds:a===null||z===null||z<a?null:z-a,rendererHeapBytes:value(metricsAfter,'JSHeapUsedSize'),pageStages:await rawCall('profile')})+'\n');
+ }
+},backup=()=>call('export'),read=()=>call('read');
 const samples=[];
 try{
  await p.goto('http://127.0.0.1:4190/');await p.locator('body[data-cache-ready="yes"]').waitFor();

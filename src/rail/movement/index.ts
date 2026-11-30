@@ -1,3 +1,4 @@
+import {beginRailwayProfile} from '../profiling';
 import { integer, checkedAdd } from '../../domain/units';
 import { id, object, list, distinct, version1, sha256, type Decoder, type Registry } from '../../domain/validation';
 import type { SimEvent } from '../../domain/models';
@@ -130,6 +131,8 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   // Per-resource/lane interval index. Sorting validates all conflicts, including
   // historical records, without quadratic pairwise validation.
   function index(rows:readonly Trip[]){
+    const finishProfile=beginRailwayProfile('movement.reservationIndex');
+    try {
     const groups=new Map<string,Window[]>();
     for(const t of rows)for(const w of windows(t)){
       const k=JSON.stringify([w.resourceId,w.lane]);const group=groups.get(k)??[];group.push(w);groups.set(k,group);
@@ -139,6 +142,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       for(let i=1;i<group.length;i++)if(overlap(group[i-1],group[i]))fail('track or node capacity conflict');
     }
     return groups;
+    } finally { finishProfile(); }
   }
   const decodeInternal=(input:unknown,path='movement book',fleet=false):MovementBook=>{
     const b=bookDecoder(input,path);
@@ -234,6 +238,8 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   /** Pure observation of the aggregate's already authenticated movement
    * state and authoritative simulation clock. No second scheduler. */
   function projectFleet(input:unknown,atInput:unknown){
+    const finishProfile=beginRailwayProfile('movement.occupancy');
+    try {
     const state=decodeFleetBook(input),simTimeS=integer(atInput);
     for(const t of state.trips){
       const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
@@ -257,6 +263,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const reservations=s.state.trips.flatMap(t=>windows(t).map((w,i)=>({...w,tripId:t.tripId,phaseIndex:i}))).filter(w=>w.end>s.simTimeS);
     const occupied=reservations.filter(w=>w.start<=s.simTimeS&&s.state.trips.some(t=>t.tripId===w.tripId&&t.phaseIndex===w.phaseIndex));
     return freeze({simTimeS:s.simTimeS,trips,reservations,occupied});
+    } finally { finishProfile(); }
   }
   async function inspect(input:unknown){const s=await restore(input);return projectFleet(s.state,s.simTimeS);}
   /** Derive a canonical consumed phase prefix. Distances and running/idle
