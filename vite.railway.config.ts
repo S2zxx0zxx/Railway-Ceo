@@ -5,7 +5,10 @@ import {resolve,relative,sep} from 'node:path';
 import {createHash} from 'node:crypto';
 const stress=process.env.R50_QA==='1',qa=stress||process.env.R47_QA==='1',buildId=process.env.R47_BUILD_ID??'development';
 if(!/^[a-z0-9-]{1,48}$/.test(buildId))throw Error('Invalid build ID');
-const out=resolve(stress?'r50-qa-dist':qa?'r47-qa-dist':'railway-dist');
+const candidate=process.env.RAILWAY_UNSIGNED_CANDIDATE==='1';if(candidate&&qa)throw Error('C43 candidate cannot use QA');
+const candidateIdentity=candidate?await (await import('./scripts/railway-c43-identity.mjs')).preflight():null;
+if(candidate&&!process.env.RAILWAY_CANDIDATE_OUT)throw Error('C43 isolated output required');
+const out=resolve(candidate?process.env.RAILWAY_CANDIDATE_OUT!:stress?'r50-qa-dist':qa?'r47-qa-dist':'railway-dist');
 async function walk(dir:string):Promise<string[]>{const result:string[]=[];for(const e of await readdir(dir,{withFileTypes:true})){const p=resolve(dir,e.name);if(e.isDirectory())result.push(...await walk(p));else if(e.isFile())result.push(p);else throw Error('Unexpected build entry');}return result;}
 function offline():Plugin{return {name:'railway-isolated-offline',apply:'build',enforce:'post',async closeBundle(){
  const {stageSecurityEvidence}=await import('./scripts/railway-c42-security.mjs');await stageSecurityEvidence(out);
@@ -14,10 +17,10 @@ function offline():Plugin{return {name:'railway-isolated-offline',apply:'build',
  const {stageDisabledScope}=await import('./scripts/railway-c38-scope.mjs');await stageDisabledScope(out);
  const {stageApprovedArt}=await import('./scripts/railway-c36-art.mjs');await stageApprovedArt(out);
  const {writeRailwayNotices}=await import('./scripts/railway-r51-notices.mjs');await writeRailwayNotices(out);
- await writeFile(resolve(out,'build-id.json'),JSON.stringify({buildId,qa}));
+ await writeFile(resolve(out,'build-id.json'),JSON.stringify({buildId,qa,...(candidateIdentity?{candidate:true,appId:candidateIdentity.appId,versionCode:candidateIdentity.versionCode,versionName:candidateIdentity.versionName}:{})}));
  // QA icons are generated locally by the build helper; no final brand asserted.
  if(qa){const {qaIcon}=await import('./tools/qa/r47/icon.mjs');for(const n of [192,512])await writeFile(resolve(out,'qa-icon-'+n+'.png'),qaIcon(n));}
- await writeFile(resolve(out,'railway.webmanifest'),JSON.stringify({name:qa?'Railway QA only':'Railway development shell',short_name:qa?'Rail QA':'Railway',id:'./railway-guest',start_url:'./',scope:'./',display:'standalone',orientation:'portrait',background_color:'#211513',theme_color:'#211513',icons:qa?[192,512].map(n=>({src:'qa-icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})):[]}));
+ await writeFile(resolve(out,'railway.webmanifest'),JSON.stringify({name:candidateIdentity?.appName??(qa?'Railway QA only':'Railway development shell'),short_name:candidateIdentity?.appName??(qa?'Rail QA':'Railway'),id:'./railway-guest',start_url:'./',scope:'./',display:'standalone',orientation:'portrait',background_color:'#211513',theme_color:'#211513',icons:qa?[192,512].map(n=>({src:'qa-icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})):[]}));
  const paths=(await walk(out)).sort(),hash=createHash('sha256'),files:string[]=[];
  for(const p of paths){const name=relative(out,p).split(sep).join('/');if(name==='railway-sw.js')continue;hash.update(name+'\0');hash.update(await readFile(p));files.push('./'+name);}
  const version=hash.digest('hex');
