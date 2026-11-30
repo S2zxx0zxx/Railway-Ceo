@@ -21,11 +21,11 @@ jobs:
           node-version: '22.23.5'
       - run: npm ci --no-audit --no-fund
       - run: VITE_F01_PROFILE=1 R50_QA=1 R47_BUILD_ID=r50 npm exec vite -- build --config vite.railway.config.ts
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: |
           set -euo pipefail
           mkdir -p r50-durable-evidence
+          node tools/stress/capture-environment.mjs r50-durable-evidence
           python -m http.server 4190 --bind 127.0.0.1 --directory r50-qa-dist >/tmp/r50-http.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4190/ >/dev/null && break; sleep 1; done

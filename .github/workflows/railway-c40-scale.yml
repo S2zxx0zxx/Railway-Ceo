@@ -27,6 +27,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p c40-evidence
+          node tools/stress/capture-environment.mjs c40-evidence
           git rev-parse HEAD >c40-evidence/source-commit.txt
           git ls-files -z src/rail tools/stress tests/fixtures tests/railway-c40-scale.test.ts package-lock.json | xargs -0 sha256sum >c40-evidence/source-sha256.txt
           sha256sum "$(command -v node)" >c40-evidence/node-sha256.txt

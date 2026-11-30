@@ -1,4 +1,5 @@
 import {beginRailwayProfile} from '../profiling';
+import {immutableReplayCache} from '../immutable-replay';
 // R29 E22/E23. Source-backed pure accounting candidates; no raw posting/mint API.
 import { decodeJournalEntry, type JournalEntry } from '../../domain/models';
 import { integer, minor, signedMinor, seconds } from '../../domain/units';
@@ -404,13 +405,18 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
 export async function createAccountingBook(openingCashMinor:unknown,startSimS:unknown,policy:unknown,c:AccountingSources):Promise<AccountingBook>{
   return decodeAccountingBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy,transactions:[]},c);
 }
-export async function decodeAccountingBook(input:unknown,c:AccountingSources):Promise<AccountingBook>{return freeze((await replay(book(input),sources(c))).book);}
-export async function inspectAccountingBook(input:unknown,c:AccountingSources){return freeze((await replay(book(input),sources(c))).view);}
+const cachedReplay=immutableReplayCache<ReadonlyTree<Awaited<ReturnType<typeof replay>>>>();
+function validatedReplay(input:unknown,c:AccountingSources){
+  return cachedReplay(c.catalog,[input,c.demand,c.revenue,c.energy,c.operations,c.incentives,c.market,c.equity,c.routes],
+    async()=>freeze(await replay(book(input),sources(c),undefined,true)));
+}
+export async function decodeAccountingBook(input:unknown,c:AccountingSources):Promise<AccountingBook>{return (await validatedReplay(input,c)).book;}
+export async function inspectAccountingBook(input:unknown,c:AccountingSources){return (await validatedReplay(input,c)).view;}
 /** R31 opt-in timeline, generated only from validated R29 replay.
  * Before = after the automatic R28 clock advance but before the action.
  * After = committed candidate effect. Never trusts externally supplied metrics. */
 export async function inspectAccountingTimeline(input:unknown,c:AccountingSources){
-  const x=await replay(book(input),sources(c),undefined,true);
+  const x=await validatedReplay(input,c);
   return freeze({book:x.book,initial:x.initial??fail('missing initial snapshot'),timeline:x.timeline,view:x.view});
 }
 export async function applyAccountingCommand(input:unknown,c:AccountingSources,cmd:unknown):Promise<AccountingBook>{

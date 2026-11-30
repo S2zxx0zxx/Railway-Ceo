@@ -8,6 +8,8 @@ ctx.on('request',r=>{const u=new URL(r.url());if(['http:','https:'].includes(u.p
 p.on('pageerror',e=>errors.push(String(e)));mkdirSync('r50-durable-evidence',{recursive:true});
 const profiling=process.env.F01_PROFILE==='1';
 const cdp=profiling?await ctx.newCDPSession(p):null;if(cdp)await cdp.send('Performance.enable');
+const trace=profiling?await b.newBrowserCDPSession():null;
+if(trace){writeFileSync('r50-durable-evidence/browser-trace.json','');await trace.send('Tracing.start',{categories:'devtools.timeline,blink.user_timing,disabled-by-default-v8.cpu_profiler',transferMode:'ReturnAsStream'});}
 function processTreeSample(identifyExecutables=false){
  // Linux runner: CPU ticks and RSS for live browser/driver descendants;
  // endpoint samples, shared pages may be double-counted, not renderer-exclusive.
@@ -63,4 +65,12 @@ try{
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  const report={trains:8,settlements:8,journalEntries:32,sealPayloadBytes:Buffer.byteLength(full.payload),workerWakeMs:samples,elapsedMs:performance.now()-t,checksum:JSON.parse(full.payload).snapshot.checksum,offlineReload:true,limitRejected:true,idempotentAtLimit:true,competingWriters:8,staleRejected:7,mirrorRecovered:true,externalRequests:0};
  writeFileSync('r50-durable-evidence/durable.json',JSON.stringify(report,null,2)+'\n');console.log('R50_DURABLE PASS '+JSON.stringify(report));
-}finally{await ctx.close();await b.close();}
+}finally{
+ if(trace){
+  const completed=new Promise(resolve=>trace.once('Tracing.tracingComplete',resolve));await trace.send('Tracing.end');
+  const {stream}=await completed;let eof=false;
+  while(!eof){const chunk=await trace.send('IO.read',{handle:stream});appendFileSync('r50-durable-evidence/browser-trace.json',chunk.base64Encoded?Buffer.from(chunk.data,'base64'):chunk.data);eof=chunk.eof;}
+  await trace.send('IO.close',{handle:stream});await trace.detach();
+ }
+ await ctx.close();await b.close();
+}

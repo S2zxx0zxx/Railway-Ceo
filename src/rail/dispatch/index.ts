@@ -203,7 +203,16 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
   const tripId=async(quoteId:string)=>'r34:trip:'+await digest({configurationSha256,quoteId});
   const accountingId=async(commandId:string)=>'r34:dispatch:'+await digest({configurationSha256,commandId});
+  // Only internal scheduler states are deeply frozen. Reuse a successful
+  // projection for that exact state; a new command/restore has a new identity.
+  const financialBoundaries=new WeakMap<DispatchState,ReturnType<typeof calculateFinancialBoundary>>();
   async function financialBoundary(s:DispatchState){
+    if(!Object.isFrozen(s))return calculateFinancialBoundary(s);
+    const prior=financialBoundaries.get(s);if(prior)return prior;
+    const next=calculateFinancialBoundary(s);financialBoundaries.set(s,next);
+    try{return await next;}catch(error){if(financialBoundaries.get(s)===next)financialBoundaries.delete(s);throw error;}
+  }
+  async function calculateFinancialBoundary(s:DispatchState){
     const [g,a]=await Promise.all([evaluateSolvency(s.accounting,src(s),cfg.governance),inspectAccountingBook(s.accounting,src(s))]);
     let due=g.nextActionDueSimS;
     for(const x of a.liquidityView.loans)if(x.status==='active')due=due===null?x.loan.maturityS:Math.min(due,x.loan.maturityS);

@@ -1,4 +1,5 @@
 import {beginRailwayProfile} from '../profiling';
+import {deeplyImmutable} from '../immutable-replay';
 // R25 E12–E14: original, scenario-configured operating cost and wear contracts.
 // No actual railway tariffs, employee wages or calibrated wear constants.
 import { decodeOwnedTrain, decodeServiceJob } from '../../domain/models';
@@ -402,11 +403,23 @@ function replay(catalog:RollingStockCatalog,input:unknown){
 export function createOperatingBook(catalog:RollingStockCatalog,companyId:unknown,policyInput:unknown,openingInput:unknown):OperatingBook{
   return decodeOperatingBook(catalog,{schemaVersion:1,revision:0,companyId,policy:policyInput,opening:openingInput,events:[]});
 }
-export function decodeOperatingBook(catalog:RollingStockCatalog,input:unknown):OperatingBook{return freeze(replay(catalog,input).book);}
-export function inspectOperatingBook(catalog:RollingStockCatalog,input:unknown){return freeze(replay(catalog,input).view);}
+// Only read projections are memoized. Append paths retain their fresh mutable
+// replay workspace and never mutate a shared projection or accept a checkpoint.
+const operatingProjections=new WeakMap<RollingStockCatalog,WeakMap<object,ReturnType<typeof replay>>>();
+function readOperating(catalog:RollingStockCatalog,input:unknown){
+ let cache=operatingProjections.get(catalog);
+ if(!cache){cache=new WeakMap();operatingProjections.set(catalog,cache);}
+ const key=input!==null&&typeof input==='object'&&deeplyImmutable(input)?input:null;
+ const prior=key?cache.get(key):undefined;if(prior)return prior;
+ const result=replay(catalog,input);freeze(result.book);freeze(result.view);
+ cache.set(result.book,result);if(key)cache.set(key,result);
+ return result;
+}
+export function decodeOperatingBook(catalog:RollingStockCatalog,input:unknown):OperatingBook{return readOperating(catalog,input).book;}
+export function inspectOperatingBook(catalog:RollingStockCatalog,input:unknown){return readOperating(catalog,input).view;}
 /** Explicit simulation-time gate for R34 dispatch. Never unlock on clock alone. */
 export function inspectMaintenanceAvailability(catalog:RollingStockCatalog,input:unknown,trainId:unknown,atSimS:unknown){
-  const q=replay(catalog,input),t=q.trains.get(id(trainId))??fail('unknown owned train'),at=seconds(atSimS);
+  const q=readOperating(catalog,input),t=q.trains.get(id(trainId))??fail('unknown owned train'),at=seconds(atSimS);
   if(at<Math.max(q.lastSettlement,t.lastActivitySimS))fail('availability time before current history');
   return availability(t,q.rules.get(t.opening.train.modelId)!,at);
 }
