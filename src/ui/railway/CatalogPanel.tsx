@@ -1,5 +1,5 @@
 import {useState,type ReactNode} from 'react';
-import {TrainFront} from 'lucide-react';
+import {ModelArtwork} from './ModelArtwork';
 import {catalogCard,stockCategory,catalogReferenceKey,type CatalogIdentity,type StockCategory} from '../../rail/catalog/presentation';
 import type {CatalogEntry} from '../../rail/catalog';
 const categories:readonly StockCategory[]=['diesel','electric','steam','dual','passenger-coach','freight-wagon'];
@@ -21,7 +21,7 @@ export function RailwayCatalogPanel({models,identity,preview}:{models:readonly C
    <label>Preview model<select value={key(entry)} onChange={e=>setSelected(e.target.value)}>{visible.map(x=><option key={key(x)} value={key(x)}>{x.name}</option>)}</select></label>
    <section className="rf-sub" aria-label="Model specifications">
     <h3>{entry.name}</h3>
-    {preview?preview(entry):<div className="rf-pair"><TrainFront size={36} aria-hidden="true"/><span>Model artwork pending visual approval</span></div>}
+    {preview?preview(entry):<ModelArtwork key={card.key} reference={card.reference} name={entry.name}/>}
     <p>{card.identity==='fictional'?'Fictional / game-balanced model':'Real-reference model with field-level review'} · {card.category}</p>
     {card.rows.map(x=><div key={x.field} className="rf-pair"><span>{x.label}<small style={{display:'block'}}>{x.classification==='verified-fact'?'Reviewed fact: '+x.evidenceId:'Game-balanced'}</small></span><strong>{x.value}</strong></div>)}
     <details><summary>Model identity and provenance</summary><p>Model: {card.reference.modelId} · revision {card.reference.modelRevision}</p><p>Catalogue: {card.reference.catalogId} · revision {card.reference.catalogRevision}</p><code>{card.reference.catalogSha256}</code><p>Source: {card.source.sourceId} · {card.source.sourceVersion}</p><p>License record: {card.source.license}</p><p>{card.source.qualityFlags.join(', ')}</p></details>

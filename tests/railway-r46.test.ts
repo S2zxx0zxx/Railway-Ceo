@@ -26,3 +26,10 @@ describe('R46 catalogue presentation uses the R12 authority',()=>{
   expect(c.category).toBe('passenger-coach');expect(c.rows.some(x=>x.field==='traction'||x.field==='rangeM'||x.field==='energyPerKm')).toBe(false);
  });
 });
+
+import {resolveModelArt,decodeArtManifest,verifyArtworkBytes} from '../src/rail/catalog/artwork';
+it('C36 refuses unapproved or mismatched model artwork and verifies byte identity',async()=>{const {catalog}=await fixture(),reference=catalog.reference(catalog.snapshot().entries[0].model.id);
+ const bytes=new Uint8Array([82,73,70,70,4,0,0,0,87,69,66,80]);const hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');
+ const row={assetId:'sample',reference,sourceSha256:'a'.repeat(64),creator:'synthetic test',license:'test only',rightsEvidence:'test',approvalId:'test',disposition:'APPROVED_RELEASE',primary:{sha256:hash,bytes:12,width:10,height:10},fallback:{sha256:'b'.repeat(64),bytes:12,width:5,height:5}};
+ const manifest={schemaVersion:1,assets:[row]};expect(resolveModelArt(manifest,reference)?.assetId).toBe('sample');expect(resolveModelArt(manifest,{...reference,modelRevision:reference.modelRevision+1})).toBeNull();expect(()=>decodeArtManifest({...manifest,assets:[{...row,disposition:'PENDING_OWNER'}]})).toThrow();await verifyArtworkBytes(bytes,row.primary);await expect(verifyArtworkBytes(bytes,row.fallback)).rejects.toThrow('hash mismatch');
+});
