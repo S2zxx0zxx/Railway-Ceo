@@ -36,7 +36,6 @@ jobs:
       - name: Obtain matching actual web reference
         run: |
           set -euo pipefail
-          npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
           npx playwright install --with-deps chromium
           python -m http.server 4180 --bind 127.0.0.1 --directory r40-qa-dist >/tmp/r40-qa-http.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT

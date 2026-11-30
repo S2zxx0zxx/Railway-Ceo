@@ -95,6 +95,11 @@ export type Offer={templateId:string;quote:QuoteEnvelope;quoteSha256:string;allo
 export type DispatchSnapshot=SchedulerSnapshot<DispatchState>;
 type Snapshot=DispatchSnapshot;
 const persistedOffer=object({templateId:id,quote:(v:unknown)=>record(v,'quote') as unknown as QuoteEnvelope,quoteSha256:sha256,allocationSha256:sha256});
+// Retired terms remain in the durable request journal/dispatch receipt. This
+// compact authenticated identity prevents reissuing an old ID after expiry.
+const retiredQuote=object({quoteId:id,templateId:id,trainId:id,stateVersion:integer,issuedAtSimS:integer,quoteSha256:sha256});
+type RetiredQuote=ReturnType<typeof retiredQuote>;
+const MAX_RETIRED_QUOTES=100000;
 const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision,...(s.routes?{routes:s.routes.revision}:{}),...(s.market?.config.procurementPolicy?{market:s.market.revision}:{})});
 const sortedIds=(xs:readonly string[])=>[...xs].sort(cmp);
 const allocationKey=(claims:DemandBook['trips'][number]['claims'])=>claims.map(c=>({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:c.alightIndex,requested:c.requested,allocated:c.allocated,unmet:c.unmet}));
@@ -732,15 +737,29 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const remove=[...old,...ordinary];let out=remove.length?await scheduler.cancel(s,remove.map(e=>e.id)):s;
     return scheduler.enqueue(out,[{kind:'dispatch.financial-boundary',simTimeS:due,payload:{atSimS:due}},...ordinary.map(e=>({kind:e.kind,simTimeS:e.simTimeS,payload:e.payload}))]);
   }
-  function controller(initial:Snapshot,restored:Offer[]=[]){
+  function controller(initial:Snapshot,restored:Offer[]=[],retiredInput:RetiredQuote[]=[]){
     let current=initial,tail:Promise<unknown>=Promise.resolve();
     const issued=new Map<string,Offer>(restored.map(o=>[o.quote.quote.id,o]));
+    const retired=new Map(retiredInput.map(r=>[r.quoteId,r]));
+    function maintainQuotes(){
+      const consumed=new Map(current.state.receipts.map(r=>[r.quoteId,r]));
+      for(const [key,o] of issued){
+        if(consumed.has(key)){issued.delete(key);continue;}
+        if(o.quote.quote.stateVersion!==current.state.revision||o.quote.quote.expiresAtSimS<=current.simTimeS){
+          if(!retired.has(key)&&retired.size>=MAX_RETIRED_QUOTES)fail('retired quote identity limit; preserve history');
+          retired.set(key,retiredQuote({quoteId:key,templateId:o.templateId,trainId:o.quote.quote.trainId,stateVersion:o.quote.quote.stateVersion,issuedAtSimS:o.quote.issuedAtSimS,quoteSha256:o.quoteSha256}));issued.delete(key);
+        }
+      }
+    }
     function serial<T>(fn:()=>Promise<T>):Promise<T>{const run=tail.then(fn);tail=run.then(()=>undefined,()=>undefined);return run;}
     function cas(value:unknown){if(sha256(value)!==current.checksum)fail('STALE_SNAPSHOT');}
     async function quoteTrip(input:unknown,expectedChecksum:unknown){
       const q=quoteInput(input),expected=sha256(expectedChecksum);
       return serial(async()=>{
-        cas(expected);const old=issued.get(q.quoteId);
+        cas(expected);maintainQuotes();const used=current.state.receipts.find(r=>r.quoteId===q.quoteId);
+        if(used){if(used.templateId!==q.templateId||used.trainId!==q.trainId)fail('quote ID conflict');return freeze({templateId:used.templateId,quote:used.quote,quoteSha256:used.quoteSha256,allocationSha256:used.allocationSha256});}
+        if(retired.has(q.quoteId))fail('quote ID retired; request a new identity');
+        const old=issued.get(q.quoteId);
         if(old){if(old.templateId!==q.templateId||old.quote.quote.trainId!==q.trainId)fail('quote ID conflict');return old;}
         if(current.state.receipts.some(r=>r.quoteId===q.quoteId)||issued.size>=cfg.maxQuotes)fail('quote ID used or registry limit');
         const offer=await makeOffer(current.state,current.simTimeS,q);issued.set(q.quoteId,offer);return offer;
@@ -752,6 +771,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     }
     async function run(s:Snapshot,q:ReturnType<typeof command>,base:Snapshot){
       const old=prior(s,q);if(old)return {snapshot:s,receipt:old,replayed:true};
+      if(s.state.receipts.some(r=>r.quoteId===q.quoteId))fail('quote already used');
+      if(retired.has(q.quoteId))fail('expired or stale quote; request a new identity');
       const offer=issued.get(q.quoteId)??fail('unknown trusted quote');
       const p=plan(offer.templateId);
       if(s.state.receipts.some(r=>r.quoteId===q.quoteId))fail('quote already used');
@@ -907,7 +928,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     }
     const inspectMovement=()=>serial(async()=>movement.projectFleet(current.state.movement,current.simTimeS));
     const inspectJourney=(tripId:unknown)=>serial(async()=>movement.actualJourney(current.state.movement,current.simTimeS,tripId));
-    return Object.freeze({inspectMovement,inspectJourney,snapshot:()=>current,arrivedTripIds:()=>freeze(current.state.movement.trips.filter(t=>!current.state.closures.some(c=>c.tripId===t.tripId)&&t.phaseIndex===movement.plans.find(p=>p.id===t.planId)?.phases.length).map(t=>t.tripId).sort(cmp)),issuedQuotes:()=>freeze([...issued.values()]),quoteTrip,dispatch,bulkDispatch,advance,fleetCommand:fleetCommandRun,inspectFleet,inspectManagement,inspectFinance,finance,licensedRoute,settle:(q:unknown,c:unknown)=>terminal(q,c,'settled'),cancel:(q:unknown,c:unknown)=>terminal(q,c,'cancelled')});
+    const persistedQuotes=()=>{maintainQuotes();return freeze({schemaVersion:2 as const,active:[...issued.values()],retired:[...retired.values()].sort((a,b)=>cmp(a.quoteId,b.quoteId))});};
+    return Object.freeze({inspectMovement,inspectJourney,snapshot:()=>current,arrivedTripIds:()=>freeze(current.state.movement.trips.filter(t=>!current.state.closures.some(c=>c.tripId===t.tripId)&&t.phaseIndex===movement.plans.find(p=>p.id===t.planId)?.phases.length).map(t=>t.tripId).sort(cmp)),issuedQuotes:()=>freeze([...issued.values()]),persistedQuotes,quoteTrip,dispatch,bulkDispatch,advance,fleetCommand:fleetCommandRun,inspectFleet,inspectManagement,inspectFinance,finance,licensedRoute,settle:(q:unknown,c:unknown)=>terminal(q,c,'settled'),cancel:(q:unknown,c:unknown)=>terminal(q,c,'cancelled')});
   }
   async function initialize(start:unknown,seed:unknown,input:unknown){
     const b=opening(input);
@@ -922,7 +944,15 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   async function openPersisted(input:unknown,quotes:unknown){
     const finishProfile=beginRailwayProfile('aggregate.openPersisted');
     try {
-    const s=await verify(input),offers=distinct(list(persistedOffer,0,cfg.maxQuotes),o=>id(o.quote.quote.id))(quotes);
+    const s=await verify(input),offerList=distinct(list(persistedOffer,0,cfg.maxQuotes),o=>id(o.quote.quote.id));
+    const registry=Array.isArray(quotes)?{active:offerList(quotes),retired:[] as RetiredQuote[]}:object({schemaVersion:(v:unknown)=>v===2?2 as const:fail('unsupported quote registry'),active:offerList,retired:distinct(list(retiredQuote,0,MAX_RETIRED_QUOTES),r=>r.quoteId)})(quotes);
+    const offers=registry.active,activeIds=new Set(offers.map(o=>o.quote.quote.id));
+    for(const r of registry.retired){
+      plan(r.templateId);
+      if(activeIds.has(r.quoteId)||r.stateVersion>s.state.revision||r.issuedAtSimS>s.simTimeS||!movement.roster.some(x=>x.trainId===r.trainId))fail('invalid retired quote identity');
+      const used=s.state.receipts.find(x=>x.quoteId===r.quoteId);
+      if(used&&(used.quoteSha256!==r.quoteSha256||used.trainId!==r.trainId||used.templateId!==r.templateId))fail('retired consumed quote mismatch');
+    }
     for(const o of offers){
       const p=plan(o.templateId),q=o.quote.quote;
       if(o.quote.issuedAtSimS>s.simTimeS||q.stateVersion>s.state.revision)fail('future persisted quote');
@@ -935,7 +965,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         if(!same(o,regenerated))fail('persisted live quote differs from trusted terms');
       }
     }
-    return controller(s,offers);
+    return controller(s,offers,registry.retired);
     } finally { finishProfile(); }
   }
   const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals})},lifecycle:life,fleet:fleet?.config??null}));

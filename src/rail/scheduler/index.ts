@@ -34,6 +34,9 @@ function canonical(v:unknown,depth=0):Json {
   const r=record(v,'canonical JSON');
   return Object.fromEntries(Object.keys(r).sort(cmp).map(k=>[k,canonical(r[k],depth+1)]));
 }
+// The same strict JSON grammar is reusable by local evidence indexes. This
+// exports no scheduler state, trust token, checksum bypass or event authority.
+export const canonicalSchedulerJson=(value:unknown)=>canonical(value);
 function freeze<T>(v:T):T {
   if(v!==null&&typeof v==='object') {
     for(const x of Object.values(v)) freeze(x);

@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import {mkdirSync,writeFileSync,appendFileSync,readFileSync,readlinkSync} from 'node:fs';
 import {createHash} from 'node:crypto';
+import {authenticationKeyRaces} from './key-race.mjs';
+import {unknownCommitRecovery} from './unknown-commit.mjs';
 const b=await chromium.launch({headless:true}),ctx=await b.newContext(),p=await ctx.newPage(),errors=[],external=[];
 ctx.on('request',r=>{const u=new URL(r.url());if(['http:','https:'].includes(u.protocol)&&u.origin!=='http://127.0.0.1:4190')external.push(r.url());});
 p.on('pageerror',e=>errors.push(String(e)));mkdirSync('r50-durable-evidence',{recursive:true});
@@ -50,7 +52,9 @@ try{
  const settled=await call('finance');assert.equal(settled.finance.accounting.liquidityView.reservedCashMinor,'0');
  const head=await read(),race=await p.evaluate(async expected=>Promise.allSettled(Array.from({length:8},(_,i)=>r50Qa.runAt('race-'+i,expected))).then(rs=>rs.map(r=>r.status==='rejected'?{status:r.status,reason:String(r.reason)}:{status:r.status})),{revision:head.revision,tag:head.tag});
  assert.equal(race.filter(x=>x.status==='fulfilled').length,1);assert.equal(race.filter(x=>x.status==='rejected'&&/STALE_DURABLE_REVISION/.test(x.reason)).length,7);
+ const unknownCommit=await unknownCommitRecovery(p,sample);
  const a=await backup(),body=JSON.parse(a.payload);assert.equal(body.snapshot.state.closures.length,8);assert.equal(new Set(body.journal.map(j=>j.requestId)).size,body.journal.length);
+ const keyRaces=await authenticationKeyRaces(p);assert.deepEqual(await backup(),a);
  // Exhaust explicit journal budget with bounded zero-credit checkpoint commands.
  for(let i=body.journal.length;i<32;i++)await call('run','fill-'+i,'catchup',{sample:null});
  const full=await backup();assert.equal(JSON.parse(full.payload).journal.length,32);
@@ -63,7 +67,7 @@ try{
  await p.evaluate(()=>new Promise((resolve,reject)=>{const q=indexedDB.open('r47-qa-r50-stress');q.onerror=()=>reject(q.error);q.onsuccess=()=>{const db=q.result,t=db.transaction('slots','readwrite'),s=t.objectStore('slots'),all=s.getAll();all.onsuccess=()=>{const a=all.result.find(x=>x.key.endsWith(':active'));if(!a){reject(Error('no active'));return;}s.put({...a,seal:{...a.seal,payload:'corrupt'}});};t.oncomplete=()=>{db.close();resolve(true);};t.onerror=()=>reject(t.error);};}));
  assert.equal((await read()).recoveryRequired,true);await call('recover');assert.deepEqual(await backup(),full);assert.equal((await read()).recoveryRequired,false);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
- const report={trains:8,settlements:8,journalEntries:32,sealPayloadBytes:Buffer.byteLength(full.payload),workerWakeMs:samples,elapsedMs:performance.now()-t,checksum:JSON.parse(full.payload).snapshot.checksum,offlineReload:true,limitRejected:true,idempotentAtLimit:true,competingWriters:8,staleRejected:7,mirrorRecovered:true,externalRequests:0};
+ const report={trains:8,settlements:8,journalEntries:32,sealPayloadBytes:Buffer.byteLength(full.payload),workerWakeMs:samples,elapsedMs:performance.now()-t,checksum:JSON.parse(full.payload).snapshot.checksum,offlineReload:true,limitRejected:true,idempotentAtLimit:true,competingWriters:8,staleRejected:7,mirrorRecovered:true,keyRaces,unknownCommit,externalRequests:0};
  writeFileSync('r50-durable-evidence/durable.json',JSON.stringify(report,null,2)+'\n');console.log('R50_DURABLE PASS '+JSON.stringify(report));
 }finally{
  if(trace){

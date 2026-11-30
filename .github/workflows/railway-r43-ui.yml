@@ -21,7 +21,6 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: npm exec vite -- build --config tools/qa/r43/vite.config.ts
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual responsive railway UI flow
         shell: bash

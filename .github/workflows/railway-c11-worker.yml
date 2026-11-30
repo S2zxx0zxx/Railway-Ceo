@@ -24,7 +24,6 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm exec vitest -- run tests/railway-c11.test.ts
       - run: npm exec vite -- build --config tools/qa/c11/vite.config.ts
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: |
           set -euo pipefail

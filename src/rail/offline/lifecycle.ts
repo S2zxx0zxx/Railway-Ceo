@@ -32,7 +32,14 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
    w.onmessageerror=()=>finish(Error('R40: invalid worker response'));
    const q:CatchupWorkerRequest={recipe:runtime.workerRecipe,configurationSha256:runtime.configurationSha256,limits:savedLimits,options:storeOptions,command,expected};
    try{w.postMessage(q);}catch(e){finish(e instanceof Error?e:Error(String(e)));}
-  });}finally{active=undefined;w.terminate();}
+  });}catch(error){
+   if(closed)throw error;
+   // A terminated worker may have committed before its response was lost.
+   // Read the exact original request receipt; never rerun an ambiguous command.
+   const committed=await store.reconcileRequest(command);
+   if(committed)return committed;
+   throw error;
+  }finally{active=undefined;w.terminate();}
  }
  /** One sample per wake; drain exact persisted target in bounded batches.
   * No automatic retries after unknown commit result. Reload durable head. */

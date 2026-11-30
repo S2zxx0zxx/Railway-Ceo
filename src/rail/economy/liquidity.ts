@@ -72,7 +72,7 @@ function projection(s:Book){
   const offers=new Map(p.ordinary?.offers.map(x=>[x.offerId,x])??[]),usedOffers=new Set<string>();
   for(const o of offers.values())if(o.interestBps>p.maxInterestBps||o.termS>p.maxTermS||BigInt(o.maxPrincipalMinor)>BigInt(p.creditLimitMinor))fail('lender offer exceeds financing policy');
   const den=BigInt(p.interestPeriodS)*10000n;
-  let cash=BigInt(s.openingCashMinor),locked=0n,now=Number(s.startSimS);
+  let cash=BigInt(s.openingCashMinor),locked=0n,now=Number(s.startSimS),activeReservations=0;
   const loans=new Map<string,RuntimeLoan>(),reservations=new Map<string,Reservation>();
   const commands=new Set<string>(),sources=new Set<string>();
   const receipts:LiquidityReceipt[]=[];
@@ -146,6 +146,7 @@ function projection(s:Book){
       if(n>free())fail('insufficient available cash');
       locked+=n;
       reservations.set(e.reservationId,{id:e.reservationId,amountMinor:e.amountMinor,closed:null});
+      activeReservations++;
     }else if(e.type==='close'){
       const r=reservations.get(e.reservationId)??fail('unknown reservation');
       if(r.closed)fail('reservation already closed');
@@ -155,6 +156,7 @@ function projection(s:Book){
       locked-=reserved;pay(n);
       const released=reserved>n?reserved-n:0n,additional=n>reserved?n-reserved:0n;
       r.closed={outcome:e.outcome,actualMinor:e.actualMinor,releasedMinor:money(released),additionalMinor:money(additional)};
+      activeReservations--;
       receipts.push({type:'reservation-close' as const,commandId:x.commandId,reservationId:r.id,...r.closed,cashExpenseMinor:e.actualMinor});
     }else{
       // Source receipts are explicitly trusted candidates, not a mint endpoint.
@@ -171,18 +173,23 @@ function projection(s:Book){
     }
     money(cash);money(locked);money(free());
   }
+  function stubInterest(l:RuntimeLoan){const end=Math.min(now,l.terms.maturityS);return l.closedAtSimS===null?(l.pendingNumerator+l.principal*BigInt(l.terms.interestBps)*BigInt(end-l.cursor))/den:0n;}
+  function summary(){
+    let debt=0n,payoff=0n,overdueLoans=0;
+    for(const l of loans.values()){debt+=l.principal+l.interest;payoff+=l.principal+l.interest+stubInterest(l);if(overdue(l))overdueLoans++;}
+    return {simTimeS:now,availableCashMinor:money(free()),reservedCashMinor:money(locked),activeReservations,totalDebtMinor:money(debt),totalPayoffMinor:money(payoff),overdueLoans};
+  }
   function view(){
   const loanRows=[...loans.values()].sort((a,b)=>order(a.terms.id,b.terms.id)).map(l=>{
-    const end=Math.min(now,l.terms.maturityS);
     // Unrecognized stub is an informational payoff estimate, not a second expense.
-    const stub=l.closedAtSimS===null?(l.pendingNumerator+l.principal*BigInt(l.terms.interestBps)*BigInt(end-l.cursor))/den:0n;
+    const stub=stubInterest(l);
     return {loan:decodeLoan({...l.terms,remainingMinor:money(l.principal)}),status:l.closedAtSimS!==null?'repaid':now>=l.terms.maturityS?'matured-unpaid':'active',interestOutstandingMinor:money(l.interest),interestRecognizedMinor:money(l.interestRecognized),interestPaidMinor:money(l.interestPaid),principalPaidMinor:money(l.principalPaid),unrecognizedInterestMinor:money(stub),payoffMinor:money(l.principal+l.interest+stub),closedAtSimS:l.closedAtSimS,...(l.offer?{schedule:{offerId:l.offer.offerId,lenderId:l.offer.lenderId,installmentPeriodS:l.offer.installmentPeriodS,earlyRepayment:l.offer.earlyRepayment,principalDueMinor:money(principalDue(l,now)),overduePrincipalMinor:money(principalDue(l,now)-min(principalDue(l,now),l.principalPaid)),nextDueSimS:l.closedAtSimS!==null||now>=l.terms.maturityS?null:Number(BigInt(l.terms.openedS)+(BigInt(now-l.terms.openedS)/BigInt(l.offer.installmentPeriodS)+1n)*BigInt(l.offer.installmentPeriodS)),overdue:overdue(l)}}:{})};
   });
   const principal=principalTotal(),interest=loans.size===0?0n:[...loans.values()].reduce((n,l)=>n+l.interest,0n);
   const payoff=loanRows.reduce((n,l)=>n+BigInt(l.payoffMinor),0n);
   return {revision:s.revision,simTimeS:now,cashMinor:money(cash),reservedCashMinor:money(locked),availableCashMinor:money(free()),principalOutstandingMinor:money(principal),interestOutstandingMinor:money(interest),totalDebtMinor:money(principal+interest),totalPayoffMinor:money(payoff),remainingCreditMinor:money(BigInt(p.creditLimitMinor)-principal),loans:loanRows,reservations:[...reservations.values()],receipts};
   }
-  return {apply,view,receiptCount:()=>receipts.length,receiptDelta:(from:number)=>receipts.slice(from),totals:()=>({cashMinor:money(cash),principalOutstandingMinor:money(principalTotal()),interestOutstandingMinor:money([...loans.values()].reduce((n,l)=>n+l.interest,0n))})};
+  return {apply,view,summary,receiptCount:()=>receipts.length,receiptDelta:(from:number)=>receipts.slice(from),totals:()=>({cashMinor:money(cash),principalOutstandingMinor:money(principalTotal()),interestOutstandingMinor:money([...loans.values()].reduce((n,l)=>n+l.interest,0n))})};
 }
 function replay(input:unknown){const s=book(input),p=projection(s);for(const x of s.entries)p.apply(x);return {book:s,view:p.view()};}
 /** Single-use in-memory replay session for R29. It starts from validated opening terms,
@@ -191,7 +198,7 @@ function replay(input:unknown){const s=book(input),p=projection(s);for(const x o
 export function createLiquidityReplay(openingCashMinor:unknown,startSimS:unknown,policyInput:unknown){
  const s=book({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]}),p=projection(s);
  let failed=false;const guard=()=>{if(failed)fail('replay session invalidated');};
- return Object.freeze({append(command:unknown){guard();try{const q=cmd(command);if(q.expectedRevision!==s.revision)fail('STALE_LIQUIDITY_REVISION');if(s.entries.length>=10000)fail('liquidity history limit');const row={commandId:q.commandId,event:q.event},before=p.receiptCount();p.apply(row);s.entries.push(row);s.revision++;return freeze(structuredClone(p.receiptDelta(before)));}catch(e){failed=true;throw e;}},revision:()=>{guard();return s.revision;},totals:()=>{guard();return p.totals();},inspect:()=>{guard();return freeze(structuredClone(p.view()));},snapshot:()=>{guard();return freeze(structuredClone(s));}});
+ return Object.freeze({append(command:unknown){guard();try{const q=cmd(command);if(q.expectedRevision!==s.revision)fail('STALE_LIQUIDITY_REVISION');if(s.entries.length>=10000)fail('liquidity history limit');const row={commandId:q.commandId,event:q.event},before=p.receiptCount();p.apply(row);s.entries.push(row);s.revision++;return freeze(structuredClone(p.receiptDelta(before)));}catch(e){failed=true;throw e;}},revision:()=>{guard();return s.revision;},totals:()=>{guard();return p.totals();},summary:()=>{guard();return freeze(p.summary());},inspect:()=>{guard();return freeze(structuredClone(p.view()));},snapshot:()=>{guard();return freeze(structuredClone(s));}});
 }
 export function createLiquidityBook(openingCashMinor:unknown,startSimS:unknown,policyInput:unknown):LiquidityBook{
   return decodeLiquidityBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy:policyInput,entries:[]});

@@ -69,3 +69,16 @@ describe('F02 incremental R29 liquidity replay',()=>{
   }
  });
 });
+
+it('F02 scalar liquidity summary equals the full replay view at every transition',()=>{
+ const initial=make(),r=createLiquidityReplay(initial.openingCashMinor,initial.startSimS,initial.policy);
+ let b=initial;
+ const events=[borrow('10000'),reserve('500','first'),reserve('0','zero'),advance(75),close('100','first',75),close('0','zero',75,'released'),repay('50',100),advance(300),repay('10237',300)];
+ for(const [i,event] of events.entries()){
+  const commandId='summary-'+i;
+  b=apply(b,event,commandId);r.append({expectedRevision:r.revision(),commandId,event});
+  const full=inspectLiquidityBook(b),summary=r.summary();
+  expect(summary).toEqual({simTimeS:full.simTimeS,availableCashMinor:full.availableCashMinor,reservedCashMinor:full.reservedCashMinor,activeReservations:full.reservations.filter(x=>!x.closed).length,totalDebtMinor:full.totalDebtMinor,totalPayoffMinor:full.totalPayoffMinor,overdueLoans:full.loans.filter(x=>x.status==='matured-unpaid'||x.schedule?.overdue).length});
+  expect(Object.isFrozen(summary)).toBe(true);
+ }
+});

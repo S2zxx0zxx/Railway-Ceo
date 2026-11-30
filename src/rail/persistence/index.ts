@@ -14,6 +14,13 @@ const fail=(s:string):never=>{throw Error('R39: '+s);};
 const pos=(v:unknown,p='positive')=>integer(v,p,1);
 const hex=(b:ArrayBuffer)=>Array.from(new Uint8Array(b),x=>x.toString(16).padStart(2,'0')).join('');
 const bytes=(s:string)=>new TextEncoder().encode(s);
+function authenticatedBytes(s:string){
+  const encoded=bytes(s);
+  // TextEncoder otherwise silently replaces lone UTF-16 surrogates, allowing
+  // distinct JavaScript payload strings to share the same authenticated bytes.
+  if(new TextDecoder('utf-8',{fatal:true}).decode(encoded)!==s)fail('invalid UTF-8 authenticated text');
+  return encoded;
+}
 const raw=(v:unknown)=>v;
 const dbName='railway-ceo-save-v1';
 const kinds=['quote','dispatch','bulk','settle','cancel','fleet','advance','catchup','finance','achievement','licensed-route'] as const;
@@ -50,13 +57,18 @@ const v2=object({...bodyShape,schemaVersion:(v:unknown)=>v===2?2 as const:fail('
 const v3=object({...bodyShape,schemaVersion:(v:unknown)=>v===3?3 as const:fail('unsupported clock schema'),previousTag:nullable(sha256),clock:decodeOfflineClock});
 const v4=object({...bodyShape,schemaVersion:(v:unknown)=>v===4?4 as const:fail('unsupported archive schema'),previousTag:nullable(sha256),clock:nullable(decodeOfflineClock),archives:distinct(list(archiveRef,0,MAX_HISTORY_ROWS),r=>r.sha256)});
 const archiveSegment=object({companyId:id,configurationSha256:sha256,rows:list(journalRow,1,ARCHIVE_ROWS)});
-const archiveDigest=async(payload:string)=>hex(await crypto.subtle.digest('SHA-256',bytes(payload)));
+const archiveDigest=async(payload:string)=>hex(await crypto.subtle.digest('SHA-256',authenticatedBytes(payload)));
+const verifiedJournalRows=new WeakSet<object>();
+function freezeEvidence<T>(value:T):T{if(value&&typeof value==='object'){for(const child of Object.values(value))freezeEvidence(child);Object.freeze(value);}return value;}
 function verifyJournalRows(rows:readonly Journal[],revision:number){
   let previous=0;const ids=new Set<string>();
   for(const r of rows){
     if(r.committedRevision<=previous||r.committedRevision>revision||ids.has(r.requestId))fail('invalid journal order or duplicate ID');
-    const parsed=JSON.parse(r.payload);if(fingerprint(parsed)!==r.payload)fail('invalid journal fingerprint');
-    canonical(r.result);previous=r.committedRevision;ids.add(r.requestId);
+    if(!verifiedJournalRows.has(r)){
+      const parsed=JSON.parse(r.payload);if(fingerprint(parsed)!==r.payload)fail('invalid journal fingerprint');
+      canonical(r.result);freezeEvidence(r);verifiedJournalRows.add(r);
+    }
+    previous=r.committedRevision;ids.add(r.requestId);
   }
   achievementReceipts(rows);
 }
@@ -90,9 +102,10 @@ export async function sealRailwaySave(body:SaveBody,key:CryptoKey):Promise<Seale
 }
 export async function decodeRailwaySave(input:unknown,key:CryptoKey,limits:Limits){
   const s=sealDecoder(input);
-  if(bytes(s.payload).length>limits.maxBytes)fail('save size limit');
+  const payloadBytes=authenticatedBytes(s.payload);
+  if(payloadBytes.length>limits.maxBytes)fail('save size limit');
   const sig=Uint8Array.from(s.tag.match(/../g)!,x=>parseInt(x,16));
-  if(!await crypto.subtle.verify('HMAC',validKey(key),sig,bytes(s.payload)))fail('save authentication failed');
+  if(!await crypto.subtle.verify('HMAC',validKey(key),sig,payloadBytes))fail('save authentication failed');
   const raw=JSON.parse(s.payload),version=record(raw,'save').schemaVersion;
   const b:SaveBody=version===1?v1(raw):version===2?v2(raw):version===3?v3(raw):version===4?v4(raw):fail('unsupported schema');
   if(!same(b.limits,limits)||b.journal.length>limits.maxJournalEntries)fail('save limits mismatch');
@@ -110,7 +123,7 @@ class RailwayDB extends Dexie {
 }
 type Read={head:Head|undefined;active:Slot|undefined;mirror:Slot|undefined;key:KeyRow|undefined};
 type View={revision:number;tag:string;snapshot:DispatchSnapshot;recoveryRequired:boolean;clock?:OfflineClock;catchupPending?:boolean;journalCheckpointRequired?:boolean};
-type Loaded={read:Read;body:SaveBody;seal:SealedRailwaySave;controller:Controller;view:View;history:Journal[]};
+type Loaded={read:Read;body:SaveBody;seal:SealedRailwaySave;controller:Controller;view:View;history:Journal[];lookup:(id:string)=>Journal|undefined};
 const cursor=object({revision:pos,tag:sha256});
 /** One authoritative railway namespace, not the manufacturing game's legacy DB.
  * Every proposal is computed with an isolated R34/R35/R36 controller outside IDB.
@@ -130,20 +143,46 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   }
   function checkHead(r:Read){if(!r.head||!r.key||r.key.companyId!==companyId)fail('no trusted save head or installation key');const h=headDecoder(r.head);if(h.companyId!==companyId)fail('wrong company head');return {head:h,key:validKey((r.key??fail('missing installation key')).key)};}
   const archiveKey=(hash:string)=>companyId+':'+hash;
-  async function historyFor(body:SaveBody,supplied?:ReadonlyMap<string,ArchiveRow>):Promise<Journal[]>{
-    if(body.schemaVersion!==4){if(supplied?.size)fail('unexpected archives for legacy save');return body.journal;}
+  // Only exact bytes previously hashed and decoded in this store may reuse
+  // validation. Every load still reads ALL referenced archive rows; corruption
+  // or replacement cannot hide behind a head/revision cache.
+  const archiveEvidence=new Map<string,{payload:string;byteLength:number;segment:ReturnType<typeof archiveSegment>}>();let archiveEvidenceBytes=0;
+  let prefix:{identity:string;rows:Journal[];ids:Map<string,Journal>;lastRevision:number;achievements:Journal[]}|undefined;
+  async function historyFor(body:SaveBody,supplied?:ReadonlyMap<string,ArchiveRow>){
+    if(body.schemaVersion!==4){if(supplied?.size)fail('unexpected archives for legacy save');return {history:body.journal,lookup:(id:string)=>body.journal.find(r=>r.requestId===id)};}
     if(supplied&&supplied.size!==body.archives.length)fail('archive bundle count mismatch');
-    const history:Journal[]=[];
-    for(const ref of body.archives){
-      const row=supplied?supplied.get(archiveKey(ref.sha256)):await db.archives.get(archiveKey(ref.sha256));
-      if(!row||row.key!==archiveKey(ref.sha256)||typeof row.payload!=='string'||bytes(row.payload).length!==ref.byteLength||await archiveDigest(row.payload)!==ref.sha256)fail('missing or corrupt journal archive');
-      const segment=archiveSegment(JSON.parse(row!.payload));
+    const stored=supplied?body.archives.map(ref=>supplied.get(archiveKey(ref.sha256))):await db.archives.bulkGet(body.archives.map(ref=>archiveKey(ref.sha256)));
+    const segments:ReturnType<typeof archiveSegment>[]=[];
+    for(let i=0;i<body.archives.length;i++){
+      const ref=body.archives[i],row=stored[i];
+      if(!row||row.key!==archiveKey(ref.sha256)||typeof row.payload!=='string')fail('missing or corrupt journal archive');
+      const old=archiveEvidence.get(ref.sha256);let segment:ReturnType<typeof archiveSegment>;
+      if(old&&old.payload===row!.payload){segment=old.segment;const end=beginRailwayProfile('persistence.archiveEvidenceReuse');end();}
+      else{
+        if(bytes(row!.payload).length!==ref.byteLength||await archiveDigest(row!.payload)!==ref.sha256)fail('missing or corrupt journal archive');
+        segment=archiveSegment(JSON.parse(row!.payload));verifyJournalRows(segment.rows,body.revision);
+        const size=bytes(row!.payload).length;
+        if(size<=MAX_ARCHIVE_BYTES){
+          if(old)archiveEvidenceBytes-=old.byteLength;
+          archiveEvidence.set(ref.sha256,{payload:row!.payload,byteLength:size,segment:freezeEvidence(segment)});archiveEvidenceBytes+=size;
+          while(archiveEvidenceBytes>MAX_ARCHIVE_BYTES){const key=archiveEvidence.keys().next().value!;archiveEvidenceBytes-=archiveEvidence.get(key)!.byteLength;archiveEvidence.delete(key);}
+        }
+      }
       if(segment.companyId!==companyId||segment.configurationSha256!==configurationSha256||segment.rows.length!==ref.count||segment.rows[0].committedRevision!==ref.firstRevision||segment.rows[segment.rows.length-1].committedRevision!==ref.lastRevision)fail('archive identity mismatch');
-      history.push(...segment.rows);
+      // ref.byteLength also remains bound on exact-byte cache hits.
+      if(old&&old.payload===row!.payload&&old.byteLength!==ref.byteLength)fail('archive identity mismatch');
+      segments.push(segment);
     }
-    for(const row of body.journal)history.push(row);
-    verifyJournalRows(history,body.revision);
-    return history;
+    const identity=JSON.stringify(body.archives);
+    if(!prefix||prefix.identity!==identity){
+      const rows=segments.flatMap(s=>s.rows);verifyJournalRows(rows,body.revision);
+      prefix={identity,rows,ids:new Map(rows.map(r=>[r.requestId,r])),lastRevision:rows.at(-1)?.committedRevision??0,achievements:rows.filter(r=>r.kind==='achievement')};
+    }
+    const verified=prefix,tail=new Map<string,Journal>();
+    verifyJournalRows(body.journal,body.revision);
+    for(const r of body.journal){if(r.committedRevision<=verified.lastRevision||verified.ids.has(r.requestId))fail('invalid journal order or duplicate ID');tail.set(r.requestId,r);}
+    achievementReceipts([...verified.achievements,...body.journal]);
+    return {history:[...verified.rows,...body.journal],lookup:(id:string)=>tail.get(id)??verified.ids.get(id)};
   }
   async function decode(r:Read,s:unknown,supplied?:ReadonlyMap<string,ArchiveRow>){
     const finishProfile=beginRailwayProfile('persistence.decode');
@@ -153,12 +192,12 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     const body=await decodeRailwaySave(seal,key,limits);
     if(body.companyId!==companyId||body.configurationSha256!==configurationSha256||body.revision!==head.revision)fail('save identity or revision mismatch');
     const controller=await runtime.openPersisted(body.snapshot,body.quotes);
-    const clock=clockOf(body),history=await historyFor(body,supplied);
+    const clock=clockOf(body),{history,lookup}=await historyFor(body,supplied);
     if(clock){if(!offline)fail('offline clock policy required');checkClock(clock,offline,controller.snapshot().simTimeS);}
     if(history.some(r=>r.kind==='achievement')){const f=await controller.inspectFinance();projectAchievements(f.governance.missions,history,f.governance.policySha256,f.simTimeS);}
     // A committed dispatch/terminal/fleet result is bound by the actual domain
     // history; the durable wrapper journal adds identity for quote/bulk/advance.
-    return {body,seal,controller,history};
+    return {body,seal,controller,history,lookup};
     } finally { finishProfile(); }
   }
   const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(body.journal.length>=limits.maxJournalEntries?{journalCheckpointRequired:true}:{}),...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
@@ -175,12 +214,23 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     } finally { finishProfile(); }
   }
   function checkExpected(v:View,e:unknown){const c=cursor(e);if(c.revision!==v.revision||c.tag!==v.tag)fail('STALE_DURABLE_REVISION');}
+  async function checkCurrentKey(row:KeyRow|undefined,seal:SealedRailwaySave){
+    const current=row??fail('STALE_DURABLE_AUTHENTICATION_KEY');
+    if(current.companyId!==companyId)fail('STALE_DURABLE_AUTHENTICATION_KEY');
+    const signature=Uint8Array.from(seal.tag.match(/../g)!,x=>parseInt(x,16));
+    // CryptoKey objects are structured-cloned by IDB; reference/JSON equality
+    // cannot compare their secret material. Keep this verification inside the
+    // publication transaction so replacement cannot race the final writes.
+    const matches=await Dexie.waitFor(crypto.subtle.verify('HMAC',validKey(current.key),signature,bytes(seal.payload)));
+    if(!matches)fail('STALE_DURABLE_AUTHENTICATION_KEY');
+  }
   async function publish(before:Read,body:CurrentBody,seal:SealedRailwaySave,archives:ArchiveRow[]=[]){
     const finishProfile=beginRailwayProfile('persistence.publish');
     try {
     await db.transaction('rw',db.heads,db.slots,db.keys,db.archives,async()=>{
       const h=await db.heads.get(companyId),a=await db.slots.get(slot('active')),m=await db.slots.get(slot('mirror')),k=await db.keys.get(companyId);
       if(!k||!same(h,before.head)||!same(a,before.active)||!same(m,before.mirror))fail('STALE_DURABLE_REVISION');
+      await checkCurrentKey(k,seal);
       if(archives.length)await db.archives.bulkAdd(archives);
       await db.slots.put({key:slot('active'),seal});
       await db.slots.put({key:slot('mirror'),seal});
@@ -231,6 +281,16 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     return {view:l.view,companyId:f.companyId,missions:projectAchievements(f.governance.missions,l.history,f.governance.policySha256,f.simTimeS).map(m=>{const reward=f.governancePolicy.progression?.rewards.find(r=>r.milestoneId===m.id),claimed=!!f.governance.progression?.claimedMilestones.includes(m.id);return {...m,points:reward?.points??null,rewardClaimed:claimed,claimable:reward?m.completed&&!claimed&&f.governance.stage==='HEALTHY':m.claimable};}),earnedPoints:f.governance.progression?.earnedPoints??null,difficulty:f.governance.progression?.difficulty??null,unlocks:f.governance.unlocks,events:f.progressionEvents,rankings:f.rivalRankings,completedTrips:f.governance.completedTrips,reliabilityBps:f.governance.reliabilityBps,activeFleet:f.governance.activeFleet,eventEffectsEnabled:false,onlineEnabled:false};
   }
   async function financeView(){const l=await load(await read());return {view:l.view,finance:await l.controller.inspectFinance()};}
+  /** Resolve an ambiguous caller outcome only from an authenticated committed
+   * receipt. Absence is not permission to retry or mint a new request identity. */
+  async function reconcileRequest(input:unknown){
+    const q=request(input),payload=fingerprint(q.input),l=await load(await read());
+    if(l.view.recoveryRequired)fail('recover save first');
+    const old=l.lookup(q.requestId);
+    if(!old)return null;
+    if(old.kind!==q.kind||old.payload!==payload)fail('durable command ID conflict');
+    return {view:l.view,result:old.result,committedRevision:old.committedRevision,replayed:true};
+  }
   async function checkManagement(input:unknown,expected:unknown){
     const q=request(input),captured:unknown=JSON.parse(fingerprint(q.input)),e=cursor(expected);
     const l=await load(await read());checkExpected(l.view,e);
@@ -270,7 +330,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     if(payload.length>1000000)fail('command payload limit');
     const l=await load(await read());
     if(l.view.recoveryRequired||l.body.schemaVersion===1)fail('recover or migrate save first');
-    const old=l.history.find(r=>r.requestId===q.requestId);
+    const old=l.lookup(q.requestId);
     if(old){if(old.kind!==q.kind||old.payload!==payload)fail('durable command ID conflict');return {view:l.view,result:old.result,committedRevision:old.committedRevision,replayed:true};}
     checkExpected(l.view,expectedCursor);
     if(l.body.journal.length>=limits.maxJournalEntries)fail('journal limit; export and reconciled checkpoint required');
@@ -312,7 +372,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     }
     const revision=checkedAdd(l.body.revision,1),journal=[...l.body.journal,{requestId:q.requestId,kind:q.kind,payload,committedRevision:revision,result}];
     if(q.kind==='achievement'){const f=await c.inspectFinance();projectAchievements(f.governance.missions,[...l.history,journal[journal.length-1]],f.governance.policySha256,f.simTimeS);}
-    const body=bodyFor(l,c.snapshot(),c.issuedQuotes(),journal,clock),seal=await sealRailwaySave(body,l.read.key!.key);
+    const body=bodyFor(l,c.snapshot(),c.persistedQuotes(),journal,clock),seal=await sealRailwaySave(body,l.read.key!.key);
     // Revalidate production state and persisted quote registry before publishing.
     await runtime.openPersisted(body.snapshot,body.quotes);
     await publish(l.read,body,seal);
@@ -345,6 +405,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     // duplicate reward, stale quote reactivation or silent receipt eviction.
     await db.transaction('rw',db.heads,db.slots,db.keys,async()=>{
       if(!same(await db.heads.get(companyId),r.head)||!same(await db.slots.get(slot('active')),r.active)||!same(await db.slots.get(slot('mirror')),r.mirror)||!await db.keys.get(companyId))fail('STALE_DURABLE_REVISION');
+      await checkCurrentKey(await db.keys.get(companyId),x.seal);
       await db.slots.put({key:slot('active'),seal:x.seal});await db.slots.put({key:slot('mirror'),seal:x.seal});
     });
     return viewFor(x.body,x.seal,x.controller);
@@ -370,11 +431,12 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     // No older head, new key, user-created state or silent history replacement.
     await db.transaction('rw',db.heads,db.slots,db.keys,db.archives,async()=>{
       if(!same(await db.heads.get(companyId),r.head)||!same(await db.slots.get(slot('active')),r.active)||!same(await db.slots.get(slot('mirror')),r.mirror)||!await db.keys.get(companyId))fail('STALE_DURABLE_REVISION');
+      await checkCurrentKey(await db.keys.get(companyId),x.seal);
       if(bundle.archives.length)await db.archives.bulkPut(bundle.archives);
       await db.slots.put({key:slot('active'),seal:x.seal});await db.slots.put({key:slot('mirror'),seal:x.seal});
     });
     return viewFor(x.body,x.seal,x.controller);
   }
   async function exportLatest(){const l=await load(await read());return structuredClone(l.seal);}
-  return Object.freeze({presence,recoveryCursor,initialize,open,management,financeView,progressionView,checkManagement,execute,checkpointJournal,recover,recoverCheckpoint,exportLatest,exportCheckpoint,close:()=>db.close()});
+  return Object.freeze({presence,recoveryCursor,initialize,open,management,financeView,progressionView,checkManagement,execute,reconcileRequest,checkpointJournal,recover,recoverCheckpoint,exportLatest,exportCheckpoint,close:()=>db.close()});
 }

@@ -31,7 +31,6 @@ jobs:
           mv r47-qa-dist r47-update-dist
           R47_QA=1 R47_BUILD_ID=initial npm exec vite -- build --config vite.railway.config.ts
       - run: node scripts/railway-r48-audit.mjs
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - run: |
           set -euo pipefail

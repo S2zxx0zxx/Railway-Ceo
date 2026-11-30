@@ -1,5 +1,6 @@
 import {beginRailwayProfile} from '../profiling';
 import {immutableReplayCache} from '../immutable-replay';
+import {canonicalSchedulerJson} from '../scheduler';
 // R29 E22/E23. Source-backed pure accounting candidates; no raw posting/mint API.
 import { decodeJournalEntry, type JournalEntry } from '../../domain/models';
 import { integer, minor, signedMinor, seconds } from '../../domain/units';
@@ -94,10 +95,23 @@ type Flow='operating'|'investing'|'financing';
 const key=(...xs:(string|number)[])=>JSON.stringify(xs);
 type FinancialSnapshot={atSimS:number;availableCashMinor:string;reservedCashMinor:string;activeReservations:number;payoffAdjustedEquityMinor:string;overdueLoans:number};
 type FinancialPoint={revision:number;commandId:string;type:Action['type'];before:FinancialSnapshot;after:FinancialSnapshot;repaymentClosed:boolean|null};
+function firstIndex<T>(rows:readonly T[],identity:(row:T)=>string|undefined){
+  const result=new Map<string,T>();for(const row of rows){const key=identity(row);if(key!==undefined&&!result.has(key))result.set(key,row);}return result;
+}
 async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},captureTimeline=false){
   const finishProfile=beginRailwayProfile('accounting.replay');
   try {
   if(s.revision!==s.transactions.length)fail('revision mismatch');
+  // Build from completely decoded source histories. First-match semantics are
+  // identical to the original Array.find operations; no imported index is used.
+  const indexEnd=beginRailwayProfile('accounting.sourceIndex');
+  const tripIndex=firstIndex(c.d.trips,x=>x.tripId),revenueIndex=firstIndex(c.r.records,x=>x.terms.tripId);
+  const energyIndex=firstIndex(c.energy.reservations,x=>x.id),lotIndex=firstIndex(c.energy.lots,x=>x.lot.id);
+  const ownedIndex=firstIndex(c.o.opening,x=>x.train.id),configurationIndex=firstIndex(c.o.events,x=>x.type==='configure-maintenance'?x.trainId:undefined);
+  const operatingTripIndex=firstIndex(c.operations.receipts,x=>x.type==='trip'?x.tripId:undefined),operatingTripEventIndex=firstIndex(c.o.events,x=>x.type==='trip'?x.trip.tripId:undefined);
+  const boundReserveIndex=firstIndex(c.e.events,x=>x.type==='reserve'?x.reservationId:undefined),boundCloseIndex=firstIndex(c.e.events,x=>x.type==='close'?x.reservationId:undefined);
+  const depreciationIndex=firstIndex(c.operations.receipts,x=>x.type==='depreciation'?key(x.trainId,x.throughSimS):undefined),disposalIndex=firstIndex(c.operations.receipts,x=>x.type==='disposal'?x.trainId:undefined);
+  indexEnd();
   const liquidity=createLiquidityReplay(s.openingCashMinor,s.startSimS,s.policy);
   const balances=new Map<Account,bigint>(accounts.map(a=>[a,0n]));
   const journal:JournalEntry[]=[],claims=new Set<string>(),commands=new Map<string,Transaction>();
@@ -116,14 +130,23 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     journal.push(decodeJournalEntry({eventId:'r29-opening',commandId:'r29-opening',simTimeS:now,postings:legs,payloadSha256:await digest({openingCashMinor:s.openingCashMinor,startSimS:s.startSimS,policy:s.policy})}));
   }
   const timeline:FinancialPoint[]=[];
-  function snapshot(l:ReturnType<typeof inspectLiquidityBook>):FinancialSnapshot{
-    const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
-    return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.reservations.filter(x=>!x.closed).length,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.loans.filter(x=>x.status==='matured-unpaid'||x.schedule?.overdue).length};
+  const authentication:Promise<void>[]=[];
+  async function authenticate(){
+    if(!authentication.length)return;
+    const end=beginRailwayProfile('accounting.authenticateBatch');
+    try{await Promise.all(authentication.splice(0));}finally{end();}
   }
-  const initial=captureTimeline?snapshot(liquidity.inspect()):null;
+  function snapshot(l:ReturnType<ReturnType<typeof createLiquidityReplay>['summary']>):FinancialSnapshot{
+    const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
+    return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.activeReservations,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.overdueLoans};
+  }
+  const initial=captureTimeline?snapshot(liquidity.summary()):null;
   const rows=[...s.transactions,...(append?[{...append,payloadSha256:null}]:[])];
   for(let idx=0;idx<rows.length;idx++){
     const row=rows[idx],a=row.action;
+    // These actions hash the prior prefix. Authenticate it before using that
+    // evidence. Other transitions have no dependency on digest completion order.
+    if(a.type==='equity-issue'||a.type==='route-licence')await authenticate();
     if(row.commandId==='r29-opening'||commands.has(row.commandId))fail('duplicate or reserved command ID');
     if(a.atSimS<now)fail('accounting time reversed');now=a.atSimS;
     const legs:Leg[]=[],evidence:unknown[]=[];
@@ -149,13 +172,13 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     }
     // One advance per action; even zero-money commands accrue due interest.
     liquid({type:'advance',atSimS:now});
-    const before=captureTimeline?snapshot(liquidity.inspect()):null;
+    const before=captureTimeline?snapshot(liquidity.summary()):null;
     if(a.type==='advance'){}
     else if(a.type==='equity-issue'){
       use('equity-issue',a.eventId);
       const source=c.eq??fail('missing fictional equity source'),event=source.events.find(e=>e.eventId===a.eventId),r=c.equity?.receipts.find(e=>e.eventId===a.eventId);
       if(!event||event.type!=='issue'||!r||r.type!=='issue')return fail('missing equity issuance receipt');
-      const l=liquidity.inspect(),snap=snapshot(l),b=event.basis;
+      const l=liquidity.inspect(),snap=snapshot(liquidity.summary()),b=event.basis;
       const priorEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
       if(event.atSimS!==now||b.accountingRevision!==idx||b.bookEquityMinor!==signed(priorEquity)||b.payoffEquityMinor!==snap.payoffAdjustedEquityMinor||b.availableCashMinor!==snap.availableCashMinor||b.overdueLoans!==snap.overdueLoans)fail('equity issuance basis mismatch');
       // Bind the exact prior accounting history, not just its net balance.
@@ -170,21 +193,21 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       const p=BigInt(r.principalPaidMinor),i=BigInt(r.interestPaidMinor);
       post(legs,'loan-principal','cash',p);post(legs,'interest-payable','cash',i);flows.financing.out+=p;flows.operating.out+=i;
     }else if(a.type==='reserve-trip'||a.type==='settle-trip'){
-      const t=c.d.trips.find(x=>x.tripId===a.tripId)??fail('unknown demand trip');
-      const r=c.r.records.find(x=>x.terms.tripId===a.tripId)??fail('missing revenue terms');
-      const er=c.energy.reservations.find(x=>x.id===a.tripId)??fail('missing energy reservation');
+      const t=tripIndex.get(a.tripId)??fail('unknown demand trip');
+      const r=revenueIndex.get(a.tripId)??fail('missing revenue terms');
+      const er=energyIndex.get(a.tripId)??fail('missing energy reservation');
       if(a.type==='reserve-trip'){
         if(now!==t.dispatchSimS)fail('reservation must match dispatch time');
         if(row.payloadSha256===null&&(t.status!=='reserved'||r.closed||er.closed))fail('new reservation requires active source reservations');
         use('reserve',a.tripId);evidence.push(r.terms,r.binding,er.allocations);
-        const bound=c.e.events.find(x=>x.type==='reserve'&&x.reservationId===a.tripId);if(bound?.type==='reserve'&&bound.planSha256)evidence.push(bound);
+        const bound=boundReserveIndex.get(a.tripId);if(bound?.type==='reserve'&&bound.planSha256)evidence.push(bound);
         liquid({type:'reserve',atSimS:now,reservationId:a.tripId,amountMinor:a.amountMinor});
       }else{
         use('trip',a.tripId);
         const closed=r.closed??fail('trip revenue not settled'),en=er.closed??fail('energy not reconciled');
-        const op=c.operations.receipts.find(x=>x.type==='trip'&&x.tripId===a.tripId);
+        const op=operatingTripIndex.get(a.tripId);
         evidence.push(r,er);
-        const bound=c.e.events.find(x=>x.type==='close'&&x.reservationId===a.tripId);if(bound?.type==='close'&&bound.planSha256)evidence.push(bound);
+        const bound=boundCloseIndex.get(a.tripId);if(bound?.type==='close'&&bound.planSha256)evidence.push(bound);
         if(t.status==='released'){
           if(closed.evidence.arrivalSimS!==null)fail('cancellation sources mismatch');
           if(en.outcome==='released'&&!op){
@@ -192,7 +215,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
           }else{
             // R35 safe-node abort: no realized delivery/revenue, but actual
             // traveled prefix, energy, access and crew cannot be erased.
-            const oe=c.o.events.find(x=>x.type==='trip'&&x.trip.tripId===a.tripId);
+            const oe=operatingTripEventIndex.get(a.tripId);
             if(en.outcome!=='consumed'||!op||op.type!=='trip'||!oe||oe.type!=='trip')return fail('partial cancellation sources mismatch');
             if(oe.trip.departureSimS!==t.dispatchSimS||oe.trip.arrivalSimS!==now||oe.trip.settledAtSimS!==now||!same(oe.trip.stopIds,t.stopIds)||BigInt(oe.trip.distanceM)>=r.terms.segmentDistancesM.reduce((n,x)=>n+BigInt(x),0n))fail('invalid partial cancellation evidence');
             const tr=assets.get(op.trainId);if(!tr||tr.disposed)fail('train asset not registered or disposed');
@@ -211,7 +234,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
           }
         }else{
           if((t.status!=='served'&&t.status!=='partial')||en.outcome!=='consumed'||!op||op.type!=='trip'||closed.evidence.arrivalSimS===null)return fail('trip sources not completed');
-          const oe=c.o.events.find(x=>x.type==='trip'&&x.trip.tripId===a.tripId);
+          const oe=operatingTripEventIndex.get(a.tripId);
           if(!oe||oe.type!=='trip')return fail('missing operating event');
           const totalDistance=r.terms.segmentDistancesM.reduce((n,x)=>n+BigInt(x),0n),actualDistance=BigInt(oe.trip.distanceM);
           if(oe.trip.departureSimS!==t.dispatchSimS||oe.trip.arrivalSimS!==closed.evidence.arrivalSimS)fail('trip identity or distance mismatch');
@@ -248,7 +271,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       }
     }else if(a.type==='buy-energy'){
       use('energy-lot',a.lotId);
-      const l=c.energy.lots.find(x=>x.lot.id===a.lotId)??fail('unknown energy lot');
+      const l=lotIndex.get(a.lotId)??fail('unknown energy lot');
       // Original lot identity only; later consumption does not change this receipt.
       evidence.push({id:l.lot.id,unit:l.lot.energy.unit,quantity:l.originalQuantity,cost:l.originalCostMinor,source:l.source});
       const n=BigInt(l.originalCostMinor);
@@ -270,7 +293,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       // Use an actual R23/R24 closed reservation, no invented disposal cash.
       if(!a.reservationId.startsWith('r31:stock:')||c.d.trips.some(t=>t.tripId===a.reservationId)||c.r.records.some(t=>t.terms.tripId===a.reservationId))fail('invalid nontrip writeoff identity');
       use('energy-writeoff',a.reservationId);
-      const e=c.energy.reservations.find(x=>x.id===a.reservationId)??fail('missing writeoff reservation');
+      const e=energyIndex.get(a.reservationId)??fail('missing writeoff reservation');
       const n=e.closed??fail('writeoff reservation not closed');
       if(n.outcome!=='consumed'||!n.consumed.length||e.allocations.length!==n.consumed.length)fail('invalid writeoff consumption');
       for(let k=0;k<e.allocations.length;k++){
@@ -284,8 +307,8 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       post(legs,'energy-expense','energy-inventory',BigInt(n.totalCostMinor));
     }else if(a.type==='acquire-asset'){
       use('asset',a.trainId);
-      const opening=c.o.opening.find(x=>x.train.id===a.trainId)??fail('unknown train');
-      const conf=c.o.events.find(x=>x.type==='configure-maintenance'&&x.trainId===a.trainId);
+      const opening=ownedIndex.get(a.trainId)??fail('unknown train');
+      const conf=configurationIndex.get(a.trainId);
       if(!conf||conf.type!=='configure-maintenance')return fail('missing asset acquisition terms');
       at(conf.atSimS);evidence.push(opening,conf);
       const n=BigInt(conf.asset.purchaseMinor);
@@ -305,7 +328,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     }else if(a.type==='depreciation'||a.type==='disposal'){
       const tr=assets.get(a.trainId)??fail('asset not registered');
       if(tr.disposed)fail('asset already disposed');
-      const r=a.type==='depreciation'?c.operations.receipts.find(x=>x.type==='depreciation'&&x.trainId===a.trainId&&x.throughSimS===a.throughSimS):c.operations.receipts.find(x=>x.type==='disposal'&&x.trainId===a.trainId);
+      const r=a.type==='depreciation'?depreciationIndex.get(key(a.trainId,a.throughSimS)):disposalIndex.get(a.trainId);
       if(!r||(r.type!=='depreciation'&&r.type!=='disposal'))return fail('missing asset receipt');
       const through=r.type==='depreciation'?r.throughSimS:r.disposedAtSimS;
       use(r.type,a.trainId,through);at(through);evidence.push(r);
@@ -350,12 +373,18 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       if(r.reversed||r.amount>balance(r.to))fail('reversal already applied or insufficient classification balance');
       use('correction',a.reasonId);post(legs,r.from,r.to,r.amount);r.reversed=true;
     }else return fail('unsupported action');
-    const digestValue=await digest({commandId:row.commandId,action:a,evidence,postings:legs});
-    if(row.payloadSha256!==null&&row.payloadSha256!==digestValue)fail('historical transaction evidence changed');
-    const tx={commandId:row.commandId,action:a,payloadSha256:digestValue};
+    const tx:Transaction={commandId:row.commandId,action:a,payloadSha256:row.payloadSha256??sha256('0'.repeat(64))};
     commands.set(row.commandId,tx);
-    if(legs.length)journal.push(decodeJournalEntry({eventId:'r29-'+idx,commandId:row.commandId,simTimeS:now,postings:legs,payloadSha256:digestValue}));
-    if(before){const l=liquidity.inspect();timeline.push({revision:idx+1,commandId:row.commandId,type:a.type,before,after:snapshot(l),repaymentClosed:a.type==='repay'?l.loans.find(x=>x.loan.id===a.loanId)?.status==='repaid':null});}
+    const entry=legs.length?decodeJournalEntry({eventId:'r29-'+idx,commandId:row.commandId,simTimeS:now,postings:legs,payloadSha256:tx.payloadSha256}):null;
+    if(entry)journal.push(entry);
+    const checked=digest({commandId:row.commandId,action:a,evidence,postings:legs}).then(value=>{
+      if(row.payloadSha256!==null&&row.payloadSha256!==value)fail('historical transaction evidence changed');
+      tx.payloadSha256=value;if(entry)entry.payloadSha256=value;
+    });
+    // A different validation error may abandon this private replay workspace;
+    // avoid an unhandled rejection without suppressing the awaited check.
+    void checked.catch(()=>{});authentication.push(checked);
+    if(before){timeline.push({revision:idx+1,commandId:row.commandId,type:a.type,before,after:snapshot(liquidity.summary()),repaymentClosed:a.type==='repay'?liquidity.inspect().loans.find(x=>x.loan.id===a.loanId)?.status==='repaid':null});}
     const l=liquidity.totals();
     if(balance('cash')!==BigInt(l.cashMinor)||-balance('loan-principal')!==BigInt(l.principalOutstandingMinor)||-balance('interest-payable')!==BigInt(l.interestOutstandingMinor))fail('liquidity and journal mismatch');
     if(balance('energy-inventory')!==[...lots.values()].reduce((n,x)=>n+x.cost-x.usedCost,0n))fail('energy carrying value mismatch');
@@ -363,7 +392,9 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     if(balance('train-assets')!==active.reduce((n,x)=>n+x.basis,0n)||-balance('accumulated-depreciation')!==active.reduce((n,x)=>n+x.accumulated,0n))fail('asset carrying value mismatch');
     for(const b of balances.values())signed(b);
     if([...balances.values()].reduce((n,x)=>n+x,0n)!==0n)fail('unbalanced journal');
+    if(authentication.length>=128)await authenticate();
   }
+  await authenticate();
   const l=liquidity.inspect();
   const revenues=-balance('passenger-revenue')-balance('cargo-revenue')-balance('subsidy-revenue')-balance('fine-revenue');
   const operatingCosts=expenseAccounts.reduce((n,x)=>n+balance(x),0n);
@@ -406,9 +437,26 @@ export async function createAccountingBook(openingCashMinor:unknown,startSimS:un
   return decodeAccountingBook({schemaVersion:1,revision:0,openingCashMinor,startSimS,policy,transactions:[]},c);
 }
 const cachedReplay=immutableReplayCache<ReadonlyTree<Awaited<ReturnType<typeof replay>>>>();
+type ValidatedReplay=ReadonlyTree<Awaited<ReturnType<typeof replay>>>;
+// Scheduler decoding may copy identical authenticated books. Object identity
+// alone loses that reuse. Exact canonical bytes bind EVERY source and book;
+// a revision/hash supplied by the caller never establishes equivalence.
+const canonicalReplays=new WeakMap<RollingStockCatalog,Map<string,Promise<ValidatedReplay>>>();
+async function canonicalValidatedReplay(input:unknown,c:AccountingSources){
+  const finish=beginRailwayProfile('accounting.canonicalEvidence');let evidence:string;
+  try{evidence=JSON.stringify([input,c.demand,c.revenue,c.energy,c.operations,c.incentives,c.market,c.equity,c.routes].map(v=>v===undefined?[0]:[1,canonicalSchedulerJson(v)]));}finally{finish();}
+  // This is disposable validation evidence, never an exported checkpoint. A
+  // bounded four-entry cache may be dropped without changing any domain result.
+  let cache=canonicalReplays.get(c.catalog);if(!cache){cache=new Map();canonicalReplays.set(c.catalog,cache);}
+  const old=cache.get(evidence);
+  if(old){const end=beginRailwayProfile('accounting.validatedEvidenceReuse');end();return old;}
+  const result=(async()=>freeze(await replay(book(input),sources(c),undefined,true)))();
+  if(evidence.length<=4000000){cache.set(evidence,result);while(cache.size>4)cache.delete(cache.keys().next().value!);}
+  try{return await result;}catch(error){if(cache.get(evidence)===result)cache.delete(evidence);throw error;}
+}
 function validatedReplay(input:unknown,c:AccountingSources){
   return cachedReplay(c.catalog,[input,c.demand,c.revenue,c.energy,c.operations,c.incentives,c.market,c.equity,c.routes],
-    async()=>freeze(await replay(book(input),sources(c),undefined,true)));
+    ()=>canonicalValidatedReplay(input,c));
 }
 export async function decodeAccountingBook(input:unknown,c:AccountingSources):Promise<AccountingBook>{return (await validatedReplay(input,c)).book;}
 export async function inspectAccountingBook(input:unknown,c:AccountingSources){return (await validatedReplay(input,c)).view;}
