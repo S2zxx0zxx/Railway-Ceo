@@ -10,6 +10,7 @@ import {RailwayMapRenderer,type RendererOptions} from './renderer';
 import {RAILWAY_CEO_STYLE_VERSION} from './style';
 import {RailSpatialIndex} from '../spatial';
 import type {RailGraph} from '../graph';
+import {requireRegionRights} from '../compliance/rights';
 type ProtocolDependencies=Parameters<typeof registerOfflineProtocols>;
 type Libraries={maplibregl:ProtocolDependencies[0]&RendererOptions['maplibregl'];Protocol:ProtocolDependencies[1];PMTiles:ProtocolDependencies[2];fonts:NonNullable<ProtocolDependencies[4]>};
 const fail=(s:string):never=>{throw Error('C32 region: '+s);};
@@ -21,6 +22,7 @@ export async function createInstalledMapHost(backend:RegionStorageBackend,author
  for(const source of packages){
   const envelope=decodeSignedRegionPackageEnvelope(source.envelope),verified=await verifySignedRegionPackageEnvelope(envelope,authority);
   if(!verified.ok)fail(verified.reason??'package denied');
+  requireRegionRights(envelope.manifestSha256,envelope.manifest);
   if(approved.has(envelope.manifestSha256))fail('duplicate manifest');
   approved.set(envelope.manifestSha256,{source:{envelope,getEntryBytes:p=>source.getEntryBytes(p)},envelope});
  }

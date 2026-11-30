@@ -18,6 +18,7 @@ console.log('R48_NATIVE_PACKAGE PASS actual QA APK permission denylist and local
 for(const name of ['RUNTIME_LICENSES.txt','DEPENDENCY_INVENTORY.json','idle-game-template.txt','README.txt']){
  const shipped=execFileSync('unzip',['-p',apk,'assets/public/licenses/'+name]);assert.deepEqual(shipped,await readFile('r47-qa-dist/licenses/'+name),'Missing or modified native notice '+name);
 }
+for(const name of ['release-scope.json','release-scope-evidence.json'])assert.deepEqual(execFileSync('unzip',['-p',apk,'assets/public/'+name]),await readFile('r47-qa-dist/'+name),'Missing or modified scope evidence '+name);
 console.log('R51_NATIVE_NOTICES PASS four exact notice files in QA APK; native Maven inventory still pending');
 
 // Capture actual resolved native dependencies after the existing QA build. No network fallback.

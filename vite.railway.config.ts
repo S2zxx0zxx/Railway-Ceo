@@ -8,6 +8,7 @@ if(!/^[a-z0-9-]{1,48}$/.test(buildId))throw Error('Invalid build ID');
 const out=resolve(stress?'r50-qa-dist':qa?'r47-qa-dist':'railway-dist');
 async function walk(dir:string):Promise<string[]>{const result:string[]=[];for(const e of await readdir(dir,{withFileTypes:true})){const p=resolve(dir,e.name);if(e.isDirectory())result.push(...await walk(p));else if(e.isFile())result.push(p);else throw Error('Unexpected build entry');}return result;}
 function offline():Plugin{return {name:'railway-isolated-offline',apply:'build',enforce:'post',async closeBundle(){
+ const {verifyReleaseRights}=await import('./scripts/railway-c41-rights.mjs');await verifyReleaseRights();
  if(!qa){const {stageApprovedScenario}=await import('./scripts/railway-c37-scenario.mjs');await stageApprovedScenario(out);}
  const {stageDisabledScope}=await import('./scripts/railway-c38-scope.mjs');await stageDisabledScope(out);
  const {stageApprovedArt}=await import('./scripts/railway-c36-art.mjs');await stageApprovedArt(out);
