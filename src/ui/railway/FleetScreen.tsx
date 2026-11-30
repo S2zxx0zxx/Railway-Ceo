@@ -9,7 +9,7 @@ type Store=ReturnType<typeof createRailwayStore>;
 type Runner=ReturnType<typeof createOfflineRunner>;
 type Data=Awaited<ReturnType<Store['management']>>;
 type M=Data['management'];type Row=M['rows'][number];type Template=M['templates'][number];type Offer=M['quotes'][number];
-type Kind='quote'|'dispatch'|'bulk'|'fleet'|'settle'|'cancel';
+type Kind='quote'|'dispatch'|'bulk'|'fleet'|'settle'|'cancel'|'licensed-route';
 type Command={requestId:string;kind:Kind;input:unknown};
 type Checked={command:Command;cursor:{revision:number;tag:string};label:string;result:unknown};
 const cursor=(d:Data)=>({revision:d.view.revision,tag:d.view.tag});
@@ -36,7 +36,7 @@ function QuoteCard({offer}:{offer:Offer}){
   <details><summary>Quote verification</summary><p>State revision {q.stateVersion}</p><code>{offer.quoteSha256}</code><code>{q.route.graphSha256}</code><code>{q.policySha256}</code></details>
  </section>;
 }
-function TemplateCard({t}:{t:Template}){
+function TemplateCard({t,licensed=false}:{t:Template;licensed?:boolean}){
  return <div className="rf-card"><h3>{t.relocationYardId?'Relocation':'Configured route'}</h3>
   <ol className="rf-stops">{t.stations.map((s,i)=><li key={i}>{s.name}<small>{s.id}</small></li>)}</ol>
   <Pair label="Distance">{t.route.distanceM.toLocaleString()} m</Pair><Pair label="Scheduled duration">{duration(t.durationS)}</Pair>
@@ -47,7 +47,7 @@ function TemplateCard({t}:{t:Template}){
   {t.inspection&&<><Pair label="Inspection">{t.inspection.inspectionMode}</Pair><Pair label="Checked / collected">{t.inspection.checkedBps/100}% / {t.inspection.collectedBps/100}%</Pair><Pair label="Subsidy programme">{t.inspection.subsidyProgramId??'None'}</Pair>{t.inspection.refunds.map(r=><Pair key={r.classId} label={'Refund / paid '+r.classId}>{money(r.minorPerPaid)}</Pair>)}</>}
   {t.inferences.map((r,i)=><p className="rf-blocked" key={i}>Route inference: {r.edgeId} / {r.field}</p>)}
   {t.risks.map(r=><p className="rf-blocked" key={r.id}>{r.reason}</p>)}
-  <Disabled label="Edit stops, alternate tracks, name or colour" reason="Route creation and licensed configuration mutation are not yet available."/>
+  <Disabled label="Edit stops / alternate tracks" reason="New geometry requires an authenticated runtime migration."/>{!licensed&&<Disabled label="Edit route name or colour" reason="No explicit licensed route policy is configured."/>}
   <Disabled label="Edit fares / auto-set fares" reason="Fare policies are locked to the approved route template."/>
  </div>;
 }
@@ -74,6 +74,7 @@ function TerminalCard({t}:{t:M['trips'][number]}){
 }
 export function RailwayFleetScreen({store,runner,onExit}:{store:Store;runner?:Runner;onExit?:()=>void}){
  const [data,setData]=useState<Data>(),[tab,setTab]=useState<'fleet'|'routes'|'yard'|'receipts'|'catalog'>('fleet'),[train,setTrain]=useState(''),[template,setTemplate]=useState(''),[yard,setYard]=useState(''),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[checked,setChecked]=useState<Checked>(),[retry,setRetry]=useState<Checked>(),[feedback,setFeedback]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+ const [routeNameInput,setRouteNameInput]=useState(''),[routeColor,setRouteColor]=useState('#295e99');
  const gate=useRef(false),mounted=useRef(false),refreshGeneration=useRef(0),wakeRef=useRef<(()=>void)|undefined>(undefined);
  const refresh=async()=>{const gen=++refreshGeneration.current;const d=await store.management();if(mounted.current&&gen===refreshGeneration.current){setData(d);setChecked(old=>old&&old.cursor.tag===d.view.tag?old:undefined);}return d;};
  useEffect(()=>{mounted.current=true;let disposed=false,cleanup:(()=>Promise<void>)|undefined;
@@ -85,6 +86,8 @@ export function RailwayFleetScreen({store,runner,onExit}:{store:Store;runner?:Ru
  const m=data?.management,r=m?.rows.find(x=>x.trainId===train),t=m?.templates.find(x=>x.id===template&&x.modelId===r?.model.model.id);
  const quote=m&&m.quotes.find(o=>o.templateId===template&&o.quote.quote.trainId===train&&isLive(o,m));
  const live=m?m.quotes.filter(o=>isLive(o,m)):[];
+ const registry=m?.licensedRoutes,registered=registry?.routes.find(x=>x.routeId===t?.route.id),assignment=registry?.assignments.find(x=>x.trainId===train);
+ const routeBlocked=!!m&&m.rows.some(x=>!!x.tripId||!!x.inboundYardId||!!x.jobId);
  const blocked=data?.view.recoveryRequired?'Save recovery required':data?.view.catchupPending?'Offline backlog must finish first':runner&&!data?.view.clock?'Waiting for offline clock anchor':'';
  const reset=()=>{setChecked(undefined);setFeedback('');};
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
@@ -96,7 +99,7 @@ export function RailwayFleetScreen({store,runner,onExit}:{store:Store;runner?:Ru
  });
  const action=(label:string,kind:Kind,input:unknown,reason='')=><div className="rf-action"><button type="button" disabled={busy||!!blocked||!!reason} onClick={()=>preview(label,command(kind,input))}>{label}</button>{reason&&<small>{reason}</small>}</div>;
  const fleet=(label:string,a:'park'|'unpark'|'service',reason='')=>action(label,'fleet',{commandId:'ui:'+id(),trainId:train,action:a,yardId:a==='park'?yard:null},reason);
- const pick=(v:string)=>{if(gate.current)return;reset();setTemplate(v);};
+ const pick=(v:string)=>{if(gate.current)return;reset();setTemplate(v);const existing=m?.licensedRoutes?.routes.find(x=>x.routeId===m.templates.find(y=>y.id===v)?.route.id);setRouteNameInput(existing?.settings.name??'');setRouteColor(existing?.settings.color??'#295e99');};
  return <main className="rf" aria-busy={busy}>
   <header className="rf-top"><div><small>RAILWAY CEO</small><h1>Operations control</h1></div><button type="button" aria-label="Refresh saved operations" disabled={busy} onClick={()=>void run(async()=>{await refresh();})}><RefreshCw size={20}/></button>{onExit&&<button type="button" disabled={busy} onClick={onExit}>Back</button>}</header>
   {!data?<section className="rf-card"><p role="status">{error?'Unable to open saved railway company.':'Loading authenticated railway save…'}</p>{error&&<p role="alert">{error}</p>}</section>:<>
@@ -117,8 +120,14 @@ export function RailwayFleetScreen({store,runner,onExit}:{store:Store;runner?:Ru
   </section></>}
   {tab==='routes'&&<><section className="rf-card"><h2>Destination & route selection</h2>
    {!r?<p>Choose a train first.</p>:<label>Configured compatible route<select value={template} disabled={busy} onChange={e=>pick(e.target.value)}><option value="">Select a route</option>{m!.templates.filter(p=>p.modelId===r.model.model.id).map(p=><option key={p.id} value={p.id}>{routeName(p)}{p.relocationYardId?' · Relocation':''} · {p.id}</option>)}</select></label>}
-   <Disabled label="Create named route / pay licence" reason="Atomic route creation, fee classification and approved map data are not available (R42 / DV-048)."/>
-  </section>{t&&r&&<><TemplateCard t={t}/>{quote?<><QuoteCard offer={quote}/>{action('Dispatch locked quote','dispatch',{commandId:'ui:'+id(),quoteId:quote.quote.quote.id})}</>:action('Issue departure quote','quote',{quoteId:'ui:'+id(),trainId:r.trainId,templateId:t.id},r.nodeId!==t.origin?'Train is not at the configured route origin.':'')}</>}
+   {!registry?<Disabled label="Create named route / pay licence" reason="No explicit licensed route policy is configured."/>:t&&<div className="rf-sub"><h3>Licensed route registry</h3><p>Only the configured path, fares and operating terms can be licensed. Preview and confirm exact fee; no new geometry.</p>
+    <label>Route name<input value={routeNameInput} maxLength={80} disabled={busy} onChange={e=>{reset();setRouteNameInput(e.target.value);}}/></label><label>Route colour<input type="color" value={routeColor} disabled={busy} onChange={e=>{reset();setRouteColor(e.target.value);}}/></label>
+    {action(registered?'Preview route edit':'Preview route licence','licensed-route',{eventId:'ui:'+id(),type:registered?'edit':'create',templateId:t.id,expectedRouteRevision:registry.revision,name:routeNameInput.trim(),color:routeColor},routeBlocked?'Finish active movement and service first.':!routeNameInput.trim()?'Enter route name.':registered&&registry.assignments.some(a=>a.routeId===registered.routeId)?'Unassign trains before editing.':'')}
+    {registered&&<><Pair label="Licensed route version">{registered.version}</Pair><Pair label="Registered name">{registered.settings.name}</Pair>
+    {action(assignment?.routeId===registered.routeId?'Unassign selected train':'Assign selected train','licensed-route',{eventId:'ui:'+id(),type:assignment?.routeId===registered.routeId?'unassign':'assign',trainId:train,routeId:registered.routeId,routeVersion:registered.version,expectedRouteRevision:registry.revision},routeBlocked?'Finish active movement and service first.':assignment&&assignment.routeId!==registered.routeId?'Unassign the other route first.':'')}
+    {action('Delete unassigned route','licensed-route',{eventId:'ui:'+id(),type:'delete',routeId:registered.routeId,routeVersion:registered.version,expectedRouteRevision:registry.revision},routeBlocked?'Finish active movement and service first.':registry.assignments.some(a=>a.routeId===registered.routeId)?'Unassign trains before deletion.':'')}</>}
+   </div>}
+  </section>{t&&r&&<><TemplateCard t={t} licensed={!!registry}/>{quote?<><QuoteCard offer={quote}/>{action('Dispatch locked quote','dispatch',{commandId:'ui:'+id(),quoteId:quote.quote.quote.id})}</>:action('Issue departure quote','quote',{quoteId:'ui:'+id(),trainId:r.trainId,templateId:t.id},registry&&(!registered||assignment?.routeId!==registered.routeId)?'License and assign this route first.':r.nodeId!==t.origin?'Train is not at the configured route origin.':'')}</>}
   <section className="rf-card"><h2>Bulk departures</h2><p>{live.length} live saved quotes · configured limit {m!.maxBulk}</p>
    {live.map(o=><label className="rf-check" key={o.quote.quote.id}><input type="checkbox" checked={selected.includes(o.quote.quote.id)} disabled={busy||!selected.includes(o.quote.quote.id)&&(selected.length>=m!.maxBulk||selected.some(q=>live.find(x=>x.quote.quote.id===q)?.quote.quote.trainId===o.quote.quote.trainId))} onChange={e=>{reset();setSelected(prev=>e.target.checked?[...prev,o.quote.quote.id]:prev.filter(x=>x!==o.quote.quote.id));}}/>{o.quote.quote.trainId} · {o.templateId}</label>)}
    {action('Depart selected trains','bulk',selected.map(quoteId=>({commandId:'ui:'+id(),quoteId})),!selected.length?'Select saved live quotes.':selected.some(q=>!live.some(o=>o.quote.quote.id===q))?'A selected quote is stale.':'')}
@@ -136,6 +145,7 @@ export function RailwayFleetScreen({store,runner,onExit}:{store:Store;runner?:Ru
   {tab==='catalog'&&<section className="rf-card"><RailwayCatalogPanel models={m!.models} identity={m!.catalogIdentity}/><Disabled label="Choose starter / order or purchase" reason="Approved company onboarding and ownership acquisition authority are pending."/><Disabled label="Create company" reason="Approved region, base, difficulty and starter scenario are not yet available."/></section>}
   {checked&&<section className="rf-card rf-confirm" aria-label="Confirm validated action"><h2>Confirm {checked.label}</h2><p>Validated at durable revision {checked.cursor.revision}. No game state has changed.</p>
     {checked.command.kind==='quote'&&<QuoteCard offer={checked.result as Offer}/>}
+    {checked.command.kind==='licensed-route'&&<div><Pair label="Exact licence fee">{money((checked.result as {feeMinor:string}).feeMinor)}</Pair><p>Only the validated configured route will change. Existing trip terms remain immutable.</p></div>}
     {checked.command.kind==='fleet'&&(()=>{const job=(checked.result as {job:Row['maintenance']['activeJob']}).job;return job?<div><Pair label="Actual service cost if committed">{money(job.job.costMinor)}</Pair><Pair label="Service duration">{duration(job.job.endS-job.job.startS)}</Pair><Pair label="Repair / scheduled cost">{money(job.repairCostMinor)} / {money(job.scheduledCostMinor)}</Pair></div>:null;})()}
     {checked.command.kind==='bulk'&&<div>{(checked.result as {commandId:string;ok:boolean;reason?:string}[]).map(x=><p key={x.commandId}>{x.commandId}: {x.ok?'Eligible':x.reason}</p>)}</div>}
     <button type="button" disabled={busy||!!blocked} onClick={()=>commit(checked)}>Confirm commit</button><button type="button" disabled={busy} onClick={()=>setChecked(undefined)}>Cancel preview</button>

@@ -177,7 +177,7 @@ export class RailwayMapRenderer {
       zoom: this.#initialZoom,
       minZoom: opts.tileManifest.minZoom,
       maxZoom: opts.tileManifest.maxZoom,
-      bounds: opts.tileManifest.bounds,
+      bounds: [opts.tileManifest.bounds[0],opts.tileManifest.bounds[1],opts.tileManifest.bounds[2],opts.tileManifest.bounds[3]],
       boundaryContract: this.#boundary,
     });
     const offlineCheck = validateOfflineStyleNoExternalUrls(style, {
