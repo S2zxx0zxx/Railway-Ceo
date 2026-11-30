@@ -1,3 +1,4 @@
+import {fixture as r39Fixture} from './fixtures/railway-r39';
 import {describe,it,expect} from 'vitest';
 import {prepareDispatch} from '../src/rail/dispatch';
 import {prepareMovement} from '../src/rail/movement';
@@ -92,7 +93,8 @@ describe('C24 route source and authoritative dispatch',()=>{
 
 describe('C33 configured route commands through single aggregate authority',()=>{
  it('licenses, assigns, unassigns and edits fixed geometry with exact fees',async()=>{
-  const f=await setup(),a=await f.runtime.initialize(0,123,{...f.opening,routes:f.c.routes});
+  const f=await r39Fixture(),t=f.config.templates[0],routes=createLicensedRouteBook({id:'route-policy',companyId:'co',graphSha256:f.g.graphSha256,catalogSha256:f.catalog.sha256,compatibilitySha256:t.request.policySha256,createBaseMinor:'100',editBaseMinor:'20',rateMinorPerKm:'50',quoteTtlS:30,minDepartureGapS:5,maxRoutes:10,maxHistory:30,maxRepeatCount:5}),a=await f.runtime.initialize(0,123,{...f.opening,routes});
+  const context={catalog:f.catalog,demand:f.opening.demand,revenue:f.opening.revenue,energy:f.opening.energy,operations:f.opening.operations,incentives:f.opening.incentives};
   const run=(input:unknown)=>a.licensedRoute(input,a.snapshot().checksum);
   const p=await run({eventId:'create33',type:'create',templateId:'service-template',expectedRouteRevision:0,name:'Configured service',color:'#123456'});
   expect(p.result.feeMinor).toBe('150');expect(p.result.registry.routes[0].version).toBe(1);
@@ -108,7 +110,7 @@ describe('C33 configured route commands through single aggregate authority',()=>
   expect(e.result.feeMinor).toBe('70');expect(e.result.registry.routes[0]).toMatchObject({version:2,settings:{name:'Renamed'}});
   const restored=await f.runtime.openPersisted(a.snapshot(),a.issuedQuotes());expect(restored.snapshot().checksum).toBe(a.snapshot().checksum);
   const d=await run({eventId:'delete33',type:'delete',routeId:'route',routeVersion:2,expectedRouteRevision:4});expect(d.result.registry.routes).toEqual([]);
-  const s=a.snapshot().state,view=await inspectAccountingBook(s.accounting,{...f.c,routes:s.routes!});
+  const s=a.snapshot().state,view=await inspectAccountingBook(s.accounting,{...context,routes:s.routes!});
   expect(view.operatingCostsMinor).toBe('220');expect(view.pending.routeFees).toEqual([]);
  },30000);
  it('fails closed without configured licence authority and never accepts arbitrary geometry',async()=>{
