@@ -5,8 +5,8 @@ import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
 import {createHash} from 'node:crypto';
 import assert from 'node:assert/strict';
-import {preflight} from './railway-c43-identity.mjs';
-const p=await preflight(),bundletool=resolve(process.env.RAILWAY_BUNDLETOOL_JAR??'missing-bundletool.jar');
+import {preflight,verifyNativeResources} from './railway-c43-identity.mjs';
+const p=await preflight();await verifyNativeResources(p);const bundletool=resolve(process.env.RAILWAY_BUNDLETOOL_JAR??'missing-bundletool.jar');
 assert.equal(createHash('sha256').update(await readFile(bundletool)).digest('hex'),p.bundletoolSha256,'Bundletool pin mismatch');
 const root=resolve('railway-unsigned-candidate');assert.ok(!existsSync(root),'Refusing to overwrite prior candidate');await mkdir(root);
 function run(cmd,args,cwd=process.cwd(),env=process.env){const r=spawnSync(cmd,args,{cwd,env,stdio:'inherit'});if(r.status!==0)throw Error(cmd+' failed '+r.status);}
@@ -23,7 +23,9 @@ for(const pass of ['first','second']){
  assert.doesNotMatch(gradle,/signingConfig\s+signingConfigs\./,'Signing config not permitted');await writeFile(gp,gradle);
  const vars=android+'/variables.gradle';let variables=await readFile(vars,'utf8');for(const [key,v] of [['minSdkVersion',p.minSdk],['targetSdkVersion',p.targetSdk],['compileSdkVersion',p.compileSdk]]){const pattern=new RegExp('('+key+'\\s*=\\s*)\\d+');assert.match(variables,pattern);variables=variables.replace(pattern,(_,prefix)=>prefix+v);}await writeFile(vars,variables);
  // Final native launcher resources require separately reviewed Android resource pack; never ship default Capacitor icon.
- const icons=resolve('railway-brand-approved/android-res');const st=await lstat(icons);assert.ok(st.isDirectory()&&!st.isSymbolicLink());await cp(icons,app+'/src/main/res',{recursive:true,dereference:false});
+ const icons=resolve('railway-brand-approved/android-res');const st=await lstat(icons);assert.ok(st.isDirectory()&&!st.isSymbolicLink());for(const row of await verifyNativeResources(p)){const dest=app+'/src/main/res/'+row[0];await mkdir(resolve(dest,'..'),{recursive:true});await cp(icons+'/'+row[0],dest);}
+ // Reject remaining template launcher assets not covered by the reviewed resource pack.
+ const {readdir}=await import('node:fs/promises');const expected=new Set((await verifyNativeResources(p)).map(x=>x[0]));for(const dir of await readdir(app+'/src/main/res'))if(dir.startsWith('mipmap'))for(const file of await readdir(app+'/src/main/res/'+dir))assert.ok(expected.has(dir+'/'+file),'Unreviewed native launcher resource');
  run('bash',['gradlew','assembleRelease','bundleRelease','--no-daemon'],android);
 }
 run('python',['tools/release/railway-c43-verify.py',root,bundletool,JSON.stringify(p)]);

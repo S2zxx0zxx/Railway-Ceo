@@ -19,8 +19,9 @@ function offline():Plugin{return {name:'railway-isolated-offline',apply:'build',
  const {writeRailwayNotices}=await import('./scripts/railway-r51-notices.mjs');await writeRailwayNotices(out);
  await writeFile(resolve(out,'build-id.json'),JSON.stringify({buildId,qa,...(candidateIdentity?{candidate:true,appId:candidateIdentity.appId,versionCode:candidateIdentity.versionCode,versionName:candidateIdentity.versionName}:{})}));
  // QA icons are generated locally by the build helper; no final brand asserted.
+ if(candidateIdentity)await writeFile(resolve(out,'approved-icon.png'),await readFile('railway-brand-approved/'+candidateIdentity.iconSha256+'.png'));
  if(qa){const {qaIcon}=await import('./tools/qa/r47/icon.mjs');for(const n of [192,512])await writeFile(resolve(out,'qa-icon-'+n+'.png'),qaIcon(n));}
- await writeFile(resolve(out,'railway.webmanifest'),JSON.stringify({name:candidateIdentity?.appName??(qa?'Railway QA only':'Railway development shell'),short_name:candidateIdentity?.appName??(qa?'Rail QA':'Railway'),id:'./railway-guest',start_url:'./',scope:'./',display:'standalone',orientation:'portrait',background_color:'#211513',theme_color:'#211513',icons:qa?[192,512].map(n=>({src:'qa-icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})):[]}));
+ await writeFile(resolve(out,'railway.webmanifest'),JSON.stringify({name:candidateIdentity?.appName??(qa?'Railway QA only':'Railway development shell'),short_name:candidateIdentity?.appName??(qa?'Rail QA':'Railway'),id:'./railway-guest',start_url:'./',scope:'./',display:'standalone',orientation:'portrait',background_color:'#211513',theme_color:'#211513',icons:candidateIdentity?[{src:'approved-icon.png',sizes:'any',type:'image/png'}]:qa?[192,512].map(n=>({src:'qa-icon-'+n+'.png',sizes:n+'x'+n,type:'image/png',purpose:'any'})):[]}));
  const paths=(await walk(out)).sort(),hash=createHash('sha256'),files:string[]=[];
  for(const p of paths){const name=relative(out,p).split(sep).join('/');if(name==='railway-sw.js')continue;hash.update(name+'\0');hash.update(await readFile(p));files.push('./'+name);}
  const version=hash.digest('hex');

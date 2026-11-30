@@ -14,5 +14,6 @@
   "iconSha256": null,
   "iconBytes": null,
   "scope": "UNSIGNED_ONLY",
-  "releaseApproved": false
+  "releaseApproved": false,
+  "nativeResourcesSha256": null
 }
