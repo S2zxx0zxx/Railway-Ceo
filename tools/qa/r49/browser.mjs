@@ -10,6 +10,23 @@ for(const [engine,launcher] of Object.entries(engines)){
  ctx.on('request',r=>{const u=new URL(r.url());if(['http:','https:'].includes(u.protocol)&&u.origin!=='http://127.0.0.1:4189')external.push(r.url());});
  const btn=name=>p.getByRole('button',{name,exact:true}),nav=name=>p.getByRole('navigation').getByRole('button',{name,exact:true}),backup=()=>p.evaluate(()=>r47Qa.export()),ready=()=>p.getByText('Guest company ready',{exact:true}).waitFor(),idle=()=>p.locator('main[aria-busy="false"]').waitFor();
  const finance=()=>p.evaluate(()=>r49Qa.finance()),management=()=>p.evaluate(()=>r49Qa.management()),progress=()=>p.evaluate(()=>r49Qa.progression());
+ // A horizontal/vertical SVG path has a zero-height/width geometric bbox,
+ // despite a visible painted stroke. Check actual stroke geometry and its
+ // screen projection, rather than Playwright's element-box visibility.
+ async function visibleRoute(){
+  const diagram=p.getByRole('img',{name:'Synthetic railway diagram'});
+  await diagram.waitFor({state:'visible'});
+  const path=p.getByTestId('c32-route-edge').first();
+  await path.waitFor({state:'attached'});
+  await diagram.scrollIntoViewIfNeeded();
+  const painted=await path.evaluate(e=>{
+   const style=getComputedStyle(e),length=e.getTotalLength(),matrix=e.getScreenCTM(),svg=e.ownerSVGElement;
+   if(!matrix||!svg||!(length>0)||style.stroke==='none'||!(parseFloat(style.strokeWidth)>0)||style.display==='none'||style.visibility!=='visible'||Number(style.opacity)<=0||Number(style.strokeOpacity)<=0)return false;
+   const local=e.getPointAtLength(length/2),point=local.matrixTransform(matrix),rect=svg.getBoundingClientRect();
+   return e.isPointInStroke(local)&&point.x>=Math.max(0,rect.left)&&point.x<=Math.min(innerWidth,rect.right)&&point.y>=Math.max(0,rect.top)&&point.y<=Math.min(innerHeight,rect.bottom);
+  });
+  assert.equal(painted,true,engine+' selected route has a painted stroke inside visible map');
+ }
  async function fit(name){for(const [width,height] of [[320,568],[360,800],[800,366],[1024,768]]){await p.setViewportSize({width,height});assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,engine+' '+name+' '+width);if(width===360||width===800)await p.screenshot({path:'r49-evidence/'+engine+'-'+name+'-'+width+'.png',fullPage:true});}}
  async function commit(label,heading,confirm){const before=await backup();await btn(label).click();await p.getByRole('heading',{name:heading,exact:true}).waitFor();assert.deepEqual(await backup(),before);await btn(confirm).click();await p.getByRole('status').filter({hasText:/Committed:|Dispatched/}).waitFor();await idle();}
  try{
@@ -26,7 +43,7 @@ for(const [engine,launcher] of Object.entries(engines)){
   await btn('Stop following').click();await p.getByRole('button',{name:'Zoom in'}).click();await btn('Reset').click();
   await p.getByLabel('Tracks',{exact:true}).uncheck();await p.getByLabel('Tracks',{exact:true}).check();
   await p.getByLabel('Configured template').selectOption('service-template');await p.getByLabel('Origin station').selectOption('s-a');await p.getByLabel('Destination station').selectOption('s-b');
-  const prePreview=await management();await btn('Preview routes').click();await p.getByLabel('Route alternatives results').waitFor();await p.getByTestId('c32-route-edge').first().waitFor();
+  const prePreview=await management();await btn('Preview routes').click();await p.getByLabel('Route alternatives results').waitFor();await visibleRoute();
   assert.equal((await management()).management.trips.length,prePreview.management.trips.length);assert.equal((await management()).management.quotes.length,prePreview.management.quotes.length);
   await btn('Cancel preview').click();assert.equal(await p.getByTestId('c32-route-edge').count(),0);
   assert.equal(await btn('Install region').isDisabled(),true);assert.equal(await btn('Remove region').isDisabled(),true);
@@ -43,7 +60,7 @@ for(const [engine,launcher] of Object.entries(engines)){
   await btn('Back').click();await p.getByText('Save recovery required',{exact:true}).waitFor();await btn('Recover latest mirror').click();await p.getByText('Latest authenticated mirror restored.').waitFor();await ready();
   const recovered=await p.evaluate(()=>r47Qa.read());await btn('Continue offline catch-up').click();await poll(async()=>(await p.evaluate(()=>r47Qa.read())).revision>recovered.revision,'durable catch-up after recovery');await ready();
   assert.equal((await progress()).missions.find(m=>m.id==='first-trip').claim.reward,'recognition');
-  const sealed=await backup();const persisted=JSON.parse(sealed.payload);await p.reload();await btn('Resume guest company').waitFor();await poll(()=>p.evaluate(()=>!!navigator.serviceWorker.controller),'service worker controller');await ctx.setOffline(true);await p.reload();await btn('Resume guest company').click();await ready();await btn('Railway map').click();await p.getByTestId('c32-train-t1').waitFor();await p.getByLabel('Train',{exact:true}).selectOption('t1');await p.getByLabel('Configured template').selectOption('service-template');await p.getByLabel('Origin station').selectOption('s-a');await p.getByLabel('Destination station').selectOption('s-b');await btn('Preview routes').click();await p.getByTestId('c32-route-edge').first().waitFor();await btn('Back').click();await ready();console.log('C32_OFFLINE_MAP PASS '+engine+' precached local route worker');await btn('Progression').click();await mission.getByRole('button',{name:'Claimed'}).waitFor();const after=JSON.parse((await backup()).payload);assert.ok(after.journal.some(x=>x.kind==='achievement'));assert.ok(after.journal.some(x=>x.kind==='finance'));assert.ok(after.journal.some(x=>x.kind==='dispatch'));assert.equal(after.snapshot.state.closures.length,1);assert.ok(after.revision>=persisted.revision);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
+  const sealed=await backup();const persisted=JSON.parse(sealed.payload);await p.reload();await btn('Resume guest company').waitFor();await poll(()=>p.evaluate(()=>!!navigator.serviceWorker.controller),'service worker controller');await ctx.setOffline(true);await p.reload();await btn('Resume guest company').click();await ready();await btn('Railway map').click();await p.getByTestId('c32-train-t1').waitFor();await p.getByLabel('Train',{exact:true}).selectOption('t1');await p.getByLabel('Configured template').selectOption('service-template');await p.getByLabel('Origin station').selectOption('s-a');await p.getByLabel('Destination station').selectOption('s-b');await btn('Preview routes').click();await visibleRoute();await btn('Back').click();await ready();console.log('C32_OFFLINE_MAP PASS '+engine+' precached local route worker');await btn('Progression').click();await mission.getByRole('button',{name:'Claimed'}).waitFor();const after=JSON.parse((await backup()).payload);assert.ok(after.journal.some(x=>x.kind==='achievement'));assert.ok(after.journal.some(x=>x.kind==='finance'));assert.ok(after.journal.some(x=>x.kind==='dispatch'));assert.equal(after.snapshot.state.closures.length,1);assert.ok(after.revision>=persisted.revision);assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   results.push({engine,revision:after.revision,configuration:after.configurationSha256,closureCount:after.snapshot.state.closures.length,externalRequests:external.length,viewports:4,screens:5,scope:'synthetic QA-only user loop; not approved launch geography'});
   console.log('R49_INTEGRATED PASS '+engine+' actual finance purchase, quote/dispatch, worker settlement, recognition, catalogue, live mirror recovery/rebind, offline reload and four viewport sizes');
  }finally{await ctx.close();await b.close();}
