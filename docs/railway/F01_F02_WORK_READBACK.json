@@ -1,0 +1,2032 @@
+{
+  "schemaVersion": 1,
+  "sourceCommit": "74ab61e57d9322c19c72a77b62293a16ceae8812",
+  "remoteHead": "d2017137f8fc9c794c46029d0608c7247f4096d4",
+  "push": "AUTO_REVIEW_REJECTED_EXPLICIT_OWNER_APPROVAL_REQUIRED; no alternate route attempted",
+  "environment": {
+    "head": "74ab61e57d9322c19c72a77b62293a16ceae8812",
+    "dirty": false,
+    "node": "v24.22.3",
+    "nodeExecutable": "/opt/codex/runtimes/codex-primary-runtime/dependencies/node/bin/node",
+    "nodeSha256": "acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa",
+    "npm": "11.19.1",
+    "platform": "linux",
+    "arch": "x64",
+    "os": "6.18.57",
+    "memoryBytes": 10451427328,
+    "sourceManifestSha256": "57b13b4ae9e816366a0b0a89647a2ea453a9c23b0b29873ee15fccf31dbcd473",
+    "cpuModels": [
+      "AMD EPYC 9V74 80-Core Processor"
+    ]
+  },
+  "executables": {
+    "nodeSha256": "acbe4b8d9153b841ed0697cbfc4f93e767386620edb745ab9358306c0a6f31aa",
+    "nodeMatchesCapture": true,
+    "browser": [
+      {
+        "path": "/home/agent/.cache/ms-playwright/chromium_headless_shell-1161/chrome-linux/headless_shell",
+        "sha256": "c830eefd2dfdadf9904c772d71a472dac36290e5176cf631019b3b19de09bb62",
+        "independentSha256": "c830eefd2dfdadf9904c772d71a472dac36290e5176cf631019b3b19de09bb62",
+        "match": true
+      }
+    ]
+  },
+  "archiveVerification": {
+    "manifestEntries": 55,
+    "inventoryPayloads": 49,
+    "archivesIncludingNested": 40,
+    "crcFailures": 0,
+    "pairedOriginalsIdentical": true
+  },
+  "ciSourceManifests": {
+    "manifests": 8,
+    "rows": 564,
+    "matches": 564
+  },
+  "unit": {
+    "tests": 1672,
+    "suites": 69,
+    "exit": 0,
+    "ordinaryC40CaseIsGatedPlaceholder": true
+  },
+  "build": {
+    "exit": 0,
+    "productionAccepted": false
+  },
+  "final100": {
+    "profile": [
+      {
+        "schemaVersion": 1,
+        "tier": 100,
+        "budget": 256,
+        "elapsedMs": 218576.92742,
+        "complete": true,
+        "measurement": "inclusive process CPU, endpoint sampled RSS/heap; nested or concurrent stages are not additive",
+        "stages": {
+          "operations.replay": {
+            "started": 1612,
+            "completed": 1612,
+            "active": 0,
+            "wallTotalMs": 4130.3297789999215,
+            "wallMinMs": 1.4135430000000042,
+            "wallMaxMs": 17.159577000013087,
+            "cpuUserTotalUs": 4217568,
+            "cpuSystemTotalUs": 130289,
+            "sampledPeakRssBytes": 366886912,
+            "sampledPeakHeapUsedBytes": 207424024
+          },
+          "accounting.replay": {
+            "started": 1613,
+            "completed": 1613,
+            "active": 0,
+            "wallTotalMs": 113347.56897199986,
+            "wallMinMs": 1.081944999999962,
+            "wallMaxMs": 354.44253000000026,
+            "cpuUserTotalUs": 103566950,
+            "cpuSystemTotalUs": 8298007,
+            "sampledPeakRssBytes": 374001664,
+            "sampledPeakHeapUsedBytes": 195143400
+          },
+          "movement.reservationIndex": {
+            "started": 2002,
+            "completed": 2002,
+            "active": 0,
+            "wallTotalMs": 77.58069200026671,
+            "wallMinMs": 0.004677000019000843,
+            "wallMaxMs": 5.118947000009939,
+            "cpuUserTotalUs": 135894,
+            "cpuSystemTotalUs": 6478,
+            "sampledPeakRssBytes": 376492032,
+            "sampledPeakHeapUsedBytes": 201452400
+          },
+          "aggregate.verify": {
+            "started": 209,
+            "completed": 209,
+            "active": 0,
+            "wallTotalMs": 10021.429425000071,
+            "wallMinMs": 1.448756000000003,
+            "wallMaxMs": 386.9916239999875,
+            "cpuUserTotalUs": 7539967,
+            "cpuSystemTotalUs": 1916950,
+            "sampledPeakRssBytes": 366755840,
+            "sampledPeakHeapUsedBytes": 186273936
+          },
+          "quote.makeOffer": {
+            "started": 100,
+            "completed": 100,
+            "active": 0,
+            "wallTotalMs": 227.11759699999902,
+            "wallMinMs": 1.2048190000000432,
+            "wallMaxMs": 14.322992999999997,
+            "cpuUserTotalUs": 165126,
+            "cpuSystemTotalUs": 38363,
+            "sampledPeakRssBytes": 103845888,
+            "sampledPeakHeapUsedBytes": 35108760
+          },
+          "dispatch.bulk": {
+            "started": 1,
+            "completed": 1,
+            "active": 0,
+            "wallTotalMs": 61046.413667,
+            "wallMinMs": 61046.413667,
+            "wallMaxMs": 61046.413667,
+            "cpuUserTotalUs": 57287407,
+            "cpuSystemTotalUs": 4275693,
+            "sampledPeakRssBytes": 300896256,
+            "sampledPeakHeapUsedBytes": 151216464
+          },
+          "movement.occupancy": {
+            "started": 100,
+            "completed": 100,
+            "active": 0,
+            "wallTotalMs": 34.52514600014547,
+            "wallMinMs": 0.054200999991735443,
+            "wallMaxMs": 5.620281000010436,
+            "cpuUserTotalUs": 29580,
+            "cpuSystemTotalUs": 4720,
+            "sampledPeakRssBytes": 376492032,
+            "sampledPeakHeapUsedBytes": 201486264
+          },
+          "aggregate.openPersisted": {
+            "started": 1,
+            "completed": 1,
+            "active": 0,
+            "wallTotalMs": 111.2393260000099,
+            "wallMinMs": 111.2393260000099,
+            "wallMaxMs": 111.2393260000099,
+            "cpuUserTotalUs": 94788,
+            "cpuSystemTotalUs": 7886,
+            "sampledPeakRssBytes": 354054144,
+            "sampledPeakHeapUsedBytes": 83698080
+          }
+        }
+      },
+      {
+        "schemaVersion": 1,
+        "tier": 100,
+        "budget": 1024,
+        "elapsedMs": 423037.200476,
+        "complete": false,
+        "measurement": "inclusive process CPU, endpoint sampled RSS/heap; nested or concurrent stages are not additive",
+        "stages": {
+          "operations.replay": {
+            "started": 1612,
+            "completed": 1612,
+            "active": 0,
+            "wallTotalMs": 3794.376067000354,
+            "wallMinMs": 1.5697269999946002,
+            "wallMaxMs": 10.864498999959324,
+            "cpuUserTotalUs": 3968676,
+            "cpuSystemTotalUs": 69554,
+            "sampledPeakRssBytes": 362864640,
+            "sampledPeakHeapUsedBytes": 204507264
+          },
+          "accounting.replay": {
+            "started": 1613,
+            "completed": 1613,
+            "active": 0,
+            "wallTotalMs": 105655.20775199975,
+            "wallMinMs": 0.5195699999749195,
+            "wallMaxMs": 283.5761770000099,
+            "cpuUserTotalUs": 98124684,
+            "cpuSystemTotalUs": 8235927,
+            "sampledPeakRssBytes": 373596160,
+            "sampledPeakHeapUsedBytes": 207416816
+          },
+          "movement.reservationIndex": {
+            "started": 2002,
+            "completed": 2002,
+            "active": 0,
+            "wallTotalMs": 66.47305699891876,
+            "wallMinMs": 0.004325999994762242,
+            "wallMaxMs": 2.5149259999743663,
+            "cpuUserTotalUs": 120522,
+            "cpuSystemTotalUs": 7600,
+            "sampledPeakRssBytes": 373727232,
+            "sampledPeakHeapUsedBytes": 197329016
+          },
+          "aggregate.verify": {
+            "started": 209,
+            "completed": 209,
+            "active": 0,
+            "wallTotalMs": 9062.56685199996,
+            "wallMinMs": 0.7137320000038017,
+            "wallMaxMs": 355.48887800000375,
+            "cpuUserTotalUs": 6916838,
+            "cpuSystemTotalUs": 1778696,
+            "sampledPeakRssBytes": 362733568,
+            "sampledPeakHeapUsedBytes": 192747896
+          },
+          "quote.makeOffer": {
+            "started": 100,
+            "completed": 100,
+            "active": 0,
+            "wallTotalMs": 123.76384299996425,
+            "wallMinMs": 0.9927810000081081,
+            "wallMaxMs": 4.076099999976577,
+            "cpuUserTotalUs": 121597,
+            "cpuSystemTotalUs": 6547,
+            "sampledPeakRssBytes": 354054144,
+            "sampledPeakHeapUsedBytes": 125218768
+          },
+          "dispatch.bulk": {
+            "started": 1,
+            "completed": 1,
+            "active": 0,
+            "wallTotalMs": 54914.42144700003,
+            "wallMinMs": 54914.42144700003,
+            "wallMaxMs": 54914.42144700003,
+            "cpuUserTotalUs": 52399037,
+            "cpuSystemTotalUs": 3788651,
+            "sampledPeakRssBytes": 356995072,
+            "sampledPeakHeapUsedBytes": 115612464
+          },
+          "movement.occupancy": {
+            "started": 100,
+            "completed": 100,
+            "active": 0,
+            "wallTotalMs": 26.59925799985649,
+            "wallMinMs": 0.04563799995230511,
+            "wallMaxMs": 0.781102999986615,
+            "cpuUserTotalUs": 25812,
+            "cpuSystemTotalUs": 1159,
+            "sampledPeakRssBytes": 357924864,
+            "sampledPeakHeapUsedBytes": 197337400
+          },
+          "aggregate.openPersisted": {
+            "started": 1,
+            "completed": 1,
+            "active": 0,
+            "wallTotalMs": 59.628934999986086,
+            "wallMinMs": 59.628934999986086,
+            "wallMaxMs": 59.628934999986086,
+            "cpuUserTotalUs": 60722,
+            "cpuSystemTotalUs": 13,
+            "sampledPeakRssBytes": 357699584,
+            "sampledPeakHeapUsedBytes": 63618768
+          }
+        }
+      }
+    ],
+    "result": {
+      "scope": "synthetic actual aggregate train workload",
+      "tier": 100,
+      "a": {
+        "scope": "SYNTHETIC_NOT_PRODUCTION",
+        "n": 100,
+        "seed": 123,
+        "eventBudget": 256,
+        "configurationSha256": "7218d6427869e69ac2ab132412e95bd39ca6b6860ecf8fd5cbd55e7ea50305ea",
+        "checksum": "436ba236b8bd86f0d46e25b96f6eec9df8486439d20494963042ed552c518bfc",
+        "metrics": {
+          "cashMinor": "1174400",
+          "reservedMinor": "0",
+          "availableMinor": "1174400",
+          "revenueMinor": "300000",
+          "operatingCostsMinor": "25000",
+          "operatingMarginMinor": "275000",
+          "profitMinor": "271700",
+          "equityMinor": "1271700",
+          "debtMinor": "0",
+          "cashFlow": [
+            {
+              "category": "operating",
+              "cashInMinor": "300000",
+              "cashOutMinor": "25600",
+              "netMinor": "274400"
+            },
+            {
+              "category": "investing",
+              "cashInMinor": "0",
+              "cashOutMinor": "100000",
+              "netMinor": "-100000"
+            },
+            {
+              "category": "financing",
+              "cashInMinor": "0",
+              "cashOutMinor": "0",
+              "netMinor": "0"
+            }
+          ],
+          "governance": "HEALTHY",
+          "completedTrips": 100,
+          "unlocks": [],
+          "loans": [],
+          "inventory": [
+            {
+              "unit": "mL",
+              "capacity": "11000",
+              "onHand": "300",
+              "reserved": "0",
+              "available": "300",
+              "carryingCostMinor": "600"
+            }
+          ],
+          "demand": [
+            {
+              "bucket": {
+                "available": 1100,
+                "destination": "s-b",
+                "id": "f",
+                "intervalEndS": 1000,
+                "intervalStartS": 0,
+                "origin": "s-a",
+                "reserved": 0,
+                "served": 1000,
+                "total": 2100
+              },
+              "kind": "freight"
+            },
+            {
+              "bucket": {
+                "available": 2100,
+                "destination": "s-b",
+                "id": "p",
+                "intervalEndS": 1000,
+                "intervalStartS": 0,
+                "origin": "s-a",
+                "reserved": 0,
+                "served": 2000,
+                "total": 4100
+              },
+              "kind": "passenger"
+            }
+          ],
+          "condition": [
+            {
+              "trainId": "t1",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t10",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t100",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t11",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t12",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t13",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t14",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t15",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t16",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t17",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t18",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t19",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t2",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t20",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t21",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t22",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t23",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t24",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t25",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t26",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t27",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t28",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t29",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t3",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t30",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t31",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t32",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t33",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t34",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t35",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t36",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t37",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t38",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t39",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t4",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t40",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t41",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t42",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t43",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t44",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t45",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t46",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t47",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t48",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t49",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t5",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t50",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t51",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t52",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t53",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t54",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t55",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t56",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t57",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t58",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t59",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t6",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t60",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t61",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t62",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t63",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t64",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t65",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t66",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t67",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t68",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t69",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t7",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t70",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t71",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t72",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t73",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t74",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t75",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t76",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t77",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t78",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t79",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t8",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t80",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t81",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t82",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t83",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t84",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t85",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t86",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t87",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t88",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t89",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t9",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t90",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t91",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t92",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t93",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t94",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t95",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t96",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t97",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t98",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t99",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            }
+          ],
+          "market": null,
+          "settled": 100,
+          "cancelled": 0,
+          "active": 0,
+          "simTimeS": 120,
+          "accountingAsOfSimS": 110,
+          "pendingEvents": 1,
+          "journalEntries": 302
+        },
+        "audits": 4,
+        "batches": 1,
+        "events": 100,
+        "settlements": 100,
+        "peakPending": 101,
+        "peakSnapshotBytes": 714759,
+        "peakHeapUsedBytes": 151764208,
+        "peakRssBytes": 354709504,
+        "initializationMs": 1400.267995,
+        "quoteMs": 237.192133,
+        "dispatchMs": 61047.413328,
+        "batchP50Ms": 155440.209598,
+        "batchP95Ms": 155440.209598,
+        "elapsedMs": 218574.919745
+      },
+      "b": {
+        "scope": "SYNTHETIC_NOT_PRODUCTION",
+        "n": 100,
+        "seed": 123,
+        "eventBudget": 1024,
+        "configurationSha256": "7218d6427869e69ac2ab132412e95bd39ca6b6860ecf8fd5cbd55e7ea50305ea",
+        "checksum": "436ba236b8bd86f0d46e25b96f6eec9df8486439d20494963042ed552c518bfc",
+        "metrics": {
+          "cashMinor": "1174400",
+          "reservedMinor": "0",
+          "availableMinor": "1174400",
+          "revenueMinor": "300000",
+          "operatingCostsMinor": "25000",
+          "operatingMarginMinor": "275000",
+          "profitMinor": "271700",
+          "equityMinor": "1271700",
+          "debtMinor": "0",
+          "cashFlow": [
+            {
+              "category": "operating",
+              "cashInMinor": "300000",
+              "cashOutMinor": "25600",
+              "netMinor": "274400"
+            },
+            {
+              "category": "investing",
+              "cashInMinor": "0",
+              "cashOutMinor": "100000",
+              "netMinor": "-100000"
+            },
+            {
+              "category": "financing",
+              "cashInMinor": "0",
+              "cashOutMinor": "0",
+              "netMinor": "0"
+            }
+          ],
+          "governance": "HEALTHY",
+          "completedTrips": 100,
+          "unlocks": [],
+          "loans": [],
+          "inventory": [
+            {
+              "unit": "mL",
+              "capacity": "11000",
+              "onHand": "300",
+              "reserved": "0",
+              "available": "300",
+              "carryingCostMinor": "600"
+            }
+          ],
+          "demand": [
+            {
+              "bucket": {
+                "available": 1100,
+                "destination": "s-b",
+                "id": "f",
+                "intervalEndS": 1000,
+                "intervalStartS": 0,
+                "origin": "s-a",
+                "reserved": 0,
+                "served": 1000,
+                "total": 2100
+              },
+              "kind": "freight"
+            },
+            {
+              "bucket": {
+                "available": 2100,
+                "destination": "s-b",
+                "id": "p",
+                "intervalEndS": 1000,
+                "intervalStartS": 0,
+                "origin": "s-a",
+                "reserved": 0,
+                "served": 2000,
+                "total": 4100
+              },
+              "kind": "passenger"
+            }
+          ],
+          "condition": [
+            {
+              "trainId": "t1",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t10",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t100",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t11",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t12",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t13",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t14",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t15",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t16",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t17",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t18",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t19",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t2",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t20",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t21",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t22",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t23",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t24",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t25",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t26",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t27",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t28",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t29",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t3",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t30",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t31",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t32",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t33",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t34",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t35",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t36",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t37",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t38",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t39",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t4",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t40",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t41",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t42",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t43",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t44",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t45",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t46",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t47",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t48",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t49",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t5",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t50",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t51",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t52",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t53",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t54",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t55",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t56",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t57",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t58",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t59",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t6",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t60",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t61",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t62",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t63",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t64",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t65",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t66",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t67",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t68",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t69",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t7",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t70",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t71",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t72",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t73",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t74",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t75",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t76",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t77",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t78",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t79",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t8",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t80",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t81",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t82",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t83",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t84",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t85",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t86",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t87",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t88",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t89",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t9",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t90",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t91",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t92",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t93",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t94",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t95",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t96",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t97",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t98",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            },
+            {
+              "trainId": "t99",
+              "conditionBps": 9990,
+              "odometerM": 1000,
+              "lastArrivalSimS": 110
+            }
+          ],
+          "market": null,
+          "settled": 100,
+          "cancelled": 0,
+          "active": 0,
+          "simTimeS": 120,
+          "accountingAsOfSimS": 110,
+          "pendingEvents": 1,
+          "journalEntries": 302
+        },
+        "audits": 4,
+        "batches": 1,
+        "events": 100,
+        "settlements": 100,
+        "peakPending": 101,
+        "peakSnapshotBytes": 714759,
+        "peakHeapUsedBytes": 111043184,
+        "peakRssBytes": 358354944,
+        "initializationMs": 833.858430000022,
+        "quoteMs": 128.63322399999015,
+        "dispatchMs": 54916.15250600001,
+        "batchP50Ms": 148259.796309,
+        "batchP95Ms": 148259.796309,
+        "elapsedMs": 204455.15927700003
+      },
+      "productionAccepted": false
+    },
+    "failure": null,
+    "disposition": "actual outputs"
+  },
+  "final1000": {
+    "profile": [
+      {
+        "schemaVersion": 1,
+        "tier": 1000,
+        "budget": 256,
+        "elapsedMs": 899791.032728,
+        "complete": false,
+        "measurement": "inclusive process CPU, endpoint sampled RSS/heap; nested or concurrent stages are not additive",
+        "stages": {
+          "operations.replay": {
+            "started": 652,
+            "completed": 652,
+            "active": 0,
+            "wallTotalMs": 12171.190754999749,
+            "wallMinMs": 15.429788999957964,
+            "wallMaxMs": 72.30351800000062,
+            "cpuUserTotalUs": 13145417,
+            "cpuSystemTotalUs": 247196,
+            "sampledPeakRssBytes": 453300224,
+            "sampledPeakHeapUsedBytes": 302844704
+          },
+          "accounting.replay": {
+            "started": 1760,
+            "completed": 1760,
+            "active": 0,
+            "wallTotalMs": 772953.5924609976,
+            "wallMinMs": 1.0171179999999822,
+            "wallMaxMs": 1261.9567089999327,
+            "cpuUserTotalUs": 738236062,
+            "cpuSystemTotalUs": 32007914,
+            "sampledPeakRssBytes": 452988928,
+            "sampledPeakHeapUsedBytes": 302828064
+          },
+          "movement.reservationIndex": {
+            "started": 1072,
+            "completed": 1072,
+            "active": 0,
+            "wallTotalMs": 37.60302699927706,
+            "wallMinMs": 0.00709100000676699,
+            "wallMaxMs": 1.9980300000170246,
+            "cpuUserTotalUs": 72760,
+            "cpuSystemTotalUs": 3414,
+            "sampledPeakRssBytes": 451977216,
+            "sampledPeakHeapUsedBytes": 292405480
+          },
+          "aggregate.verify": {
+            "started": 110,
+            "completed": 110,
+            "active": 0,
+            "wallTotalMs": 9569.102363999715,
+            "wallMinMs": 36.129400999998325,
+            "wallMaxMs": 1332.049932000009,
+            "cpuUserTotalUs": 8816367,
+            "cpuSystemTotalUs": 676519,
+            "sampledPeakRssBytes": 451981312,
+            "sampledPeakHeapUsedBytes": 277843856
+          },
+          "quote.makeOffer": {
+            "started": 1000,
+            "completed": 1000,
+            "active": 0,
+            "wallTotalMs": 39183.63035999981,
+            "wallMinMs": 34.26564199999848,
+            "wallMaxMs": 106.49654200000805,
+            "cpuUserTotalUs": 37916963,
+            "cpuSystemTotalUs": 201955,
+            "sampledPeakRssBytes": 274014208,
+            "sampledPeakHeapUsedBytes": 103780440
+          },
+          "dispatch.bulk": {
+            "started": 1,
+            "completed": 0,
+            "active": 1,
+            "wallTotalMs": 0,
+            "wallMinMs": null,
+            "wallMaxMs": 0,
+            "cpuUserTotalUs": null,
+            "cpuSystemTotalUs": null,
+            "sampledPeakRssBytes": 273649664,
+            "sampledPeakHeapUsedBytes": 63431976
+          }
+        }
+      }
+    ],
+    "exitCode": 1,
+    "outcome": "TestTimeoutError at unchanged 900000ms",
+    "testDurationS": 900.4,
+    "completedPartition256": false,
+    "partition1024Started": false,
+    "bulkCompleted": false,
+    "resultFilePresent": false
+  },
+  "baseline100": {
+    "profile": [
+      {
+        "schemaVersion": 1,
+        "tier": 100,
+        "budget": 256,
+        "elapsedMs": 166651.939175,
+        "complete": false,
+        "measurement": "inclusive process CPU, endpoint sampled RSS/heap; nested or concurrent stages are not additive",
+        "stages": {
+          "operations.replay": {
+            "started": 13420,
+            "completed": 13420,
+            "active": 0,
+            "wallTotalMs": 24269.876996999705,
+            "wallMinMs": 1.5092070000000604,
+            "wallMaxMs": 44.10762100000011,
+            "cpuUserTotalUs": 24312760,
+            "cpuSystemTotalUs": 653021,
+            "sampledPeakRssBytes": 286715904,
+            "sampledPeakHeapUsedBytes": 144742000
+          },
+          "accounting.replay": {
+            "started": 3359,
+            "completed": 3359,
+            "active": 0,
+            "wallTotalMs": 143955.7731700004,
+            "wallMinMs": 0.9028660000000173,
+            "wallMaxMs": 192.45190600000205,
+            "cpuUserTotalUs": 137433960,
+            "cpuSystemTotalUs": 14304217,
+            "sampledPeakRssBytes": 286322688,
+            "sampledPeakHeapUsedBytes": 141799736
+          },
+          "movement.reservationIndex": {
+            "started": 1407,
+            "completed": 1407,
+            "active": 0,
+            "wallTotalMs": 45.72169799978428,
+            "wallMinMs": 0.006369000000631786,
+            "wallMaxMs": 0.587111000000732,
+            "cpuUserTotalUs": 64955,
+            "cpuSystemTotalUs": 1684,
+            "sampledPeakRssBytes": 286715904,
+            "sampledPeakHeapUsedBytes": 143160384
+          },
+          "aggregate.verify": {
+            "started": 105,
+            "completed": 105,
+            "active": 0,
+            "wallTotalMs": 22624.24692199995,
+            "wallMinMs": 88.93582700000002,
+            "wallMaxMs": 416.6715339999937,
+            "cpuUserTotalUs": 20323058,
+            "cpuSystemTotalUs": 2151817,
+            "sampledPeakRssBytes": 284086272,
+            "sampledPeakHeapUsedBytes": 111431360
+          },
+          "quote.makeOffer": {
+            "started": 100,
+            "completed": 100,
+            "active": 0,
+            "wallTotalMs": 7806.693731000004,
+            "wallMinMs": 57.0313900000001,
+            "wallMaxMs": 297.1459440000008,
+            "cpuUserTotalUs": 7440067,
+            "cpuSystemTotalUs": 952980,
+            "sampledPeakRssBytes": 226938880,
+            "sampledPeakHeapUsedBytes": 73675272
+          },
+          "dispatch.bulk": {
+            "started": 1,
+            "completed": 1,
+            "active": 0,
+            "wallTotalMs": 108742.685443,
+            "wallMinMs": 108742.685443,
+            "wallMaxMs": 108742.685443,
+            "cpuUserTotalUs": 103752681,
+            "cpuSystemTotalUs": 7527457,
+            "sampledPeakRssBytes": 271822848,
+            "sampledPeakHeapUsedBytes": 63758800
+          },
+          "movement.occupancy": {
+            "started": 1,
+            "completed": 1,
+            "active": 0,
+            "wallTotalMs": 0.7905249999894295,
+            "wallMinMs": 0.7905249999894295,
+            "wallMaxMs": 0.7905249999894295,
+            "cpuUserTotalUs": 840,
+            "cpuSystemTotalUs": 0,
+            "sampledPeakRssBytes": 283701248,
+            "sampledPeakHeapUsedBytes": 53456488
+          }
+        }
+      }
+    ],
+    "result": null,
+    "failure": {
+      "tier": 100,
+      "error": "TypeError: object.fleetHistory: invalid array length or sparse array",
+      "elapsedMs": 166651.60330100002,
+      "productionAccepted": false
+    },
+    "disposition": "actual outputs"
+  },
+  "chromiumDurable": {
+    "trains": 8,
+    "settlements": 8,
+    "journalEntries": 32,
+    "sealPayloadBytes": 112798,
+    "workerWakeMs": [
+      387.89476000000013,
+      1017.7104920000002,
+      287.8498760000002
+    ],
+    "elapsedMs": 7349.023870000001,
+    "checksum": "ad7d0a82c07b3dc615447315fe923c5fa7dea885b47776120da80a9af181e5da",
+    "offlineReload": true,
+    "limitRejected": true,
+    "idempotentAtLimit": true,
+    "competingWriters": 8,
+    "staleRejected": 7,
+    "mirrorRecovered": true,
+    "externalRequests": 0
+  },
+  "workerTrace": {
+    "traceEvents": 21019,
+    "workerThreads": 3,
+    "stages": {
+      "railway:worker.rebuild": {
+        "completed": 3,
+        "wallTotalMs": 34.201,
+        "wallMinMs": 9.601,
+        "wallMaxMs": 13.1,
+        "wallP50Ms": 11.5,
+        "wallP95Ms": 13.1
+      },
+      "railway:persistence.idbRead": {
+        "completed": 3,
+        "wallTotalMs": 19.0,
+        "wallMinMs": 5.401,
+        "wallMaxMs": 7.4,
+        "wallP50Ms": 6.199,
+        "wallP95Ms": 7.4
+      },
+      "railway:movement.reservationIndex": {
+        "completed": 8,
+        "wallTotalMs": 0.9,
+        "wallMinMs": 0.099,
+        "wallMaxMs": 0.2,
+        "wallP50Ms": 0.1,
+        "wallP95Ms": 0.2
+      },
+      "railway:operations.replay": {
+        "completed": 88,
+        "wallTotalMs": 32.505,
+        "wallMinMs": 0.099,
+        "wallMaxMs": 2.7,
+        "wallP50Ms": 0.3,
+        "wallP95Ms": 0.701
+      },
+      "railway:accounting.replay": {
+        "completed": 69,
+        "wallTotalMs": 351.806,
+        "wallMinMs": 2.2,
+        "wallMaxMs": 12.5,
+        "wallP50Ms": 4.599,
+        "wallP95Ms": 10.101
+      },
+      "railway:aggregate.verify": {
+        "completed": 16,
+        "wallTotalMs": 225.20499999999998,
+        "wallMinMs": 4.0,
+        "wallMaxMs": 51.099,
+        "wallP50Ms": 5.9,
+        "wallP95Ms": 51.099
+      },
+      "railway:aggregate.openPersisted": {
+        "completed": 6,
+        "wallTotalMs": 178.3,
+        "wallMinMs": 6.801,
+        "wallMaxMs": 57.5,
+        "wallP50Ms": 10.5,
+        "wallP95Ms": 57.5
+      },
+      "railway:persistence.decode": {
+        "completed": 3,
+        "wallTotalMs": 168.402,
+        "wallMinMs": 46.3,
+        "wallMaxMs": 64.201,
+        "wallP50Ms": 57.901,
+        "wallP95Ms": 64.201
+      },
+      "railway:persistence.load": {
+        "completed": 3,
+        "wallTotalMs": 172.9,
+        "wallMinMs": 47.101,
+        "wallMaxMs": 66.9,
+        "wallP50Ms": 58.899,
+        "wallP95Ms": 66.9
+      },
+      "railway:persistence.publish": {
+        "completed": 3,
+        "wallTotalMs": 19.0,
+        "wallMinMs": 6.0,
+        "wallMaxMs": 6.901,
+        "wallP50Ms": 6.099,
+        "wallP95Ms": 6.901
+      },
+      "railway:persistence.execute": {
+        "completed": 3,
+        "wallTotalMs": 1186.9,
+        "wallMinMs": 104.0,
+        "wallMaxMs": 833.601,
+        "wallP50Ms": 249.299,
+        "wallP95Ms": 833.601
+      },
+      "railway:worker.execute": {
+        "completed": 3,
+        "wallTotalMs": 1187.801,
+        "wallMinMs": 104.201,
+        "wallMaxMs": 833.901,
+        "wallP50Ms": 249.699,
+        "wallP95Ms": 833.901
+      },
+      "railway:movement.occupancy": {
+        "completed": 5,
+        "wallTotalMs": 0.902,
+        "wallMinMs": 0.099,
+        "wallMaxMs": 0.401,
+        "wallP50Ms": 0.101,
+        "wallP95Ms": 0.401
+      }
+    },
+    "unfinishedSpans": 0,
+    "measurement": "Worker thread wall spans from Chromium user timing. Nested spans overlap; CPU profile is statistical; exclusive RSS unavailable."
+  },
+  "limitations": [
+    "Synthetic fixture; no real geography or physical device acceptance",
+    "Node CPU inclusive and endpoint RSS/heap sampled; nested spans overlap",
+    "Worker wall spans observed; CPU samples statistical; exclusive JavaScript-function RSS unavailable",
+    "Historical runner executable bytes not recovered",
+    "Lossless scalable domain checkpoints, quote lifetime and >50000 durable requests still open"
+  ],
+  "productionAccepted": false
+}
