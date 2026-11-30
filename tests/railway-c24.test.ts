@@ -89,3 +89,33 @@ describe('C24 route source and authoritative dispatch',()=>{
  it('licensed R34 opening rejects unassigned train then dispatches exact registered route',async()=>{const f=await setup(),r=await f.purchase(f.s.accounting,f.c,await f.prepare(f.s.accounting,f.c)),c={...f.c,routes:r.routes};const unassigned=await f.runtime.initialize(0,123,{...f.opening,routes:r.routes,accounting:r.accounting});await expect(quote(unassigned)).rejects.toThrow('assignment mismatch');const m=await f.mutate(r.accounting,c,{type:'assign',trainId:'t1'}),a=await f.runtime.initialize(0,123,{...f.opening,routes:m.routes,accounting:r.accounting});await quote(a);const out=await dispatch(a);expect(out.snapshot.state.receipts).toHaveLength(1);expect(out.snapshot.state.routes).toEqual(m.routes);await expect(quote(a,'q2','t2')).rejects.toThrow();});
  it('repeat calendar bounded by cycle, count, assignment and overflow',async()=>{const f=await setup(),r=await f.purchase(f.s.accounting,f.c,await f.prepare(f.s.accounting,f.c)),m=await f.mutate(r.accounting,{...f.c,routes:r.routes},{type:'assign',trainId:'t1'});const q={routeId:'route',routeVersion:1,trainId:'t1',firstDepartureSimS:10,periodS:300,count:3,atSimS:0,minimumCycleS:220};expect(planRouteDepartures(m.routes,q).departureTimes).toEqual([10,310,610]);expect(()=>planRouteDepartures(m.routes,{...q,periodS:224})).toThrow('repeat');expect(()=>planRouteDepartures(m.routes,{...q,firstDepartureSimS:Number.MAX_SAFE_INTEGER})).toThrow('overflow');});
 });
+
+describe('C33 configured route commands through single aggregate authority',()=>{
+ it('licenses, assigns, unassigns and edits fixed geometry with exact fees',async()=>{
+  const f=await setup(),a=await f.runtime.initialize(0,123,{...f.opening,routes:f.c.routes});
+  const run=(input:unknown)=>a.licensedRoute(input,a.snapshot().checksum);
+  const p=await run({eventId:'create33',type:'create',templateId:'service-template',expectedRouteRevision:0,name:'Configured service',color:'#123456'});
+  expect(p.result.feeMinor).toBe('150');expect(p.result.registry.routes[0].version).toBe(1);
+  const before=a.snapshot().checksum;
+  await expect(run({eventId:'stale33',type:'assign',trainId:'t1',routeId:'route',routeVersion:1,expectedRouteRevision:0})).rejects.toThrow('stale');
+  expect(a.snapshot().checksum).toBe(before);
+  await run({eventId:'assign33',type:'assign',trainId:'t1',routeId:'route',routeVersion:1,expectedRouteRevision:1});
+  const locked=a.snapshot().checksum;
+  await expect(run({eventId:'blocked33',type:'edit',templateId:'service-template',expectedRouteRevision:2,name:'No',color:'#123456'})).rejects.toThrow();
+  expect(a.snapshot().checksum).toBe(locked);
+  await run({eventId:'unassign33',type:'unassign',trainId:'t1',routeId:'route',routeVersion:1,expectedRouteRevision:2});
+  const e=await run({eventId:'edit33',type:'edit',templateId:'service-template',expectedRouteRevision:3,name:'Renamed',color:'#654321'});
+  expect(e.result.feeMinor).toBe('70');expect(e.result.registry.routes[0]).toMatchObject({version:2,settings:{name:'Renamed'}});
+  const restored=await f.runtime.openPersisted(a.snapshot(),a.issuedQuotes());expect(restored.snapshot().checksum).toBe(a.snapshot().checksum);
+  const d=await run({eventId:'delete33',type:'delete',routeId:'route',routeVersion:2,expectedRouteRevision:4});expect(d.result.registry.routes).toEqual([]);
+  const s=a.snapshot().state,view=await inspectAccountingBook(s.accounting,{...f.c,routes:s.routes!});
+  expect(view.operatingCostsMinor).toBe('220');expect(view.pending.routeFees).toEqual([]);
+ },30000);
+ it('fails closed without configured licence authority and never accepts arbitrary geometry',async()=>{
+  const f=await fixture(),a=f.authority,before=a.snapshot().checksum;
+  const cmd={eventId:'bad33',type:'create',templateId:'service-template',expectedRouteRevision:0,name:'Route',color:'#123456'};
+  await expect(a.licensedRoute(cmd,before)).rejects.toThrow('policy not configured');
+  await expect(a.licensedRoute({...cmd,route:{edgeIds:['invented']}},before)).rejects.toThrow();
+  expect(a.snapshot().checksum).toBe(before);
+ },30000);
+});
