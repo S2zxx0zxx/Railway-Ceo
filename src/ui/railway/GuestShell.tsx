@@ -2,6 +2,8 @@ import {useEffect,useRef,useState,type ComponentType} from 'react';
 import {Capacitor} from '@capacitor/core';
 import {App as NativeApp} from '@capacitor/app';
 import {exportJson} from '../../platform/native';
+import {InstalledRegionsPanel,type RegionHost} from './InstalledRegionsPanel';
+import type {RailGraph} from '../../rail/graph';
 import type {ApprovedGuestInfo} from '../../rail/guest/release';
 import type {GuestSession} from '../../rail/guest';
 import {bindRailwayLifecycle} from '../../rail/offline/lifecycle';
@@ -15,7 +17,7 @@ import {readRecoveryFile,encodeRecoveryFile} from '../../rail/persistence/import
 type View=Awaited<ReturnType<GuestSession['store']['open']>>;
 type Tab='home'|'fleet'|'finance'|'progression'|'map';
 type MapProps={session:GuestSession;revision:number;pending:boolean;onExit:()=>void};
-export function RailwayGuestShell({session,qa=false,updateReady=false,offlineReady=false,mapComponent:MapComponent,approvedInfo}:{session?:GuestSession;approvedInfo?:ApprovedGuestInfo;qa?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>}){
+export function RailwayGuestShell({session,qa=false,updateReady=false,offlineReady=false,mapComponent:MapComponent,approvedInfo,regionControls}:{session?:GuestSession;approvedInfo?:ApprovedGuestInfo;regionControls?:{host:RegionHost;graph:RailGraph};qa?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>}){
  const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>('loading'),[view,setView]=useState<View>(),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [onboardingConfirmed,setOnboardingConfirmed]=useState(false);
  const [licenses,setLicenses]=useState(''),[licenseError,setLicenseError]=useState('');
@@ -64,7 +66,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
  <button disabled={busy} onClick={()=>void exportSave()}>Export recovery file</button>
  </>}
  {(status==='present'||status==='incomplete')&&<><label>Restore matching recovery file<input type="file" accept="application/json,.json" disabled={busy} onChange={e=>{const f=e.target.files?.[0];e.target.value='';if(f)void restoreFile(f);}}/></label><p>Recovery is bound to this installation and latest trusted save. Cross-device transfer is not enabled.</p></>}
- </section><section className="rf-card"><h2>Offline availability</h2><p>No approved real regional map package is installed. Region installation and political boundary display are unavailable.</p><p>{Capacitor.isNativePlatform()?'Bundled Android application':offlineReady?'Offline cache ready':'Offline cache not confirmed'}</p>
+ </section><section className="rf-card"><h2>Offline availability</h2>{regionControls?<InstalledRegionsPanel host={regionControls.host} graph={regionControls.graph} disabled={busy||!!view?.catchupPending}/>:<p>No approved real regional map package is installed. Region installation and political boundary display are unavailable.</p>}<p>{Capacitor.isNativePlatform()?'Bundled Android application':offlineReady?'Offline cache ready':'Offline cache not confirmed'}</p>
  {updateReady&&<p role="status">Update downloaded. Return to this screen, finish any active actions, close all railway tabs, then reopen. No forced reload.</p>}
  <h2>Optional services</h2><p>{OPTIONAL_SERVICE_REASON}</p><dl aria-label="Optional service availability">{Object.entries(OPTIONAL_SERVICES).map(([key,value])=><div key={key} className="rf-pair"><dt>{key}</dt><dd>{value?'Enabled':'Disabled'}</dd></div>)}</dl><p>No advertising or tracking consent is requested. Simulated company finances are not real-money purchases.</p><h2>Third-party software notices</h2><button onClick={()=>void showLicenses()}>Read offline licenses</button>{licenseError&&<p role="alert">{licenseError}</p>}{licenses&&<pre aria-label="Runtime license notices" style={{whiteSpace:'pre-wrap',overflowWrap:'anywhere',maxHeight:'20rem',overflow:'auto'}}>{licenses}</pre>}<h2>Local data and privacy</h2><p>Game progress is stored on this device. Saves are authenticated, not encrypted. Recovery files contain simulated company history; share only with a destination you trust. Clearing app or site data removes the local key and saves; exported copies remain in your chosen destination. Hosting may receive normal connection metadata when loading the web app. No remote account or gameplay tracking is configured in this development build.</p><h2>Help</h2><p>Use the guest company without signing in. Save recovery does not create a new company. Available language: English. Other languages and account linking are not configured.</p></section>
  {error&&<p role="alert">{error}</p>}{notice&&<p role="status">{notice}</p>}</main>;

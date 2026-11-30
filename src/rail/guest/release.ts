@@ -1,12 +1,11 @@
 // C37 production composition: only build-pinned reviewed scenario bytes.
 // Never import scenario recipes from save files, URL parameters or player input.
-import {object,id,sha256,text,version1,enumeration,nullable,record} from '../../domain/validation';
+import {object,id,sha256,text,version1,enumeration,nullable} from '../../domain/validation';
 import {integer} from '../../domain/units';
 import {rebuildRailwayRuntime,type RailwayWorkerRecipe} from '../offline/runtime';
 import {decodeOfflinePolicy} from '../offline';
 import {createGuestSession} from './index';
 const raw=(v:unknown)=>v;
-const positive=(v:unknown,p?:string)=>integer(v,p,1);
 const release=object({schemaVersion:version1,scope:enumeration(['APPROVED_PRODUCTION']),approvalId:id,rightsEvidence:text(240),regionId:id,graphSha256:sha256,configurationSha256:sha256,companyId:id,companyName:text(80),baseStationId:id,difficulty:enumeration(['easy','realism']),starterModelId:id,starterTrainId:id,recipe:raw,opening:raw,startSimS:integer,seed:integer,limits:object({maxJournalEntries:(v,p)=>integer(v,p,1,100000),maxBytes:(v,p)=>integer(v,p,1024,64000000)}),offlinePolicy:decodeOfflinePolicy,workerTimeoutMs:(v,p)=>integer(v,p,1,600000)});
 const pointer=object({schemaVersion:version1,scenarioSha256:nullable(sha256)});
 export type ApprovedGuestInfo={companyName:string;regionId:string;baseStationName:string;difficulty:'easy'|'realism';starterName:string;approvalId:string};

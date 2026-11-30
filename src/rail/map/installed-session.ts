@@ -30,9 +30,10 @@ export async function createInstalledMapHost(backend:RegionStorageBackend,author
  const exclusive=async<T>(fn:()=>Promise<T>)=>{guard();if(leased||operations)fail('region operation in progress');operations++;try{return await fn();}finally{operations--;}};
  const list=()=>exclusive(async()=>{
   const registry=await manager.inspectInstalledRegions();
-  return {available:[...approved.values()].map(({envelope:e})=>({manifestSha256:e.manifestSha256,regionId:e.manifest.regionId,version:e.manifest.version,syntheticOnly:e.manifest.syntheticOnly,bytes:e.manifest.totalUncompressedBytes})),installed:registry.versions.map(v=>({versionKey:v.versionKey,regionId:v.regionId,version:v.version,syntheticOnly:v.syntheticOnly,corrupted:v.corrupted,approved:approved.has(v.packageManifestSha256),active:registry.regions.some(r=>r.activeVersionKey===v.versionKey)}))};
+  return {available:[...approved.values()].map(({envelope:e})=>({manifestSha256:e.manifestSha256,regionId:e.manifest.regionId,version:e.manifest.version,syntheticOnly:e.manifest.syntheticOnly,graphSha256:e.manifest.graphSha256,bytes:e.manifest.totalUncompressedBytes})),installed:registry.versions.map(v=>({versionKey:v.versionKey,regionId:v.regionId,version:v.version,syntheticOnly:v.syntheticOnly,graphSha256:v.graphSha256,corrupted:v.corrupted,approved:approved.has(v.packageManifestSha256),active:registry.regions.some(r=>r.activeVersionKey===v.versionKey)}))};
  });
  const install=(hash:string)=>exclusive(async()=>{const p=approved.get(hash)??fail('unapproved manifest');return manager.installPackage(p.source,{activateImmediately:true,allowUnknownQuota:false});});
+ const installForGraph=(hash:string,graph:RailGraph)=>exclusive(async()=>{const p=approved.get(hash)??fail('unapproved manifest');const m=p.envelope.manifest;if(m.syntheticOnly||m.regionId!==graph.regionId||m.graphSha256!==graph.graphSha256)fail('package does not match current production graph');const active=(await manager.inspectActiveVersions()).get(graph.regionId);if(active&&active.packageManifestSha256!==hash)fail('active region replacement requires approved save migration');return manager.installPackage(p.source,{activateImmediately:true,allowUnknownQuota:false});});
  const remove=(key:string)=>exclusive(()=>manager.removeUnusedVersion(key));
  const recover=()=>exclusive(()=>manager.recoverInstallations());
  async function open(graph:RailGraph,container:HTMLElement,libraries:Libraries,onInteraction?:RendererOptions['onInteraction']){
@@ -55,5 +56,5 @@ export async function createInstalledMapHost(backend:RegionStorageBackend,author
    return Object.freeze({renderer:instance,versionKey:key,syntheticOnly:active.syntheticOnly,async dispose(){if(disposed)return;disposed=true;try{instance.dispose();}finally{try{protocol?.dispose();}finally{try{await manager.unpinVersionReference(key!,'activeRoutes',ref);}finally{leased=false;}}}}});
   }catch(e){try{renderer?.dispose();}finally{try{protocol?.dispose();}finally{try{if(key)await manager.unpinVersionReference(key,'activeRoutes',ref);}finally{leased=false;}}}throw e;}
  }
- return Object.freeze({list,install,remove,recover,open,async close(){guard();if(leased||operations)fail('dispose map or region operation first');closed=true;await backend.close();}});
+ return Object.freeze({list,install,installForGraph,remove,recover,open,async close(){guard();if(leased||operations)fail('dispose map or region operation first');closed=true;await backend.close();}});
 }
