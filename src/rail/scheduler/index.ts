@@ -114,10 +114,15 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     policySha256:sha256,graphSha256s:graphIds,sequence:integer,state,
     pendingEvents:list(decodeEvent,0,maxPending),historySha256:sha256,checksum:sha256
   });
+  // Only snapshots emitted by this exact instance are trusted, deeply frozen and immutable.
+  // Serialized or foreign snapshots always take the complete canonical verification path.
+  const trusted=new WeakSet<object>();
+  function remember(v:SchedulerSnapshot<S>){const sealed=freeze(v);trusted.add(sealed);return sealed;}
   async function seal(body:Body<S>):Promise<SchedulerSnapshot<S>>{
-    const normalized=clone(body);return freeze({...normalized,checksum:await hash(normalized)});
+    const normalized=clone(body);return remember({...normalized,checksum:await hash(normalized)});
   }
   async function restore(input:unknown):Promise<SchedulerSnapshot<S>>{
+    if(input!==null&&typeof input==='object'&&trusted.has(input))return input as SchedulerSnapshot<S>;
     const original=canonical(input),v=decode(original);
     if(v.policySha256!==policySha256||!same(v.graphSha256s,graphSha256s))fail('policy or graph version mismatch');
     const seen=new Set<number>();
@@ -130,9 +135,9 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     // The stored form must already be canonical semantically, not repaired
     // silently by a decoder during recovery.
     if(!same(original,v)||await hash(body)!==checksum)fail('checkpoint checksum or canonical schema mismatch');
-    return freeze(clone(v));
+    return remember(clone(v));
   }
-  function heapFor(s:SchedulerSnapshot<S>){const h=new Heap();for(const e of s.pendingEvents)h.push(clone(e) as SimEvent);return h;}
+  function heapFor(s:SchedulerSnapshot<S>){const h=new Heap();for(const e of s.pendingEvents)h.push(e as SimEvent);return h;}
   function add(h:Heap,seq:number,now:number,request:unknown){
     if(h.size>=maxPending)fail('pending event capacity exceeded');
     const r=eventRequest(request);

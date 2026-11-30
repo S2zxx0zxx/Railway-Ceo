@@ -41,7 +41,7 @@ const claim=object({bucketId:id,boardIndex:integer,alightIndex:integer,requested
 const energyFactor=object({loadFactorBps:factor,gradeFactorBps:factor,idleQuantityPerHour:energyQuantity,auxQuantityPerHour:energyQuantity,requestedRegenWh:energyQuantity,maxRegenBps:basisPoints});
 const risk=object({id,reason:text(240)});
 const template=object({id,movementPlanId:id,serviceId:id,request:raw,route:raw,claims:distinct(list(claim,0,128),x=>x.bucketId),energyFactors:list(energyFactor,1,100000),expectedCostMinor:minor,reserveMinor:minor,quoteTtlS:positive,delayRateMinorPerSecond:minor,delayCapMinor:minor,risks:distinct(list(risk,0,128),x=>x.id)});
-const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:limit,maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
+const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:(v,p)=>integer(v,p,1,100000),maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
 const procurementUnit=enumeration(['mL','Wh','g']);
 const financePurchase=object({type:enumeration(['purchase']),unit:procurementUnit,quantity:energyQuantity,contractId:nullable(id)});
 const financeContract=object({type:enumeration(['contract']),unit:procurementUnit,quantity:energyQuantity,expiresAtSimS:integer});
