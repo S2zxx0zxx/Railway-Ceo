@@ -185,7 +185,7 @@ export function verifyGraphTilesBundleMatch(
 }
 
 export interface OfflineProtocolRegistrar {
-  readonly pmtilesProtocol: { add(archive: unknown): void; tile(params: unknown): Promise<unknown> };
+  readonly pmtilesProtocol: { add(archive: unknown): void; tile(params: {url:string}, controller: AbortController): Promise<{data:unknown}> };
   readonly registeredArchiveIds: ReadonlySet<string>;
   loadPMTilesTile(params: { url: string }, abortController: AbortController): Promise<{ data: unknown }>;
   loadOfflineFont(params: { url: string }): Promise<{ data: ArrayBuffer }>;
