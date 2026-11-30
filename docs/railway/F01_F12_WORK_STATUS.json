@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "sourceCommit": "74ab61e57d9322c19c72a77b62293a16ceae8812",
+  "sourceCommit": "596cce8c519d4164dc06ffcef1b730ddaae82639",
   "originalRecords": 437,
   "currentRecords": 439,
   "originalDeferredOpen": 118,
@@ -87,7 +87,8 @@
       "newFindings": [
         "FA-010"
       ],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "2026-12-01 (596cce8c): 20/21 CI workflows PASS; C40 100/1000 local & CI PASS; C40 10000 CI completed 10000 dispatches in 1025835.29ms and failed F01_WORKLOAD_DEADLINE_EXCEEDED_900000MS."
     },
     {
       "batch": "F02",
@@ -99,7 +100,7 @@
       "mr_scope": "MR-011 MR-012 MR-013 MR-014 MR-015 MR-016 MR-039 MR-040 MR-041 MR-059 MR-060",
       "implementation": "Optimize repeated replay/validation with trusted immutable incremental indexes and authenticated checkpoints; bound quotes/history without dropping identity; transactional migration; preserve clock, order, accounting and HMAC; verify near-limit export/key race.",
       "acceptance": "Actual 100/1000/10000 train completion within existing 900000ms per tier and equal replay metrics/checksums at 256/1024 budgets; no double posting, zero unexplained backlog; >50k durable requests plus domain histories and quote churn; tampered/stale/migration rejection; separately measure physical 1x.",
-      "executionStatus": "PARTIAL_IMPLEMENTATION_SCALE_AND_LIFETIME_OPEN",
+      "executionStatus": "PARTIAL_C40_100_1000_PASS_10000_AND_50K_OPEN",
       "linkedOriginalIds": [
         "C08",
         "C20",
@@ -238,7 +239,8 @@
         "FA-010",
         "FA-011"
       ],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "79e5885 added schemaVersion:2 sliding-window compaction across 6 domain books (8192+ rows verified in tests/railway-f02-checkpoint.test.ts), OBJ_BLOCK=64 Merkle cache, CowIdxMap, WeakRef lineage; C40 100 PASS (7.44s local/16s CI) & 1000 PASS (235.08s local/1m56s CI); 10000 CI exceeded 900000ms (1025835.29ms); 50001 deferred."
     },
     {
       "batch": "F03",
@@ -662,7 +664,8 @@
         "UI-17"
       ],
       "newFindings": [],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "Provisional private owner-play build (596cce8c + portable tools/private-play/) QA-verified for offline play (com.railwayceo.v5.play); production/store F03 gates remain unapproved."
     },
     {
       "batch": "F06",
@@ -878,7 +881,8 @@
         "UI-23"
       ],
       "newFindings": [],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "Provisional private owner-play build (596cce8c + portable tools/private-play/) QA-verified for offline play (com.railwayceo.v5.play); production/store F03 gates remain unapproved."
     },
     {
       "batch": "F07",
@@ -1109,7 +1113,8 @@
         "FA-001"
       ],
       "newFindings": [],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "Provisional private owner-play build (596cce8c + portable tools/private-play/) QA-verified for offline play (com.railwayceo.v5.play); production/store F03 gates remain unapproved."
     },
     {
       "batch": "F09",
@@ -1216,7 +1221,8 @@
         "FA-009"
       ],
       "newFindings": [],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "Provisional private owner-play build (596cce8c + portable tools/private-play/) QA-verified for offline play (com.railwayceo.v5.play); production/store F03 gates remain unapproved."
     },
     {
       "batch": "F10",
@@ -1343,7 +1349,8 @@
         "FA-009"
       ],
       "newFindings": [],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "Provisional private owner-play build (596cce8c + portable tools/private-play/) QA-verified for offline play (com.railwayceo.v5.play); production/store F03 gates remain unapproved."
     },
     {
       "batch": "F11",
@@ -1415,7 +1422,8 @@
         "FA-008"
       ],
       "newFindings": [],
-      "accepted": false
+      "accepted": false,
+      "sessionNote": "Provisional private owner-play build (596cce8c + portable tools/private-play/) QA-verified for offline play (com.railwayceo.v5.play); production/store F03 gates remain unapproved."
     },
     {
       "batch": "F12",
@@ -1450,17 +1458,21 @@
       "accepted": false
     }
   ],
-  "remoteHead": "c1ca806ff5dd73628a7fc9c94a420b8a68405592",
+  "remoteHead": "596cce8c519d4164dc06ffcef1b730ddaae82639",
   "remoteDevelopmentWriteAuthorized": true,
   "preservedMasterRecords": 439,
   "latestImplementationVerification": {
-    "tests": 1680,
-    "suites": 72,
-    "browserR50": "PASS; key replacement execute/recover/recoverCheckpoint reject unchanged; lost response reconciled once",
-    "scale100": "PASS 256/1024 checksum equal; 209.68s; intermediate source",
-    "scale1000": "900000ms timeout on earlier summary source; final run pending",
-    "lifetime": "1000-main-request pilot passed; final 50001 run pending",
-    "npmAudit": "0 after Playwright 1.56.1; original CI high advisory retained",
+    "tests": 1687,
+    "suites": 74,
+    "noteTests": "1687/1687 passed (109.19s) prior to final 3-line non-logic polish edits on 596cce8c; Verify game CI passed on 596cce8c; typecheck, factory build, audit:source, and private-play UI QA passed after portability refactor",
+    "ci596cce8c": "20/21 workflows PASS (46536790811..46536791332); 1 partial failure: C40 actual train fleet tiers (46536791043)",
+    "browserR50": "PASS locally (verify_ui.mjs) & CI (596cce8c R39, R49, R50 durable & synthetic)",
+    "scale100": "PASS 256/1024 checksum 17b03559c786babadbbe1986a76ada1d3a34fc6a0f1b4224196fbc8e910d83b9 (7.44s local, 16s CI 46536791043)",
+    "scale1000": "PASS 256/1024 checksum bcf205e6903196a60c908bd40242267169b8059ef638dd3f14b13b8107271ec9 (235.08s local, 1m56s CI 46536791043)",
+    "scale10000": "CI 46536791043 job 142264729316 completed 10000/10000 dispatches at 1025835.29ms (heapUsed=1990396688B) and failed F01_WORKLOAD_DEADLINE_EXCEEDED_900000MS; local run deferred",
+    "lifetime": "schemaVersion:2 sliding-window domain compaction verified >=8192 rows + tamper rejection (tests/railway-f02-checkpoint.test.ts); 50001 durable run deferred",
+    "privatePlayProvisional": "18-model Indian rolling stock catalog, 22-station/32-corridor network, Easy/Realism scenarios, C09 mobile UI, Playwright QA PASS (390x844, 702x1536, 800x366), debug APK com.railwayceo.v5.play apksigner-verified; physical ADB test not run (0 phones connected)",
+    "npmAudit": "0 after Playwright 1.56.1; historical CI advisory retained",
     "accepted": false
   }
 }

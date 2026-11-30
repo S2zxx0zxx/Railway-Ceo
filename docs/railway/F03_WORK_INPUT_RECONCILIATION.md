@@ -14,3 +14,9 @@ This records existing project decisions and missing evidence. It grants no data 
 Do not repeat an already accepted local toolchain installation or PBF scan merely because this cloud session cannot inspect the private PC. Resume from the existing sanitized R13 evidence and resolve the specific missing scope/screening inputs. Existing local-only instructions remain in OWNER_EXECUTION_PROTOCOL.md and the private recovery archives. No raw or derived geography, sensitive attributes, keys, or identity documents should be put in Git.
 
 The F01/F02 engineering checkpoint does not unlock dependent production acceptance. No production signing, merge or publication has been authorized.
+
+## Provisional Private Owner-Play Track vs Production Release Gates — 01 December 2026
+
+Per explicit owner prioritization ("private playable APK first, play personally, improve based on feedback; store publication later separately"):
+- Provisional private-only modules (`src/rail/catalog/fictional-indian-roster.ts`, `src/rail/guest/private-indian-network.ts`, `src/rail/guest/private-indian-scenarios.ts`, `private-play/`, portable `tools/private-play/*`, and debug APK `com.railwayceo.v5.play`) implement an offline playable Indian corridor game for private owner evaluation only.
+- All production factory registries (`release-rights.json`, `release-security.json`, `package-identity.json`, `release-index.json`, `release-art.json`) remain untouched and unapproved. All F03 external legal, real-PBF (`eastern-zone-261101.osm.pbf`), SoI, calibration, rights, publisher, and physical-device gates listed above remain open before any public release or store distribution.

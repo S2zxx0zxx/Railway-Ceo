@@ -2,27 +2,45 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve } from 'node:path';
+import { homedir } from 'node:os';
+import { delimiter, resolve } from 'node:path';
+import { findWithMarker, parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
-const workDir = resolve('private-play-android');
-const bundleDir = resolve('railway-private-dist');
-const brandingDir = resolve('private-play-assets/branding');
-const capBin = resolve('node_modules/@capacitor/cli/bin/capacitor');
-const delivDir = resolve('C:/RailwayCEO_Private/deliverables');
-
-if (!existsSync(resolve(bundleDir, 'index.html'))) {
-  throw Error('Private play web bundle missing; run RAILWAY_PRIVATE_PLAY=1 vite build first');
+const cli = parseCliArgs();
+if (cli.help) {
+  console.log(
+    'Usage: node tools/private-play/build-apk.mjs [--private-root <dir>] [--bundle-dir <dir>] [--assets-dir <dir>] [--deliverables-dir <dir>] [--android-work-dir <dir>]',
+  );
+  process.exit(0);
 }
 
-const shortSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], { encoding: 'utf8' }).trim();
-const pkg = JSON.parse(await readFile('package.json', 'utf8'));
+const isWin = process.platform === 'win32';
+const paths = resolvePrivatePaths(cli);
+const workDir = paths.androidWorkDir;
+const bundleDir = paths.bundleDir;
+const brandingDir = resolve(paths.assetsDir, 'branding');
+const capBin = resolve(paths.repoRoot, 'node_modules/@capacitor/cli/bin/capacitor');
+const delivDir = paths.deliverablesDir;
+
+if (!existsSync(resolve(bundleDir, 'index.html'))) {
+  throw Error(`Private play web bundle missing at ${bundleDir}; run RAILWAY_PRIVATE_PLAY=1 npx vite build --config vite.railway.config.ts first`);
+}
+if (!existsSync(resolve(brandingDir, 'icon-192.png'))) {
+  throw Error(`Branding icons missing at ${brandingDir}; run python tools/private-play/build_assets.py first`);
+}
+
+const shortSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+  cwd: paths.repoRoot,
+  encoding: 'utf8',
+}).trim();
+const pkg = JSON.parse(await readFile(resolve(paths.repoRoot, 'package.json'), 'utf8'));
 
 if (existsSync(workDir)) {
   await rm(workDir, { recursive: true, force: true });
 }
 await mkdir(workDir, { recursive: true });
-await symlink(resolve('node_modules'), resolve(workDir, 'node_modules'), 'junction');
-await cp('package.json', resolve(workDir, 'package.json'));
+await symlink(resolve(paths.repoRoot, 'node_modules'), resolve(workDir, 'node_modules'), isWin ? 'junction' : 'dir');
+await cp(resolve(paths.repoRoot, 'package.json'), resolve(workDir, 'package.json'));
 await cp(bundleDir, resolve(workDir, 'www'), { recursive: true });
 
 const config = {
@@ -43,7 +61,10 @@ const config = {
 await writeFile(resolve(workDir, 'capacitor.config.json'), JSON.stringify(config, null, 2));
 
 function run(cmd, args, cwd, env = process.env) {
-  const r = spawnSync(cmd, args, { cwd, stdio: 'inherit', env, shell: cmd.endsWith('.bat') });
+  const r = isWin && cmd.endsWith('.bat')
+    ? spawnSync('cmd.exe', ['/d', '/c', cmd, ...args], { cwd, stdio: 'inherit', env })
+    : spawnSync(cmd, args, { cwd, stdio: 'inherit', env });
+  if (r.error) throw r.error;
   if (r.status !== 0) throw Error(`${cmd} ${args.join(' ')} failed with exit ${r.status}`);
 }
 
@@ -80,45 +101,53 @@ for (const [folder, iconFile] of densityMap) {
         await copyFile(srcIcon, resolve(targetDir, f));
       }
     }
-    const anydpi = resolve(resDir, 'mipmap-anydpi-v26');
-    if (existsSync(anydpi)) {
-      // Remove adaptive xml so explicit raster mipmap icon renders consistently on all launchers
-      for (const xml of await readdir(anydpi)) {
-        if (xml.endsWith('.xml')) await rm(resolve(anydpi, xml));
-      }
-    }
+  }
+}
+const anydpi = resolve(resDir, 'mipmap-anydpi-v26');
+if (existsSync(anydpi)) {
+  // Remove adaptive xml so explicit raster mipmap icon renders consistently across launchers
+  for (const xml of await readdir(anydpi)) {
+    if (xml.endsWith('.xml')) await rm(resolve(anydpi, xml));
   }
 }
 
-const jbrCandidates = [
+const javaBinMarker = isWin ? 'bin/java.exe' : 'bin/java';
+const javaHome = findWithMarker([
   process.env.JAVA_HOME,
-  'C:/Program Files/Android/Android Studio/jbr',
-  'C:/Program Files/Microsoft/jdk-17.0.14.7-hotspot',
-].filter(Boolean);
-const javaHome = jbrCandidates.find(p => existsSync(resolve(p, 'bin/java.exe')));
-if (!javaHome) throw Error('Android JDK / Studio JBR not found');
+  ...(isWin
+    ? ['C:/Program Files/Android/Android Studio/jbr', 'C:/Program Files/Eclipse Adoptium/jdk-21']
+    : ['/Applications/Android Studio.app/Contents/jbr/Contents/Home', '/usr/lib/jvm/java-21-openjdk-amd64']),
+], javaBinMarker);
+if (!javaHome) {
+  throw Error(`Android JDK / Studio JBR not found (${javaBinMarker}); set JAVA_HOME.`);
+}
 
-const sdkCandidates = [
+const home = homedir();
+const androidHome = findWithMarker([
   process.env.ANDROID_HOME,
   process.env.ANDROID_SDK_ROOT,
-  'C:/Android/sdk',
-  resolve(process.env.LOCALAPPDATA || '', 'Android/Sdk'),
-].filter(Boolean);
-const androidHome = sdkCandidates.find(p => existsSync(resolve(p, 'platforms')));
-if (!androidHome) throw Error('Android SDK not found');
+  ...(isWin
+    ? [resolve(process.env.LOCALAPPDATA || '', 'Android/Sdk'), 'C:/Android/sdk']
+    : [resolve(home, 'Android/Sdk'), resolve(home, 'Library/Android/sdk')]),
+], 'platforms');
+if (!androidHome) {
+  throw Error('Android SDK not found (missing platforms/); set ANDROID_HOME or ANDROID_SDK_ROOT.');
+}
 
 const buildEnv = {
   ...process.env,
   JAVA_HOME: javaHome,
   ANDROID_HOME: androidHome,
   ANDROID_SDK_ROOT: androidHome,
-  PATH: `${resolve(javaHome, 'bin')};${resolve(androidHome, 'platform-tools')};${process.env.PATH}`,
+  PATH: `${resolve(javaHome, 'bin')}${delimiter}${resolve(androidHome, 'platform-tools')}${delimiter}${process.env.PATH || ''}`,
 };
 
-await writeFile(resolve(workDir, 'android/local.properties'), `sdk.dir=${androidHome.replace(/\\/g, '/')}\n`, 'utf8');
-run('gradlew.bat', ['assembleDebug', '--no-daemon'], resolve(workDir, 'android'), buildEnv);
+const androidDir = resolve(workDir, 'android');
+await writeFile(resolve(androidDir, 'local.properties'), `sdk.dir=${androidHome.replace(/\\/g, '/')}\n`, 'utf8');
+const gradleCmd = isWin ? resolve(androidDir, 'gradlew.bat') : resolve(androidDir, 'gradlew');
+run(gradleCmd, ['assembleDebug', '--no-daemon'], androidDir, buildEnv);
 
-const rawApk = resolve(workDir, 'android/app/build/outputs/apk/debug/app-debug.apk');
+const rawApk = resolve(androidDir, 'app/build/outputs/apk/debug/app-debug.apk');
 if (!existsSync(rawApk)) throw Error('Built debug APK not found at ' + rawApk);
 
 await mkdir(delivDir, { recursive: true });
@@ -134,13 +163,12 @@ console.log('PRIVATE_APK_BUILT:', outApkPath);
 console.log('APK_SIZE_BYTES:', apkBytes.length);
 console.log('APK_SHA256:', apkSha256);
 
-// Verify via apksigner if available in build-tools
 const btDir = resolve(androidHome, 'build-tools');
 if (existsSync(btDir)) {
   const vers = (await readdir(btDir)).sort();
   const latestBt = vers.at(-1);
   if (latestBt) {
-    const apksigner = resolve(btDir, latestBt, 'apksigner.bat');
+    const apksigner = resolve(btDir, latestBt, isWin ? 'apksigner.bat' : 'apksigner');
     if (existsSync(apksigner)) {
       run(apksigner, ['verify', '--print-certs', outApkPath], workDir, buildEnv);
     }

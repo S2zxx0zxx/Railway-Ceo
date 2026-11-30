@@ -15,11 +15,12 @@ if (privatePlay && qa) throw Error('Private play cannot combine with QA harness'
 const candidateIdentity = candidate ? await (await import('./scripts/railway-c43-identity.mjs')).preflight() : null;
 if (candidate && !process.env.RAILWAY_CANDIDATE_OUT) throw Error('C43 isolated output required');
 
+const privateAssetsDir = resolve(process.env.RAILWAY_PRIVATE_ASSETS || 'private-play-assets');
 const out = resolve(
   candidate
     ? process.env.RAILWAY_CANDIDATE_OUT!
     : privatePlay
-      ? 'railway-private-dist'
+      ? process.env.RAILWAY_PRIVATE_OUT || 'railway-private-dist'
       : stress
         ? 'r50-qa-dist'
         : qa
@@ -46,8 +47,8 @@ function offline(): Plugin {
     async closeBundle() {
       const { writeRailwayNotices } = await import('./scripts/railway-r51-notices.mjs');
       if (privatePlay) {
-        const artSrc = resolve('private-play-assets/art');
-        const brandSrc = resolve('private-play-assets/branding');
+        const artSrc = resolve(privateAssetsDir, 'art');
+        const brandSrc = resolve(privateAssetsDir, 'branding');
         const artDest = resolve(out, 'railway-art');
         const brandDest = resolve(out, 'branding');
         await mkdir(artDest, { recursive: true });
@@ -58,7 +59,7 @@ function offline(): Plugin {
         for (const f of await readdir(brandSrc)) {
           await copyFile(resolve(brandSrc, f), resolve(brandDest, f));
         }
-        await copyFile(resolve('private-play-assets/art-manifest.json'), resolve(out, 'private-art-manifest.json'));
+        await copyFile(resolve(privateAssetsDir, 'art-manifest.json'), resolve(out, 'private-art-manifest.json'));
         await writeRailwayNotices(out);
         await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play' }));
         await writeFile(

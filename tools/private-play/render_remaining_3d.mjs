@@ -1,8 +1,14 @@
 import { chromium } from 'playwright';
-import { mkdir, writeFile } from 'node:fs/promises';
-import { join } from 'node:path';
+import { mkdir } from 'node:fs/promises';
+import { resolve } from 'node:path';
+import { parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
-const OUT_DIR = 'C:\\RailwayCEO_Private\\generated_assets';
+const cli = parseCliArgs();
+if (cli.help) {
+  console.log('Usage: node tools/private-play/render_remaining_3d.mjs [--generated-dir <dir>] [--private-root <dir>]');
+  process.exit(0);
+}
+const { generatedDir: OUT_DIR } = resolvePrivatePaths(cli);
 
 const MODELS = [
   { id: 'rc-dl-02', name: 'Cinder Falcon', kind: 'loco', traction: 'diesel', scheme: 'charcoal-sapphire', primary: '#253244', secondary: '#295E99', accent: '#F2C44C', roof: '#1C2430', stripe: 'chevron', attached: 'none', skyTop: '#0F1824', skyBot: '#213447' },
@@ -361,7 +367,7 @@ try {
   await page.setContent(HTML);
   for (const m of MODELS) {
     await page.evaluate((model) => window.renderTrain(model), m);
-    const outPath = join(OUT_DIR, `proc_${m.id}.png`);
+    const outPath = resolve(OUT_DIR, `proc_${m.id}.png`);
     await page.locator('#c').screenshot({ path: outPath });
     console.log('Rendered', m.id, m.name, '->', outPath);
   }

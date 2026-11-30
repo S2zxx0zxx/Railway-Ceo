@@ -3,9 +3,14 @@ import http from 'node:http';
 import assert from 'node:assert/strict';
 import { mkdirSync, readFileSync, statSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
+import { parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
-const distDir = resolve('railway-private-dist');
-const outDir = resolve('C:/RailwayCEO_Private/evidence/ui_screenshots');
+const cli = parseCliArgs();
+if (cli.help) {
+  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>]');
+  process.exit(0);
+}
+const { bundleDir: distDir, screenshotsDir: outDir } = resolvePrivatePaths(cli);
 mkdirSync(outDir, { recursive: true });
 
 const MIME = {
@@ -71,7 +76,7 @@ try {
   const starterImg = await page.locator('img[alt*="approved model artwork"]').first().evaluate(img => img.complete && img.naturalWidth > 0);
   assert.equal(starterImg, true, 'Starter model WebP artwork failed to load');
 
-  await page.getByLabel('Company Name').fill('Satyam Express Rail');
+  await page.getByLabel('Company Name').fill('Deccan Express Rail');
   await page.getByRole('button', { name: /New Delhi/i }).click();
   await page.getByRole('button', { name: /River Finch/i }).click();
   await page.waitForTimeout(500);
