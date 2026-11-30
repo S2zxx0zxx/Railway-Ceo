@@ -1,3 +1,4 @@
+import {beginRailwayProfile} from '../profiling';
 // R25 E12–E14: original, scenario-configured operating cost and wear contracts.
 // No actual railway tariffs, employee wages or calibrated wear constants.
 import { decodeOwnedTrain, decodeServiceJob } from '../../domain/models';
@@ -186,6 +187,8 @@ function availability(tr:TrainRuntime,r:Rule,at:number){
   return 'AVAILABLE' as const;
 }
 function replay(catalog:RollingStockCatalog,input:unknown){
+  const finishProfile=beginRailwayProfile('operations.replay');
+  try {
   const s=canonical(book(input)),p=s.policy;
   if(s.revision!==s.events.length)fail('revision does not match event history');
   const crew=new Map(p.crew.map(x=>[x.employeeId,x.roleId])),rates=new Map(p.crewRates.map(x=>[x.roleId,x.minorPerHour]));
@@ -392,6 +395,7 @@ function replay(catalog:RollingStockCatalog,input:unknown){
     return {trainId,availability:availability(t,r,at),lastServiceSimS:m?.lastServiceSimS??null,lastServiceOdometerM:m?.lastServiceOdometerM??null,activeJob:m?.active??null,asset:m?{...assetView(m.asset,BigInt(m.depreciatedThroughSimS)-BigInt(t.opening.acquiredAtSimS)),depreciatedThroughSimS:m.depreciatedThroughSimS,disposedAtSimS:m.disposedAtSimS}:null};
   });
   return {book:s,trains,rules,lastSettlement,view:{revision:s.revision,receipts,trains:[...trains].map(([trainId,t])=>({trainId,conditionBps:t.conditionBps,odometerM:t.odometerM,lastArrivalSimS:t.lastArrivalSimS})),maintenance,lifecycle:lifecycle?{depots:lifecycle.depots.map(d=>{const jobs=[...trains.values()].flatMap(t=>t.maintenance?.active?.depotId===d.depotId?[t.maintenance.active.job.id]:[]).sort(order);return {depotId:d.depotId,slots:d.slots,occupied:jobs.length,available:d.slots-jobs.length,jobIds:jobs};})}:null,workforce:wf?{employees:[...employees.values()].sort((a,b)=>order(a.employeeId,b.employeeId)),duties:[...duties.values()].sort((a,b)=>order(a.tripId,b.tripId))}:null}};
+  } finally { finishProfile(); }
 }
 /** Pure revisioned candidates, not journal postings. R26 service restoration,
  * R29 journal and R34 actual trip/crew event authority integrate downstream. */

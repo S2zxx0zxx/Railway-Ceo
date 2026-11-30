@@ -35,6 +35,8 @@ jobs:
           node --version >r50-durable-evidence/environment.txt
           npm --version >>r50-durable-evidence/environment.txt
           npx playwright --version >>r50-durable-evidence/environment.txt
+          sha256sum node_modules/playwright/package.json node_modules/playwright-core/package.json >r50-durable-evidence/browser-package-sha256.txt
+          if test -f node_modules/.package-lock.json; then cp node_modules/.package-lock.json r50-durable-evidence/installed-package-lock.json; fi
           F01_PROFILE=1 node tools/qa/r50/browser.mjs 2>&1 | tee r50-durable-evidence/run.log
       - uses: actions/upload-artifact@v4
         if: always()

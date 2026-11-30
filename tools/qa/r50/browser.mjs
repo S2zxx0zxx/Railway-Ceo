@@ -1,19 +1,26 @@
 import {chromium} from 'playwright';
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
-import {mkdirSync,writeFileSync,appendFileSync} from 'node:fs';
+import {mkdirSync,writeFileSync,appendFileSync,readFileSync,readlinkSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const b=await chromium.launch({headless:true}),ctx=await b.newContext(),p=await ctx.newPage(),errors=[],external=[];
 ctx.on('request',r=>{const u=new URL(r.url());if(['http:','https:'].includes(u.protocol)&&u.origin!=='http://127.0.0.1:4190')external.push(r.url());});
 p.on('pageerror',e=>errors.push(String(e)));mkdirSync('r50-durable-evidence',{recursive:true});
 const profiling=process.env.F01_PROFILE==='1';
 const cdp=profiling?await ctx.newCDPSession(p):null;if(cdp)await cdp.send('Performance.enable');
-function processTreeSample(){
+function processTreeSample(identifyExecutables=false){
  // Linux runner: CPU ticks and RSS for live browser/driver descendants;
  // endpoint samples, shared pages may be double-counted, not renderer-exclusive.
  const rows=execFileSync('ps',['-eo','pid=,ppid=,rss=,times='],{encoding:'utf8'}).trim().split('\n').map(l=>l.trim().split(/\s+/).map(Number));
  const ids=new Set([process.pid]);for(let i=0;i<rows.length;i++){let changed=false;for(const [pid,ppid] of rows)if(ids.has(ppid)&&!ids.has(pid)){ids.add(pid);changed=true;}if(!changed)break;}
  const descendants=rows.filter(([pid])=>pid!==process.pid&&ids.has(pid));
- return {rssBytes:descendants.reduce((n,r)=>n+r[2]*1024,0),cpuSeconds:descendants.reduce((n,r)=>n+r[3],0),processes:descendants.length};
+ const executables=new Map();
+ if(identifyExecutables)for(const [pid] of descendants){
+  let path;try{path=readlinkSync('/proc/'+pid+'/exe');}catch{continue;}
+  if(!/(?:chrome|chromium|headless_shell)/i.test(path)||executables.has(path))continue;
+  executables.set(path,{path,sha256:createHash('sha256').update(readFileSync('/proc/'+pid+'/exe')).digest('hex')});
+ }
+ return {rssBytes:descendants.reduce((n,r)=>n+r[2]*1024,0),cpuSeconds:descendants.reduce((n,r)=>n+r[3],0),processes:descendants.length,...(identifyExecutables?{executables:[...executables.values()]}:{})};
 }
 const rawCall=(name,...args)=>p.evaluate(([k,a])=>r50Qa[k](...a),[name,args]);
 const call=async(name,...args)=>{
@@ -29,10 +36,12 @@ const call=async(name,...args)=>{
 const samples=[];
 try{
  await p.goto('http://127.0.0.1:4190/');await p.locator('body[data-cache-ready="yes"]').waitFor();
+ if(profiling){const identity=processTreeSample(true);assert.ok(identity.executables.length,'actual browser executable identity missing');writeFileSync('r50-durable-evidence/browser-executables.json',JSON.stringify(identity.executables,null,2)+'\n');}
  const t=performance.now();await call('init');await call('run','anchor','catchup',{sample:{wallMs:1000,sessionId:'r50',monotonicMs:0}});
  for(let i=1;i<=8;i++)await call('run','quote'+i,'quote',{quoteId:'q'+i,trainId:'t'+i,templateId:'service-template'});
  const cmds=Array.from({length:8},(_,i)=>({commandId:'d'+(i+1),quoteId:'q'+(i+1)}));
  const bulk=await call('run','bulk','bulk',cmds);assert.equal(bulk.result.results.filter(r=>r.ok).length,8);
+ if(profiling){const before=await read(),motion=await call('movement');assert.equal(motion.trips.length,8);assert.equal((await read()).snapshot.checksum,before.snapshot.checksum);}
  const sample={wallMs:121000,sessionId:'r50',monotonicMs:120000};
  let v=await read();for(let i=0;i<16&&(i===0||v.catchupPending);i++){const start=performance.now();v=await call('worker',sample);samples.push(performance.now()-start);}
  assert.equal(v.catchupPending,false);assert.equal(v.snapshot.state.closures.length,8);
