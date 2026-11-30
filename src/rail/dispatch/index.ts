@@ -14,8 +14,9 @@ import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailabili
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
+import {prepareOrdinaryBorrow} from '../economy/liquidity';
 import {valueCompany} from '../economy/company';
-import { decodeEnergyMarket, inspectEnergyMarket, applyMarketAction, reserveMarketTrip, settleMarketTrip, type EnergyMarketBook } from '../economy/market';
+import { decodeEnergyMarket, inspectEnergyMarket, applyMarketAction, prepareMarketProcurement, marketSnapshotHash, reserveMarketTrip, settleMarketTrip, type EnergyMarketBook } from '../economy/market';
 
 import {decodeEventWindows,projectEventWindows} from '../progression';
 import {decodeLicensedRouteBook,inspectLicensedRoutes,verifyLicensedRoutes,type LicensedRouteBook} from './route-book';
@@ -47,9 +48,16 @@ const financeContract=object({type:enumeration(['contract']),unit:procurementUni
 const financeRepay=object({type:enumeration(['repay']),loanId:id,amountMinor:minor});
 const financeRescue=object({type:enumeration(['rescue']),principalMinor:minor});
 const financeRefinance=object({type:enumeration(['refinance']),loanId:id,replacementPrincipalMinor:minor});
+const financeBorrow=object({type:enumeration(['borrow-offer']),offerId:id,principalMinor:minor});
+const financeUpgrade=object({type:enumeration(['upgrade-capacity','hire-consultant']),unit:procurementUnit});
+const financePrepaid=object({type:enumeration(['prepay-electricity']),quantity:energyQuantity,expiresAtSimS:integer});
+const financeHire=object({type:enumeration(['hire-staff']),employeeId:id,roleId:id});
+const financeFire=object({type:enumeration(['fire-staff']),employeeId:id});
+const financeStock=object({type:enumeration(['liquidate-stock'])});
 const financeAction=(v:unknown,p='finance action')=>{
   switch(record(v,p).type){
     case 'purchase':return financePurchase(v,p);case 'contract':return financeContract(v,p);
+    case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'liquidate-stock':return financeStock(v,p);
     case 'repay':return financeRepay(v,p);case 'rescue':return financeRescue(v,p);
     case 'refinance':return financeRefinance(v,p);default:return fail('unsupported finance action');
   }
@@ -85,7 +93,7 @@ export type Offer={templateId:string;quote:QuoteEnvelope;quoteSha256:string;allo
 export type DispatchSnapshot=SchedulerSnapshot<DispatchState>;
 type Snapshot=DispatchSnapshot;
 const persistedOffer=object({templateId:id,quote:(v:unknown)=>record(v,'quote') as unknown as QuoteEnvelope,quoteSha256:sha256,allocationSha256:sha256});
-const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision,...(s.routes?{routes:s.routes.revision}:{})});
+const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revision,energy:s.energy.revision,operations:s.operations.revision,incentives:s.incentives.revision,...(s.routes?{routes:s.routes.revision}:{}),...(s.market?.config.procurementPolicy?{market:s.market.revision}:{})});
 const sortedIds=(xs:readonly string[])=>[...xs].sort(cmp);
 const allocationKey=(claims:DemandBook['trips'][number]['claims'])=>claims.map(c=>({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:c.alightIndex,requested:c.requested,allocated:c.allocated,unmet:c.unmet}));
 const reason=(e:unknown)=>e instanceof Error?e.message:String(e);
@@ -104,7 +112,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   const fleet=fleetInput===undefined?null:prepareFleet(graph,cfg.governance.companyId,fleetInput);
   if(fleet&&!life)fail('fleet requires lifecycle configuration');
   const movementDecoder=fleet?movement.decodeFleetBook:movement.decodeBook;
-  const src=(s:Opening)=>({catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives,...(s.routes?{routes:s.routes}:{})});
+  const src=(s:Opening)=>({catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives,...(s.routes?{routes:s.routes}:{}),...(s.market?.config.procurementPolicy?{market:s.market}:{})});
   const openingShape={demand:decodeDemandBook,revenue:raw,energy:decodeEnergyBook,operations:(v:unknown)=>decodeOperatingBook(catalog,v),incentives:raw,accounting:(v:unknown)=>record(v,'accounting') as unknown as AccountingBook,market:nullable(decodeEnergyMarket)};
   const legacyOpening=object(openingShape),licensedOpening=object({...openingShape,routes:decodeLicensedRouteBook});
   const openingDecoder=(v:unknown)=>Object.hasOwn(record(v,'opening'),'routes')?licensedOpening(v):legacyOpening(v);
@@ -206,7 +214,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         due=due===null?boundary:Math.min(due,boundary);
       }
       const p=s.operations.policy;
-      if(p.staff.length){
+      if(p.staff.length||p.workforce?.roles.some(r=>r.kind==='staff')){
         const prior=s.operations.events.filter(e=>e.type==='overhead').map(e=>e.period.periodIndex).sort((a,b)=>a-b);
         if(prior.some((v,i)=>v!==i))fail('payroll periods must be contiguous');
         const end=BigInt(p.payrollOriginSimS)+(BigInt(prior.length)+1n)*BigInt(p.payrollPeriodS);
@@ -355,7 +363,29 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(s.accounting.transactions.some(t=>t.commandId===aid))fail('finance command already used; replay via durable request ID');
     if(a.pending.assets||a.pending.operations||a.pending.incentives||a.pending.energyLots.length||a.pending.energyReservations.length||a.pending.trips.length)fail('unreconciled accounting sources');
     let next:DispatchState={...s};
-    if(action.type==='purchase'||action.type==='contract'){
+    if(action.type==='borrow-offer'){
+      if(g.stage!=='HEALTHY')fail('ordinary borrowing requires healthy company');
+      const preview=prepareOrdinaryBorrow(a.liquidity,{offerId:action.offerId,loanId:aid,atSimS:at,principalMinor:action.principalMinor});
+      next={...next,accounting:await post(next,preview.action,aid)};
+    }else if(action.type==='hire-staff'||action.type==='fire-staff'){
+      if(g.stage!=='HEALTHY')fail('employment mutation requires healthy company');
+      const wf=s.operations.policy.workforce??fail('workforce policy not configured');
+      const emp=inspectOperatingBook(catalog,s.operations).workforce?.employees.find(e=>e.employeeId===action.employeeId);
+      const role=wf.roles.find(r=>r.roleId===(action.type==='hire-staff'?action.roleId:emp?.roleId));
+      if(role?.kind!=='staff')fail('only non-crew staff supported; crew assignment migration required');
+      const operations=applyOperatingEvent(catalog,s.operations,{expectedRevision:s.operations.revision,event:{...action,atSimS:at}});
+      next={...next,operations};next={...next,accounting:await post(next,{type:'advance',atSimS:at},aid)};
+    }else if(action.type==='upgrade-capacity'||action.type==='hire-consultant'||action.type==='prepay-electricity'){
+      if(g.stage!=='HEALTHY')fail('procurement requires healthy company');
+      let market=s.market??fail('energy market not configured');
+      if(!market.config.procurementPolicy)fail('procurement policy not configured');
+      if(inspectEnergyMarket(market).simTimeS<at)market=applyMarketAction(market,{expectedRevision:market.revision,action:{type:'advance',targetSimS:at}});
+      const intent=action.type==='prepay-electricity'?{...action,contractId:aid,lotId:aid}:action.type==='upgrade-capacity'?{...action,upgradeId:aid}:{...action,consultantId:aid};
+      const result=await prepareMarketProcurement(market,{availableCashMinor:a.liquidityView.availableCashMinor,ledgerRevision:s.accounting.revision},{expectedRevision:market.revision,expectedMarketSha256:await marketSnapshotHash(market),intents:[intent]});
+      market=result.market;
+      next={...next,market,energy:inspectEnergyMarket(market).energy};
+      next={...next,accounting:await post(next,action.type==='prepay-electricity'?{type:'buy-energy',atSimS:at,lotId:aid}:{type:'market-fee',atSimS:at,feeId:aid,kind:action.type==='upgrade-capacity'?'capacity':'consultant'},aid)};
+    }else if(action.type==='purchase'||action.type==='contract'){
       if(g.stage!=='HEALTHY')fail('energy procurement requires healthy company');
       let market=s.market??fail('energy market not configured');
       if(action.quantity==='0')fail('positive energy quantity required');
@@ -587,7 +617,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(b.routes){await verifyLicensedRoutes(graph,catalog,b.routes);if(b.routes.policy.companyId!==cfg.governance.companyId||inspectLicensedRoutes(b.routes).simTimeS>s.simTimeS)fail('route registry company or clock mismatch');}
     await decodeAccountingBook(b.accounting,src(b));
     const a=await inspectAccountingBook(b.accounting,src(b)),energy=inspectEnergyBook(b.energy);
-    if(a.pending.routeFees?.length)fail('unrecognized route licence fees');
+    if(a.pending.routeFees?.length||a.pending.marketFees?.length)fail('unrecognized route licence or market fees');
     const {due}=await financialBoundary(b);
     if(a.liquidityView.simTimeS>s.simTimeS||(due!==null&&(life?s.simTimeS>due:s.simTimeS>=due)))fail('unreconciled financial clock');
     if(b.market&&inspectEnergyMarket(b.market).simTimeS>s.simTimeS)fail('market clock ahead of simulation');
@@ -807,7 +837,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const period=end>start?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(start,end-7*86400),endSimS:end}):null;
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:null,stock:null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),market:s.market?inspectEnergyMarket(s.market):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),supportsFinance:life!==null});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),market:s.market?inspectEnergyMarket(s.market):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
