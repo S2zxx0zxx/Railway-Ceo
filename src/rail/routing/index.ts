@@ -3,6 +3,7 @@ import { gaugeMm, volts, hertz, integer, checkedAdd, secondsForDistance, speedKm
 import { object, id, sha256, enumeration, nullable, refine, list, type Decoded } from '../../domain/validation';
 import { RailGraph, type GraphEdge, type ReadonlyTree } from '../graph';
 import { RailCompatibility, decodeCompatibilityPolicy, type OperatingMode, type Traversal, type InferenceNotice } from '../compatibility';
+import { sha256Sync } from '../domain-checkpoint';
 
 export const decodeOperating = refine(object({mode:enumeration(['diesel','electric','steam']),gaugeMm,voltageV:nullable(volts),frequencyHz:nullable(hertz)}),o=>o.mode==='electric'?o.voltageV!==null&&o.frequencyHz!==null:o.voltageV===null&&o.frequencyHz===null,'invalid operating mode');
 export const decodeRouteRequest = object({routeId:id,graphSha256:sha256,trainProfileSha256:sha256,policySha256:sha256,profile:decodeTrainProfile,policy:decodeCompatibilityPolicy,stopIds:refine(list(id,2,32),s=>s.every((x,i)=>i===0||s[i-1]!==x),'duplicate consecutive stops'),objective:enumeration(['distance','time']),initialOperating:decodeOperating,maxLabels:(v,p)=>integer(v,p,1,100000),maxWork:(v,p)=>integer(v,p,1,1000000)});
@@ -20,7 +21,17 @@ const modeKey=(o:OperatingMode)=>JSON.stringify([o.mode,o.gaugeMm,o.voltageV,o.f
 /** Hashes identify decoded canonical contract bytes, not a caller's unchecked label. */
 export function canonicalProfile(value:unknown){const p=decodeTrainProfile(value);p.gaugesMm.sort(num);p.voltagesV.sort(num);p.frequenciesHz.sort(num);return p;}
 export function canonicalPolicy(value:unknown){const p=decodeCompatibilityPolicy(value);p.inferences.sort((a,b)=>cmp(a.edgeId,b.edgeId));p.modeChanges.sort((a,b)=>cmp(a.nodeId,b.nodeId));return p;}
-export async function digest(value:unknown):Promise<string>{const bytes=new TextEncoder().encode(JSON.stringify(value));const hash=await globalThis.crypto.subtle.digest('SHA-256',bytes);return Array.from(new Uint8Array(hash),x=>x.toString(16).padStart(2,'0')).join('');}
+const hashMemo=new WeakMap<object,string>();
+export async function digest(value:unknown):Promise<string>{
+  if(value!==null&&typeof value==='object'&&Object.isFrozen(value)){
+    const hit=hashMemo.get(value);
+    if(hit!==undefined)return hit;
+    const h=sha256Sync(JSON.stringify(value));
+    hashMemo.set(value,h);
+    return h;
+  }
+  return sha256Sync(JSON.stringify(value));
+}
 export const profileHash=(value:unknown)=>digest(canonicalProfile(value));
 export const policyHash=(value:unknown)=>digest(canonicalPolicy(value));
 export function canonicalRequest(value:unknown):RouteRequest{const q=decodeRouteRequest(value);q.profile=canonicalProfile(q.profile);q.policy=canonicalPolicy(q.policy);return q;}

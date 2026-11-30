@@ -1,5 +1,7 @@
 import {fixture} from '../../tests/fixtures/railway-r39';
-import {inspectAccountingBook,type AccountingSources} from '../../src/rail/economy/accounting';
+import {findAccountingTransaction,inspectAccountingBook,type AccountingSources} from '../../src/rail/economy/accounting';
+import {findDemandTrip} from '../../src/rail/economy/demand';
+import {findRevenueRecord} from '../../src/rail/economy/revenue';
 import {evaluateSolvency,applyRecoveryCommand} from '../../src/rail/economy/governance';
 import {inspectEnergyBook} from '../../src/rail/economy/energy';
 import {inspectEnergyMarket} from '../../src/rail/economy/market';
@@ -44,13 +46,17 @@ export async function auditSnapshot(f:F,s:DispatchSnapshot){
  for(const x of o.trains)ensure(x.conditionBps>=0&&x.conditionBps<=10000&&x.odometerM>=0,'train condition');
  for(const x of i.programs)ensure(BigInt(x.remainingMinor)>=0n&&BigInt(x.remainingMinor)<=BigInt(x.budgetMinor),'subsidy cap');
  ensure(unique(b.receipts.map(x=>x.tripId))&&unique(b.closures.map(x=>x.tripId)),'duplicate trip or settlement');
+ const receiptByTrip=new Map(b.receipts.map(y=>[y.tripId,y]));
+ let settled=0,cancelled=0;
  for(const x of b.closures){
-  const r=b.receipts.find(y=>y.tripId===x.tripId),d=b.demand.trips.find(y=>y.tripId===x.tripId),v=b.revenue.records.find(y=>y.terms.tripId===x.tripId);
+  if(x.outcome==='settled')settled++;else cancelled++;
+  const r=receiptByTrip.get(x.tripId),d=findDemandTrip(b.demand,x.tripId),v=findRevenueRecord(b.revenue,x.tripId);
   ensure(r&&d&&v?.closed,'orphan terminal receipt');
   ensure(x.outcome==='settled'?x.arrivalSimS!==null&&x.arrivalSimS<=x.atSimS&&d.status==='served':x.arrivalSimS===null&&d.status==='released','terminal evidence');
-  ensure(b.accounting.transactions.filter(y=>y.commandId===x.accountingCommandId).length===1,'missing or duplicate terminal accounting');
+  const tx=findAccountingTransaction(b.accounting,x.accountingCommandId);
+  ensure(tx&&tx.commandId===x.accountingCommandId,'missing or duplicate terminal accounting');
  }
- return {cashMinor:String(cash),reservedMinor:String(reserve),availableMinor:String(free),revenueMinor:a.revenueMinor,operatingCostsMinor:a.operatingCostsMinor,operatingMarginMinor:a.operatingMarginMinor,profitMinor:a.accountingProfitMinor,equityMinor:a.equityMinor,debtMinor:a.liquidityView.totalPayoffMinor,cashFlow:a.cashFlow,governance:g.stage,completedTrips:g.completedTrips,unlocks:g.unlocks,loans:a.liquidityView.loans,inventory:e.inventory,demand:b.demand.buckets,condition:o.trains,market:b.market?inspectEnergyMarket(b.market).history:null,settled:b.closures.filter(x=>x.outcome==='settled').length,cancelled:b.closures.filter(x=>x.outcome==='cancelled').length,active:b.movement.trips.length,simTimeS:s.simTimeS,accountingAsOfSimS:a.liquidityView.simTimeS,pendingEvents:s.pendingEvents.length,journalEntries:a.journal.length};
+ return {cashMinor:String(cash),reservedMinor:String(reserve),availableMinor:String(free),revenueMinor:a.revenueMinor,operatingCostsMinor:a.operatingCostsMinor,operatingMarginMinor:a.operatingMarginMinor,profitMinor:a.accountingProfitMinor,equityMinor:a.equityMinor,debtMinor:a.liquidityView.totalPayoffMinor,cashFlow:a.cashFlow,governance:g.stage,completedTrips:g.completedTrips,unlocks:g.unlocks,loans:a.liquidityView.loans,inventory:e.inventory,demand:b.demand.buckets,condition:o.trains,market:b.market?inspectEnergyMarket(b.market).history:null,settled,cancelled,active:b.movement.trips.length,simTimeS:s.simTimeS,accountingAsOfSimS:a.liquidityView.simTimeS,pendingEvents:s.pendingEvents.length,journalEntries:a.journal.length};
 }
 function scenario(seed:number,kind:Case){
  ensure(Number.isSafeInteger(seed)&&seed>=1&&seed<=4294967295,'seed range');

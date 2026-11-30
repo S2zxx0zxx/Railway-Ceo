@@ -8,6 +8,7 @@ import { RailCompatibility, type Traversal } from '../compatibility';
 import { canonicalRequest, profileHash, digest, freezeResult } from '../routing';
 import { validateRouteSnapshot } from '../quotes';
 import { createScheduler, type EventRequest, type EventTransition, type SchedulerSnapshot } from '../scheduler';
+import { isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
 
 const fail=(s:string):never=>{throw new Error('R33: '+s);};
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
@@ -37,6 +38,127 @@ type Phase={kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;
 type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[]};
 type Window={resourceId:string;lane:number;start:number;end:number};
 const overlap=(a:Window,b:Window)=>a.resourceId===b.resourceId&&a.lane===b.lane&&a.start<b.end&&b.start<a.end;
+
+class CowMap<V>{
+  private constructor(
+    private readonly parent:CowMap<V>|null,
+    private readonly base:Map<string,V>|null,
+    private readonly key:string|undefined,
+    private readonly val:V|undefined,
+    private readonly depth:number
+  ){}
+  static fromMap<V>(m:Map<string,V>){return new CowMap<V>(null,m,undefined,undefined,0);}
+  get(k:string):V|undefined{
+    let cur:CowMap<V>|null=this;
+    while(cur){if(cur.base)return cur.base.get(k);if(cur.key===k)return cur.val;cur=cur.parent;}
+    return undefined;
+  }
+  has(k:string):boolean{return this.get(k)!==undefined;}
+  set(k:string,v:V):CowMap<V>{
+    if(this.depth>=63){const m=this.toMap();m.set(k,v);return new CowMap<V>(null,m,undefined,undefined,0);}
+    return new CowMap<V>(this,null,k,v,this.depth+1);
+  }
+  delete(k:string):CowMap<V>{
+    if(!this.has(k))return this;
+    if(this.depth>=63){const m=this.toMap();m.delete(k);return new CowMap<V>(null,m,undefined,undefined,0);}
+    return new CowMap<V>(this,null,k,undefined,this.depth+1);
+  }
+  toMap():Map<string,V>{
+    const chain:CowMap<V>[]=[];let cur:CowMap<V>|null=this;
+    while(cur&&!cur.base){chain.push(cur);cur=cur.parent;}
+    const m=new Map<string,V>(cur?.base??[]);
+    for(let i=chain.length-1;i>=0;i--){
+      const node=chain[i];
+      if(node.val===undefined)m.delete(node.key!);
+      else m.set(node.key!,node.val);
+    }
+    return m;
+  }
+}
+
+const LANE_BLOCK=64;
+type ResourceOcc={laneWindows:readonly (readonly Window[])[];laneLastEnd:readonly number[];blockMinEnd:readonly number[]};
+function addToResourceOcc(occ:ResourceOcc|undefined,lane:number,w:Window):ResourceOcc{
+  const prevWin=occ?occ.laneWindows:[];
+  const prevEnd=occ?occ.laneLastEnd:[];
+  const nextLen=Math.max(prevWin.length,lane+1);
+  const laneWindows=new Array<readonly Window[]>(nextLen);
+  const laneLastEnd=new Array<number>(nextLen);
+  for(let i=0;i<prevWin.length;i++){laneWindows[i]=prevWin[i];laneLastEnd[i]=prevEnd[i];}
+  for(let i=prevWin.length;i<nextLen;i++){laneWindows[i]=[];laneLastEnd[i]=-Infinity;}
+  const curList=laneWindows[lane];
+  let updatedList:Window[];
+  if(!curList.length||curList[curList.length-1].end<=w.start){
+    updatedList=[...curList,w];
+  }else{
+    updatedList=[...curList,w].sort((a,b)=>a.start-b.start||a.end-b.end);
+    for(let i=1;i<updatedList.length;i++)if(updatedList[i-1].end>updatedList[i].start)fail('track or node capacity conflict');
+  }
+  laneWindows[lane]=updatedList;
+  laneLastEnd[lane]=updatedList[updatedList.length-1].end;
+  const blockCount=Math.ceil(nextLen/LANE_BLOCK);
+  const blockMinEnd=occ?occ.blockMinEnd.slice():[];
+  while(blockMinEnd.length<blockCount)blockMinEnd.push(-Infinity);
+  const blk=Math.floor(lane/LANE_BLOCK),start=blk*LANE_BLOCK,end=Math.min(nextLen,start+LANE_BLOCK);
+  let minE=Infinity;
+  for(let i=start;i<end;i++){if(laneLastEnd[i]<minE)minE=laneLastEnd[i];}
+  blockMinEnd[blk]=minE;
+  return {laneWindows,laneLastEnd,blockMinEnd};
+}
+function removeFromResourceOcc(occ:ResourceOcc|undefined,lane:number,start:number,end:number):ResourceOcc|undefined{
+  if(!occ||lane<0||lane>=occ.laneWindows.length)return occ;
+  const curList=occ.laneWindows[lane];
+  let lo=0,hi=curList.length-1,idx=-1;
+  while(lo<=hi){
+    const mid=(lo+hi)>>>1,cur=curList[mid];
+    if(cur.start<start)lo=mid+1;
+    else if(cur.start>start)hi=mid-1;
+    else if(cur.end<end)lo=mid+1;
+    else if(cur.end>end)hi=mid-1;
+    else {idx=mid;break;}
+  }
+  if(idx<0)return occ;
+  const updatedList=curList.slice(0,idx).concat(curList.slice(idx+1));
+  const laneWindows=occ.laneWindows.slice();
+  const laneLastEnd=occ.laneLastEnd.slice();
+  laneWindows[lane]=updatedList;
+  laneLastEnd[lane]=updatedList.length?updatedList[updatedList.length-1].end:-Infinity;
+  const blockMinEnd=occ.blockMinEnd.slice();
+  const blk=Math.floor(lane/LANE_BLOCK),blkStart=blk*LANE_BLOCK,blkEnd=Math.min(laneWindows.length,blkStart+LANE_BLOCK);
+  let minE=Infinity;
+  for(let i=blkStart;i<blkEnd;i++){if(laneLastEnd[i]<minE)minE=laneLastEnd[i];}
+  blockMinEnd[blk]=minE;
+  return {laneWindows,laneLastEnd,blockMinEnd};
+}
+function hasWindowConflict(sorted:readonly Window[],w:Window):boolean{
+  // First check fast tail/empty case; fallback to binary search on sorted non-overlapping intervals
+  const len=sorted.length;
+  if(!len||sorted[len-1].end<=w.start||w.end<=sorted[0].start)return false;
+  let lo=0,hi=len-1;
+  while(lo<=hi){
+    const mid=(lo+hi)>>>1,cur=sorted[mid];
+    if(cur.end<=w.start)lo=mid+1;
+    else if(w.end<=cur.start)hi=mid-1;
+    else return true;
+  }
+  return false;
+}
+function findFreeLane(occ:ResourceOcc|undefined,cap:number,w:Window):number{
+  if(!occ)return 0;
+  const used=occ.laneLastEnd.length;
+  for(let b=0;b<occ.blockMinEnd.length;b++){
+    if(occ.blockMinEnd[b]<=w.start){
+      const start=b*LANE_BLOCK,end=Math.min(used,cap,start+LANE_BLOCK);
+      for(let l=start;l<end;l++){if(occ.laneLastEnd[l]<=w.start)return l;}
+    }
+  }
+  // Check if an earlier slot before existing intervals is free on any used lane
+  for(let l=0;l<used&&l<cap;l++){
+    if(!hasWindowConflict(occ.laneWindows[l],w))return l;
+  }
+  if(used<cap)return used;
+  return fail('track or node capacity exhausted');
+}
 
 // Explicit stop-to-stop approximation per directed edge. Acceleration and braking
 // durations are supplied, not fitted defaults. Stretch cruise time to stay below
@@ -130,31 +252,59 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   const windows=(t:Trip)=>getPlan(t.planId).phases.map((p,i)=>window(t,p,t.lanes[i]));
   // Per-resource/lane interval index. Sorting validates all conflicts, including
   // historical records, without quadratic pairwise validation.
-  function index(rows:readonly Trip[]){
+  type VerifiedMovement={fleet:boolean;byTrip:CowMap<Trip>;byTrain:CowMap<true>;byRes:CowMap<ResourceOcc>};
+  const verifiedBooks=new WeakMap<object,VerifiedMovement>();
+  function indexResources(rows:readonly Trip[]){
     const finishProfile=beginRailwayProfile('movement.reservationIndex');
     try {
-    const groups=new Map<string,Window[]>();
+    const raw=new Map<string,Map<number,Window[]>>();
     for(const t of rows)for(const w of windows(t)){
-      const k=JSON.stringify([w.resourceId,w.lane]);const group=groups.get(k)??[];group.push(w);groups.set(k,group);
+      let byLane=raw.get(w.resourceId);if(!byLane){byLane=new Map();raw.set(w.resourceId,byLane);}
+      let list=byLane.get(w.lane);if(!list){list=[];byLane.set(w.lane,list);}
+      list.push(w);
     }
-    for(const group of groups.values()){
-      group.sort((a,b)=>a.start-b.start||a.end-b.end);
-      for(let i=1;i<group.length;i++)if(overlap(group[i-1],group[i]))fail('track or node capacity conflict');
+    const resMap=new Map<string,ResourceOcc>();
+    for(const [resId,byLane] of raw){
+      let maxLane=0;for(const l of byLane.keys())if(l>maxLane)maxLane=l;
+      const len=maxLane+1;
+      const laneWindows:readonly Window[][] = Array.from({length:len},(_,l)=>{
+        const g=byLane.get(l);if(!g)return [];
+        g.sort((a,b)=>a.start-b.start||a.end-b.end);
+        for(let i=1;i<g.length;i++)if(overlap(g[i-1],g[i]))fail('track or node capacity conflict');
+        return g;
+      });
+      const laneLastEnd=laneWindows.map(g=>g.length?g[g.length-1].end:-Infinity);
+      const blockCount=Math.ceil(len/LANE_BLOCK);
+      const blockMinEnd:number[]=new Array(blockCount);
+      for(let b=0;b<blockCount;b++){
+        let minE=Infinity;const start=b*LANE_BLOCK,end=Math.min(len,start+LANE_BLOCK);
+        for(let i=start;i<end;i++)if(laneLastEnd[i]<minE)minE=laneLastEnd[i];
+        blockMinEnd[b]=minE;
+      }
+      resMap.set(resId,{laneWindows,laneLastEnd,blockMinEnd});
     }
-    return groups;
+    return CowMap.fromMap(resMap);
     } finally { finishProfile(); }
   }
+  function rememberBook(b:MovementBook,fleet:boolean,v:VerifiedMovement):MovementBook{
+    const frozen=trustAndFreeze(b);verifiedBooks.set(frozen,v);return frozen;
+  }
   const decodeInternal=(input:unknown,path='movement book',fleet=false):MovementBook=>{
+    if(isTrustedFrozen(input)){const cached=verifiedBooks.get(input);if(cached&&cached.fleet===fleet)return input as MovementBook;}
     const b=bookDecoder(input,path);
     if(b.trips.length>limits.maxTrips)fail('movement history capacity exceeded');
-    if(new Set(b.trips.map(t=>t.trainId)).size!==b.trips.length)fail('train already reserved or awaiting settlement');
+    const byTrainMap=new Map<string,true>();
+    for(const t of b.trips){if(byTrainMap.has(t.trainId))fail('train already reserved or awaiting settlement');byTrainMap.set(t.trainId,true);}
     for(const t of b.trips){
       const p=getPlan(t.planId),train=getTrain(t.trainId);
       if(train.modelId!==p.modelId||(!fleet&&train.nodeId!==p.origin)||t.phaseIndex>p.phases.length||t.lanes.length!==p.phases.length)fail('invalid trip identity, origin or phase');
       add(t.departureSimS,p.durationS);
       for(let i=0;i<t.lanes.length;i++)if(t.lanes[i]>=capacities.get(p.phases[i].resourceId)!)fail('invalid resource lane');
     }
-    b.trips.sort((a,b)=>cmp(a.tripId,b.tripId));index(b.trips);return b;
+    b.trips.sort((a,b)=>cmp(a.tripId,b.tripId));
+    const byRes=indexResources(b.trips);
+    const byTripMap=new Map(b.trips.map(t=>[t.tripId,t]));
+    return rememberBook(b,fleet,{fleet,byTrip:CowMap.fromMap(byTripMap),byTrain:CowMap.fromMap(byTrainMap),byRes});
   };
   const decodeBook:Decoder<MovementBook>=(v,p)=>decodeInternal(v,p);
   const decodeFleetBook:Decoder<MovementBook>=(v,p)=>decodeInternal(v,p,true);
@@ -166,33 +316,54 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   };
   function transition(input:Readonly<MovementBook>,event:Readonly<SimEvent>,fleet:boolean,origin?:string):EventTransition<MovementBook>{
     const decode=fleet?decodeFleetBook:decodeBook,b=decode(input),at=integer(event.simTimeS);
+    const verified=verifiedBooks.get(b)!;
     if(event.kind==='movement.reserve'){
       const r=reservePayload(event.payload),p=getPlan(r.planId),train=getTrain(r.trainId);
       if(r.departureSimS<at)fail('departure in the past');
-      if(b.trips.length>=limits.maxTrips||b.trips.some(t=>t.tripId===r.tripId||t.trainId===r.trainId))fail('duplicate trip or train already reserved');
+      if(b.trips.length>=limits.maxTrips||verified.byTrip.has(r.tripId)||verified.byTrain.has(r.trainId))fail('duplicate trip or train already reserved');
       if(train.modelId!==p.modelId||(fleet?origin:train.nodeId)!==p.origin)fail('train model or origin mismatch');
       add(r.departureSimS,p.durationS);
-      const t:Trip={...r,phaseIndex:-1,lanes:[]},groups=index(b.trips);
+      const t:Trip={...r,phaseIndex:-1,lanes:[]};
+      let byRes=verified.byRes;
       for(const phase of p.phases){
-        let lane=0;
-        for(;lane<capacities.get(phase.resourceId)!;lane++){
-          const w=window(t,phase,lane),k=JSON.stringify([w.resourceId,w.lane]);
-          if(!(groups.get(k)??[]).some(x=>overlap(x,w)))break;
-        }
-        if(lane>=capacities.get(phase.resourceId)!)fail('track or node capacity exhausted');
+        const cap=capacities.get(phase.resourceId)!,occ=byRes.get(phase.resourceId);
+        const start=add(t.departureSimS,phase.startS),end=add(t.departureSimS,phase.endS);
+        const w0={resourceId:phase.resourceId,lane:0,start,end};
+        const lane=findFreeLane(occ,cap,w0);
         t.lanes.push(lane);
-        const w=window(t,phase,lane),k=JSON.stringify([w.resourceId,w.lane]),group=groups.get(k)??[];group.push(w);groups.set(k,group);
+        byRes=byRes.set(phase.resourceId,addToResourceOcc(occ,lane,{resourceId:phase.resourceId,lane,start,end}));
       }
-      b.trips.push(t);const next=due(t)!;
-      return {state:decode(b),schedule:[next]};
+      const frozenTrip=trustAndFreeze(t);
+      const nextTrips=b.trips.slice();
+      let lo=0,hi=nextTrips.length;while(lo<hi){const mid=(lo+hi)>>>1;if(cmp(nextTrips[mid].tripId,frozenTrip.tripId)<0)lo=mid+1;else hi=mid;}
+      nextTrips.splice(lo,0,frozenTrip);
+      const next=due(frozenTrip)!;
+      return {state:rememberBook({schemaVersion:1,trips:nextTrips},fleet,{fleet,byTrip:verified.byTrip.set(frozenTrip.tripId,frozenTrip),byTrain:verified.byTrain.set(frozenTrip.trainId,true),byRes}),schedule:[next]};
     }
     if(event.kind!=='movement.phase')return fail('unknown movement event');
-    const r=stepPayload(event.payload),t=b.trips.find(x=>x.tripId===r.tripId)??fail('unknown trip');
+    const r=stepPayload(event.payload),t=verified.byTrip.get(r.tripId)??fail('unknown trip');
     const expected=due(t);
     if(!expected||expected.simTimeS!==at||copy(expected.payload)!==copy(r))fail('stale duplicate or out-of-order movement phase');
-    t.phaseIndex=r.phaseIndex;
-    const next=due(t);
-    return {state:decode(b),schedule:next?[next]:[]};
+    const updated:Trip=trustAndFreeze({...t,phaseIndex:r.phaseIndex});
+    const next=due(updated);
+    const nextTrips=b.trips.slice();
+    let lo=0,hi=nextTrips.length-1;while(lo<=hi){const mid=(lo+hi)>>>1,c=cmp(nextTrips[mid].tripId,r.tripId);if(c===0){nextTrips[mid]=updated;break;}if(c<0)lo=mid+1;else hi=mid-1;}
+    return {state:rememberBook({schemaVersion:1,trips:nextTrips},fleet,{fleet,byTrip:verified.byTrip.set(r.tripId,updated),byTrain:verified.byTrain,byRes:verified.byRes}),schedule:next?[next]:[]};
+  }
+  function removeTrip(input:unknown,tripIdInput:string,fleet=false):MovementBook{
+    const b=decodeInternal(input,'movement book',fleet);
+    const verified=verifiedBooks.get(b)!;
+    const t=verified.byTrip.get(tripIdInput);
+    if(!t)return b;
+    const nextTrips=b.trips.slice();
+    let lo=0,hi=nextTrips.length-1;
+    while(lo<=hi){const mid=(lo+hi)>>>1,c=cmp(nextTrips[mid].tripId,tripIdInput);if(c===0){nextTrips.splice(mid,1);break;}if(c<0)lo=mid+1;else hi=mid-1;}
+    let byRes=verified.byRes;
+    for(const w of windows(t)){
+      const nextOcc=removeFromResourceOcc(byRes.get(w.resourceId),w.lane,w.start,w.end);
+      if(nextOcc)byRes=byRes.set(w.resourceId,nextOcc);
+    }
+    return rememberBook({schemaVersion:1,trips:nextTrips},fleet,{fleet,byTrip:verified.byTrip.delete(tripIdInput),byTrain:verified.byTrain.delete(t.trainId),byRes});
   }
   function reduce(input:Readonly<MovementBook>,event:Readonly<SimEvent>){return transition(input,event,false);}
   // Only an aggregate that verifies terminal history may supply the current origin.
@@ -237,31 +408,33 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   }
   /** Pure observation of the aggregate's already authenticated movement
    * state and authoritative simulation clock. No second scheduler. */
+  function projectOneTrip(t:Trip,simTimeS:number){
+    const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
+    if(t.phaseIndex<0)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'RESERVED',nodeId:p.origin,edgeId:null,stationId:null,distanceM:0,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:null};
+    if(t.phaseIndex===p.phases.length)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'ARRIVED',nodeId:p.destination,edgeId:null,stationId:null,distanceM:p.distanceM,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:add(t.departureSimS,p.durationS)};
+    const phase=p.phases[t.phaseIndex],dt=integer(Math.min(elapsed-phase.startS,phase.endS-phase.startS));
+    const motion=phase.kind==='MOVE'?segmentPosition(phase.distanceM,phase.speedLimitKmh,phase.accelerationS,phase.brakingS,dt):{distanceM:0,speedMmPerS:0};
+    return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:phase.kind==='MOVE'?'RUNNING':'DWELL',nodeId:phase.kind==='MOVE'?(dt===phase.endS-phase.startS?phase.to:dt===0?phase.from:null):phase.from,edgeId:phase.edgeId,stationId:phase.stationId,distanceM:add(phase.distanceBeforeM,motion.distanceM),edgeDistanceM:motion.distanceM,speedMmPerS:motion.speedMmPerS,geometry:phase.edgeId?graph.edge(phase.edgeId).geometry:null,resourceId:phase.resourceId,lane:t.lanes[t.phaseIndex],arrivalSimS:null};
+  }
+  function checkTripClock(t:Trip,simTimeS:number){
+    const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
+    if(t.phaseIndex<0){if(elapsed>0)fail('reserved trip overdue');}
+    else{
+      const start=t.phaseIndex===p.phases.length?p.durationS:p.phases[t.phaseIndex].startS;
+      if(elapsed<start)fail('phase is in the future');
+      if(t.phaseIndex<p.phases.length&&elapsed>p.phases[t.phaseIndex].endS)fail('movement phase overdue');
+    }
+  }
   function projectFleet(input:unknown,atInput:unknown){
     const finishProfile=beginRailwayProfile('movement.occupancy');
     try {
     const state=decodeFleetBook(input),simTimeS=integer(atInput);
-    for(const t of state.trips){
-      const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
-      if(t.phaseIndex<0){if(elapsed>0)fail('reserved trip overdue');}
-      else{
-        const start=t.phaseIndex===p.phases.length?p.durationS:p.phases[t.phaseIndex].startS;
-        if(elapsed<start)fail('phase is in the future');
-        if(t.phaseIndex<p.phases.length&&elapsed>p.phases[t.phaseIndex].endS)fail('movement phase overdue');
-      }
-    }
+    for(const t of state.trips)checkTripClock(t,simTimeS);
     const s={state,simTimeS};
-    const trips=s.state.trips.map(t=>{
-      const p=getPlan(t.planId),elapsed=s.simTimeS-t.departureSimS;
-      if(t.phaseIndex<0)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'RESERVED',nodeId:p.origin,edgeId:null,stationId:null,distanceM:0,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:null};
-      if(t.phaseIndex===p.phases.length)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'ARRIVED',nodeId:p.destination,edgeId:null,stationId:null,distanceM:p.distanceM,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:add(t.departureSimS,p.durationS)};
-      const phase=p.phases[t.phaseIndex],dt=integer(Math.min(elapsed-phase.startS,phase.endS-phase.startS));
-      const motion=phase.kind==='MOVE'?segmentPosition(phase.distanceM,phase.speedLimitKmh,phase.accelerationS,phase.brakingS,dt):{distanceM:0,speedMmPerS:0};
-      // Geometry is a trusted ordered reference; rendering interpolation is R42.
-      return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:phase.kind==='MOVE'?'RUNNING':'DWELL',nodeId:phase.kind==='MOVE'?(dt===phase.endS-phase.startS?phase.to:dt===0?phase.from:null):phase.from,edgeId:phase.edgeId,stationId:phase.stationId,distanceM:add(phase.distanceBeforeM,motion.distanceM),edgeDistanceM:motion.distanceM,speedMmPerS:motion.speedMmPerS,geometry:phase.edgeId?graph.edge(phase.edgeId).geometry:null,resourceId:phase.resourceId,lane:t.lanes[t.phaseIndex],arrivalSimS:null};
-    });
+    const trips=s.state.trips.map(t=>projectOneTrip(t,simTimeS));
     const reservations=s.state.trips.flatMap(t=>windows(t).map((w,i)=>({...w,tripId:t.tripId,phaseIndex:i}))).filter(w=>w.end>s.simTimeS);
-    const occupied=reservations.filter(w=>w.start<=s.simTimeS&&s.state.trips.some(t=>t.tripId===w.tripId&&t.phaseIndex===w.phaseIndex));
+    const byTrip=verifiedBooks.get(state)!.byTrip;
+    const occupied=reservations.filter(w=>w.start<=s.simTimeS&&byTrip.get(w.tripId)?.phaseIndex===w.phaseIndex);
     return freeze({simTimeS:s.simTimeS,trips,reservations,occupied});
     } finally { finishProfile(); }
   }
@@ -272,8 +445,9 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
    * to cancel on open track or release reservations. */
   async function actualJourney(input:unknown,atInput:unknown,tripIdInput:unknown){
     const b=decodeFleetBook(input),at=integer(atInput),tripId=id(tripIdInput);
-    const view=projectFleet(b,at),current=view.trips.find(t=>t.tripId===tripId)??fail('unknown observed trip');
-    const t=b.trips.find(x=>x.tripId===tripId)!,p=getPlan(t.planId);
+    const t=verifiedBooks.get(b)!.byTrip.get(tripId)??fail('unknown observed trip');
+    checkTripClock(t,at);
+    const current=projectOneTrip(t,at),p=getPlan(t.planId);
     const elapsed=Math.max(0,Math.min(p.durationS,at-t.departureSimS));
     const phases=p.phases.flatMap((phase,phaseIndex)=>{
       if(phaseIndex>t.phaseIndex||elapsed<=phase.startS)return [];
@@ -286,6 +460,10 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const result={schemaVersion:1 as const,scenarioSha256,routeSha256:p.routeSha256,planId:p.id,tripId,trainId:t.trainId,departureSimS:t.departureSimS,observedAtSimS:at,status:current.status,arrivalSimS:current.arrivalSimS,distanceM,elapsedS:elapsed,nodeId:current.nodeId,phases};
     return freeze({...result,sha256:await digest(result)});
   }
+  function findTrip(input:unknown,tripIdInput:string){
+    const b=decodeFleetBook(input);
+    return verifiedBooks.get(b)!.byTrip.get(tripIdInput);
+  }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect,projectFleet,actualJourney});
+  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip});
 }

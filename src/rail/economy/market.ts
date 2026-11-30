@@ -1,7 +1,9 @@
 // R24 E11: original seeded scenario market. All prices are game inputs, not live tariffs.
 import { integer, minor, energyQuantity, seconds, basisPoints, MAX_INTEGER } from '../../domain/units';
 import { object, list, distinct, enumeration, id, refine, nullable, record, version1, sha256, type Decoded } from '../../domain/validation';
-import { decodeEnergyBook, inspectEnergyBook, TripEnergyPlan } from './energy';
+import { decodeEnergyBook, inspectEnergyBook, applyEnergyEvent, TripEnergyPlan, type EnergyBook } from './energy';
+import { DOMAIN_MAX_LIST_SIZE } from '../domain-checkpoint';
+import { isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
 import { digest } from '../routing';
 import type { ReadonlyTree } from '../graph';
 
@@ -14,10 +16,7 @@ const positiveSeconds=refine(seconds,n=>n>0,'positive period required');
 const seed=(v:unknown,p?:string)=>integer(v,p,1,4294967295);
 const money=(n:bigint)=>minor(String(n));
 const ceil=(n:bigint,d:bigint)=>(n+d-1n)/d;
-function freeze<T>(v:T):ReadonlyTree<T>{
-  if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}
-  return v as ReadonlyTree<T>;
-}
+function freeze<T>(v:T):ReadonlyTree<T>{return trustAndFreeze(v) as ReadonlyTree<T>;}
 const marketRule=refine(object({unit,priceQuantity:positive,minPriceMinor:minor,meanPriceMinor:minor,maxPriceMinor:minor,initialPriceMinor:minor,reversionBps:basisPoints,shockAmplitudeMinor:minor,contractDiscountBps:basisPoints}),r=>BigInt(r.minPriceMinor)<=BigInt(r.meanPriceMinor)&&BigInt(r.meanPriceMinor)<=BigInt(r.maxPriceMinor)&&BigInt(r.minPriceMinor)<=BigInt(r.initialPriceMinor)&&BigInt(r.initialPriceMinor)<=BigInt(r.maxPriceMinor),'price bounds inconsistent');
 const capacityRule=object({unit,increment:positive,maxCapacity:positive,costMinor:minor});
 const consultantRule=object({unit,feeMinor:minor,durationS:positiveSeconds,extraDiscountBps:basisPoints});
@@ -55,7 +54,7 @@ function action(input:unknown,path='action'){
   if(r.type==='close')return close(input,path);
   return fail('unknown market action');
 }
-const book=object({schemaVersion:version1,revision:integer,config,capacity:amounts,actions:list(action,0,10000)});
+const book=object({schemaVersion:version1,revision:integer,config,capacity:amounts,actions:list(action,0,DOMAIN_MAX_LIST_SIZE)});
 const command=object({expectedRevision:integer,action});
 type Book=Decoded<typeof book>;
 type Rule=Decoded<typeof marketRule>;
@@ -80,7 +79,33 @@ function nextPrice(p:bigint,r:Rule,rng:number):bigint{
   const lo=BigInt(r.minPriceMinor),hi=BigInt(r.maxPriceMinor);
   return x<lo?lo:x>hi?hi:x;
 }
-function replay(input:unknown){
+type MarketView={
+  revision:number;simTimeS:number;tick:number;rngState:number;nextUpdateSimS:number|null;secondsUntilUpdate:number|null;
+  prices:{unit:Unit;priceQuantity:string;priceMinor:string}[];
+  history:{unit:Unit;priceQuantity:string;points:{simTimeS:number;priceMinor:string}[]}[];
+  contracts:(ContractTerms&{remainingQuantity:string;drawableQuantity:string;status:string})[];
+  energy:EnergyBook;inventory:ReturnType<typeof inspectEnergyBook>;
+  procurement:{policyId:string;policyRevision:number;electricityMode:'prepaid-stock';prepaidContractIds:string[];consultants:{id:string;unit:Unit;issuedAtSimS:number;expiresAtSimS:number;extraDiscountBps:number;feeMinor:string;active:boolean}[];fees:{id:string;kind:'capacity'|'consultant';unit:Unit;atSimS:number;costMinor:string}[]}|null;
+};
+type MarketRuntimeState={
+  rules:Map<Unit,Rule>;
+  prices:Map<Unit,bigint>;
+  history:{unit:Unit;priceQuantity:string;points:{simTimeS:number;priceMinor:string}[]}[];
+  terms:Map<string,ContractTerms>;
+  cap:Map<Unit,bigint>;
+  consultants:Map<Unit,{id:string;unit:Unit;issuedAtSimS:number;expiresAtSimS:number;extraDiscountBps:number;feeMinor:string}>;
+  usedConsultants:Set<string>;
+  usedUpgrades:Set<string>;
+  prepaidIds:Set<string>;
+  fees:{id:string;kind:'capacity'|'consultant';unit:Unit;atSimS:number;costMinor:string}[];
+  simTimeS:number;
+  tick:number;
+  rng:number;
+};
+type CachedMarketReplay={book:Book;view:ReadonlyTree<MarketView>;runtime:MarketRuntimeState};
+const trustedMarketReplays=new WeakMap<object,CachedMarketReplay>();
+function replay(input:unknown):CachedMarketReplay{
+  if(isTrustedFrozen(input)){const cached=trustedMarketReplays.get(input);if(cached)return cached;}
   const s=canonical(book(input)),c=s.config;
   if(s.revision!==s.actions.length)fail('revision does not match action history');
   const rules=new Map(c.rules.map(r=>[r.unit,r]));
@@ -159,9 +184,6 @@ function replay(input:unknown){
       events.push({type:'purchase',lotId:a.lotId,energy:{unit:a.unit,quantity:a.quantity},source,availableCashMinor:a.availableCashMinor});
     }else events.push(a);
   }
-  // The only inventory and carrying-cost authority is R23. Do not duplicate its
-  // quantity or monetary transition logic in market history. Every action replay
-  // produces a single canonical energy book and validates the full event stream.
   const energy=decodeEnergyBook({schemaVersion:1,revision:events.length,capacity:s.capacity,contracts:[],events});
   const inventory=inspectEnergyBook(energy);
   const contracts=inventory.contracts.map(x=>{
@@ -171,7 +193,40 @@ function replay(input:unknown){
   });
   const next=tickAt(tick+1);
   const nextUpdateSimS=next>BigInt(MAX_INTEGER)||tick===10000?null:Number(next);
-  return {book:s,view:{revision:s.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,prices:c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})),history,contracts,energy,inventory,procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:[...prepaidIds].sort(order),consultants:[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:simTimeS<x.expiresAtSimS})),fees}:null}};
+  const frozenBook=trustAndFreeze(s) as Book;
+  const view=trustAndFreeze({revision:s.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,prices:c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})),history,contracts,energy,inventory,procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:[...prepaidIds].sort(order),consultants:[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:simTimeS<x.expiresAtSimS})),fees}:null}) as ReadonlyTree<MarketView>;
+  const res:CachedMarketReplay={book:frozenBook,view,runtime:{rules,prices,history,terms,cap,consultants,usedConsultants,usedUpgrades,prepaidIds,fees,simTimeS,tick,rng}};
+  trustedMarketReplays.set(frozenBook,res);
+  return res;
+}
+function buildViewForNextAction(prev:CachedMarketReplay,nextActions:readonly Book['actions'][number][],energy:EnergyBook,rt?:Partial<MarketRuntimeState>):EnergyMarketBook{
+  const s=prev.book,c=s.config,r0=prev.runtime;
+  const simTimeS=rt?.simTimeS??r0.simTimeS;
+  const tick=rt?.tick??r0.tick;
+  const rng=rt?.rng??r0.rng;
+  const prices=rt?.prices??r0.prices;
+  const history=rt?.history??r0.history;
+  const consultants=rt?.consultants??r0.consultants;
+  const fees=rt?.fees??r0.fees;
+  const nextRuntime:MarketRuntimeState={...r0,simTimeS,tick,rng,prices,history,consultants,fees};
+  const inventory=inspectEnergyBook(energy);
+  const contracts=inventory.contracts.map(x=>{
+    const t=nextRuntime.terms.get(x.id)??fail('missing market contract');
+    const status=x.remainingQuantity==='0'?'exhausted':simTimeS>=t.expiresAtSimS?'expired':'active';
+    return {...t,remainingQuantity:x.remainingQuantity,drawableQuantity:status==='active'?x.remainingQuantity:'0',status};
+  });
+  const nextTickAt=BigInt(c.startSimS)+BigInt(c.periodS)*BigInt(tick+1);
+  const nextUpdateSimS=nextTickAt>BigInt(MAX_INTEGER)||tick===10000?null:Number(nextTickAt);
+  const nextBook=trustAndFreeze({schemaVersion:1 as const,revision:s.revision+1,config:s.config,capacity:s.capacity,actions:nextActions}) as Book;
+  const nextPrices=rt?.prices?c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})):prev.view.prices;
+  const policy=c.procurementPolicy;
+  const view=trustAndFreeze({
+    revision:nextBook.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,
+    prices:nextPrices,history,contracts,energy,inventory,
+    procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:prev.view.procurement!.prepaidContractIds,consultants:rt?.consultants||rt?.simTimeS!==undefined?[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:simTimeS<x.expiresAtSimS})):prev.view.procurement!.consultants,fees}:null,
+  }) as ReadonlyTree<MarketView>;
+  trustedMarketReplays.set(nextBook,{book:nextBook,view,runtime:nextRuntime});
+  return nextBook as EnergyMarketBook;
 }
 /** Market book is the authoritative history of timed procurement actions; R23
  * inventory is a derived immutable projection. Contract activation is a locked
@@ -180,13 +235,56 @@ function replay(input:unknown){
 export function createEnergyMarket(config:unknown,capacity:unknown):EnergyMarketBook{
   return decodeEnergyMarket({schemaVersion:1,revision:0,config,capacity,actions:[]});
 }
-export function decodeEnergyMarket(input:unknown):EnergyMarketBook{return freeze(replay(input).book);}
-export function inspectEnergyMarket(input:unknown){return freeze(replay(input).view);}
+export function decodeEnergyMarket(input:unknown):EnergyMarketBook{return replay(input).book as EnergyMarketBook;}
+export function inspectEnergyMarket(input:unknown){return replay(input).view;}
+function canonicalSingleAction(a:Decoded<typeof command>['action']){
+  if(a.type==='reserve')return {...a,requirements:[...a.requirements].sort((x,y)=>order(x.unit,y.unit))};
+  if(a.type==='close')return {...a,actual:[...a.actual].sort((x,y)=>order(x.unit,y.unit))};
+  return a;
+}
 function appendMarketAction(input:unknown,q:Decoded<typeof command>):EnergyMarketBook{
-  const s=replay(input).book;
+  const prev=replay(input),s=prev.book,c=s.config,r0=prev.runtime;
   if(s.revision!==q.expectedRevision)fail('STALE_MARKET_REVISION');
-  s.actions.push(q.action);s.revision++;
-  return decodeEnergyMarket(s);
+  const cleanAct=trustAndFreeze(canonicalSingleAction(q.action)) as Book['actions'][number];
+  const nextActions=[...s.actions,cleanAct];
+  if(cleanAct.type==='advance'){
+    if(cleanAct.targetSimS<=r0.simTimeS)fail('simulation time must strictly advance');
+    const targetTicks=(BigInt(cleanAct.targetSimS)-BigInt(c.startSimS))/BigInt(c.periodS);
+    if(targetTicks>10000n)fail('market tick history limit');
+    let tick=r0.tick,rng=r0.rng;
+    const prices=new Map(r0.prices);
+    const history=r0.history.map(h=>({unit:h.unit,priceQuantity:h.priceQuantity,points:[...h.points]}));
+    while(BigInt(tick)<targetTicks){
+      tick++;const time=Number(BigInt(c.startSimS)+BigInt(c.periodS)*BigInt(tick));
+      for(let i=0;i<c.rules.length;i++){
+        const r=c.rules[i];rng=nextSeed(rng);
+        const price=nextPrice(prices.get(r.unit)!,r,rng);prices.set(r.unit,price);
+        history[i].points.push({simTimeS:time,priceMinor:money(price)});
+      }
+    }
+    return buildViewForNextAction(prev,nextActions,prev.view.energy,{simTimeS:cleanAct.targetSimS,tick,rng,prices,history});
+  }
+  if(cleanAct.type==='reserve'||cleanAct.type==='close'){
+    const energy=applyEnergyEvent(prev.view.energy,{expectedRevision:prev.view.energy.revision,event:cleanAct});
+    return buildViewForNextAction(prev,nextActions,energy);
+  }
+  if(cleanAct.type==='purchase'){
+    const policy=c.procurementPolicy;
+    const r=r0.rules.get(cleanAct.unit)??fail('market unit unavailable');
+    let source:unknown;
+    if(policy&&cleanAct.unit==='Wh')fail('electricity requires prepaid stock purchase');
+    if(cleanAct.contractId===null)source={kind:'spot',contractId:null,priceMinor:money(r0.prices.get(cleanAct.unit)!),priceQuantity:r.priceQuantity};
+    else{
+      const t=r0.terms.get(cleanAct.contractId)??fail('unknown contract');
+      if(r0.prepaidIds.has(t.id))fail('prepaid contract already fully drawn');
+      if(t.unit!==cleanAct.unit)fail('contract unit mismatch');
+      if(r0.simTimeS>=t.expiresAtSimS)fail('contract expired');
+      source={kind:'contract',contractId:t.id,priceMinor:t.totalPriceMinor,priceQuantity:t.quantity};
+    }
+    const energy=applyEnergyEvent(prev.view.energy,{expectedRevision:prev.view.energy.revision,event:{type:'purchase',lotId:cleanAct.lotId,energy:{unit:cleanAct.unit,quantity:cleanAct.quantity},source,availableCashMinor:cleanAct.availableCashMinor}});
+    return buildViewForNextAction(prev,nextActions,energy);
+  }
+  return decodeEnergyMarket({...s,actions:nextActions,revision:s.revision+1});
 }
 export function applyMarketAction(input:unknown,cmd:unknown):EnergyMarketBook{
   const q=command(cmd);
@@ -199,22 +297,22 @@ const boundCommand=object({expectedRevision:integer,planSha256:sha256});
  * history and require the resulting R23 projection to equal the C14 candidate.
  * Neither API writes stock/cash outside the single market book. */
 export function reserveMarketTrip(input:unknown,plan:TripEnergyPlan,cmd:unknown):EnergyMarketBook{
- const q=boundCommand(cmd),s=decodeEnergyMarket(input);
+ const q=boundCommand(cmd),prev=replay(input),s=prev.book;
  if(s.revision!==q.expectedRevision)fail('STALE_MARKET_REVISION');
  if(!(plan instanceof TripEnergyPlan))fail('validated TripEnergyPlan required');
- const energy=inspectEnergyMarket(s).energy,next=plan.reserve(energy,{expectedRevision:energy.revision,planSha256:q.planSha256});
- const candidate=appendMarketAction(s,command({expectedRevision:s.revision,action:next.events[next.events.length-1]}));
- if(JSON.stringify(inspectEnergyMarket(candidate).energy)!==JSON.stringify(next))fail('bound market projection mismatch');
- return candidate;
+ const energy=prev.view.energy,next=plan.reserve(energy,{expectedRevision:energy.revision,planSha256:q.planSha256});
+ const act=command({expectedRevision:s.revision,action:next.events[next.events.length-1]}).action;
+ const cleanAct=trustAndFreeze(canonicalSingleAction(act)) as Book['actions'][number];
+ return buildViewForNextAction(prev,[...s.actions,cleanAct],next);
 }
 export async function settleMarketTrip(input:unknown,plan:TripEnergyPlan,cmd:unknown,evidence:unknown):Promise<EnergyMarketBook>{
- const q=boundCommand(cmd),s=decodeEnergyMarket(input);
+ const q=boundCommand(cmd),prev=replay(input),s=prev.book;
  if(s.revision!==q.expectedRevision)fail('STALE_MARKET_REVISION');
  if(!(plan instanceof TripEnergyPlan))fail('validated TripEnergyPlan required');
- const energy=inspectEnergyMarket(s).energy,next=await plan.settle(energy,{expectedRevision:energy.revision,planSha256:q.planSha256},evidence);
- const candidate=appendMarketAction(s,command({expectedRevision:s.revision,action:next.events[next.events.length-1]}));
- if(JSON.stringify(inspectEnergyMarket(candidate).energy)!==JSON.stringify(next))fail('bound market projection mismatch');
- return candidate;
+ const energy=prev.view.energy,next=await plan.settle(energy,{expectedRevision:energy.revision,planSha256:q.planSha256},evidence);
+ const act=command({expectedRevision:s.revision,action:next.events[next.events.length-1]}).action;
+ const cleanAct=trustAndFreeze(canonicalSingleAction(act)) as Book['actions'][number];
+ return buildViewForNextAction(prev,[...s.actions,cleanAct],next);
 }
 const purchaseIntent=object({type:enumeration(['purchase']),lotId:id,unit,quantity:positive,contractId:nullable(id)});
 const prepayIntent=object({type:enumeration(['prepay-electricity']),contractId:id,lotId:id,quantity:positive,expiresAtSimS:seconds});

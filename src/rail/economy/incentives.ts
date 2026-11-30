@@ -2,10 +2,18 @@
 import { decodeSubsidyProgram, decodeCampaign } from '../../domain/models';
 import { integer, minor, seconds, basisPoints, MAX_INTEGER } from '../../domain/units';
 import { object, list, distinct, id, enumeration, refine, record, version1, sha256, type Decoded } from '../../domain/validation';
-import { decodeDemandBook, estimateDemand, replenishDemand, deliveredDemandQuantity } from './demand';
+import { decodeDemandBook, estimateDemand, replenishDemand, deliveredDemandQuantity, findDemandTrip } from './demand';
 import { digest } from '../routing';
-import { decodeRevenueBook } from './revenue';
+import { decodeRevenueBook, findRevenueRecord } from './revenue';
 import type { ReadonlyTree } from '../graph';
+import { trustAndFreeze } from '../authenticated-state';
+import {
+  compactAppendLog,
+  DOMAIN_COMPACT_TRIGGER,
+  DOMAIN_MAX_LIST_SIZE,
+  verifyDomainArchive,
+  type DomainArchive,
+} from '../domain-checkpoint';
 
 const fail=(s:string):never=>{throw new TypeError('Incentives: '+s);};
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
@@ -34,26 +42,50 @@ function event(input:unknown,path='event'){
   if(r.type==='campaign')return campaign(input,path);
   return fail('unknown event');
 }
-const book=object({schemaVersion:version1,revision:integer,config,events:list(event,0,10000)});
+const version2=(v:unknown,p='schemaVersion'):2=>v===2?2:fail('unsupported schema version');
+const archiveSegmentShape=object({
+  segmentIndex:integer,
+  startOffset:integer,
+  endOffset:integer,
+  count:integer,
+  prevSegmentSha256:sha256,
+  entriesSha256:sha256,
+  stateDigest:sha256,
+  checkpointSha256:sha256,
+  entries:list(event,1,DOMAIN_MAX_LIST_SIZE),
+});
+const archiveShape=object({
+  segments:list(archiveSegmentShape,0,DOMAIN_MAX_LIST_SIZE),
+  totalArchivedCount:integer,
+  tailSegmentSha256:sha256,
+});
+const bookV1=object({schemaVersion:version1,revision:integer,config,events:list(event,0,DOMAIN_MAX_LIST_SIZE)});
+const bookV2=object({schemaVersion:version2,revision:integer,config,events:list(event,0,DOMAIN_MAX_LIST_SIZE),archive:archiveShape});
+type Book=(Decoded<typeof bookV1>|Decoded<typeof bookV2>)&{archive?:DomainArchive<Event>};
+type Event=Decoded<typeof event>;
+const book=(input:unknown,path='incentive book'):Book=>{
+  const r=record(input,path);
+  return r.schemaVersion===2?bookV2(input,path):bookV1(input,path);
+};
 const command=object({expectedRevision:integer,expectedDemandRevision:integer,expectedRevenueRevision:integer,event});
-type Book=Decoded<typeof book>;
 type Config=Decoded<typeof config>;
 type Policy=Decoded<typeof inspectionPolicy>;
 type Campaign=Decoded<typeof campaign>;
 export type IncentiveBook=ReadonlyTree<Book>;
 type Demand=ReturnType<typeof decodeDemandBook>;
 type Revenue=ReturnType<typeof decodeRevenueBook>;
-function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}return v as ReadonlyTree<T>;}
+function freeze<T>(v:T):ReadonlyTree<T>{return trustAndFreeze(v) as ReadonlyTree<T>;}
 function canonical(s:Book){
   s.config.programs.sort((a,b)=>order(a.program.id,b.program.id));
   s.config.settlementRules?.populationCaps.sort((a,b)=>order(key(a.kind,a.origin,a.destination),key(b.kind,b.origin,b.destination)));
   s.config.inspectionPolicies.sort((a,b)=>order(key(a.serviceId,a.classId),key(b.serviceId,b.classId)));
+  if(s.archive)for(const seg of s.archive.segments)for(const e of seg.entries)if(e.type==='inspection')e.classes.sort((a,b)=>order(key(a.bucketId,a.classId),key(b.bucketId,b.classId)));
   for(const e of s.events)if(e.type==='inspection')e.classes.sort((a,b)=>order(key(a.bucketId,a.classId),key(b.bucketId,b.classId)));
   return s;
 }
 function tripRecord(d:Demand,r:Revenue,tripId:string){
-  const t=d.trips.find(x=>x.tripId===tripId)??fail('unknown demand trip');
-  const v=r.records.find(x=>x.terms.tripId===tripId)??fail('missing locked revenue terms');
+  const t=findDemandTrip(d,tripId)??fail('unknown demand trip');
+  const v=findRevenueRecord(r,tripId)??fail('missing locked revenue terms');
   return {t,v};
 }
 function completed(d:Demand,r:Revenue,tripId:string,at:number,allowPartial=false){
@@ -121,13 +153,14 @@ export function projectInspection(input:unknown,demand:unknown,revenue:unknown,t
 }
 function replay(input:unknown,d:Demand,r:Revenue){
   const s=canonical(book(input)),c=s.config;
-  if(s.revision!==s.events.length)fail('revision does not match event history');
+  const archivedCount=s.schemaVersion===2?(verifyDomainArchive(s.archive),s.archive!.totalArchivedCount):0;
+  if(s.revision!==archivedCount+s.events.length)fail('revision does not match event history');
   const programs=new Map(c.programs.map(x=>[x.program.id,{terms:x,remaining:BigInt(x.program.remainingMinor)}]));
   for(const p of programs.values())if(p.remaining!==BigInt(p.terms.program.budgetMinor))fail('opening subsidy budget must be unused');
   const grants=new Set<string>(),inspections=new Set<string>(),campaigns=new Map<string,Campaign>();
   let remainingMarketing=BigInt(c.marketing.budgetMinor),last=-1;
-  const receipts=[];
-  for(const e of s.events){
+  const receipts:({type:'campaign';campaignId:string;cashExpenseMinor:ReturnType<typeof money>}|{type:'subsidy';tripId:string;programId:string;unit:'trip'|'passenger'|'kg';serviceUnits:string;subsidyRevenueMinor:ReturnType<typeof money>}|{type:'inspection';tripId:string;classes:(ReturnType<typeof inspectionProjection>[number]&{collected:number;fineRevenueMinor:ReturnType<typeof money>})[];fineRevenueMinor:ReturnType<typeof money>;unpaidFaceValueMinor:ReturnType<typeof money>})[]=[];
+  const step=(e:Event)=>{
     if(e.atSimS<last)fail('event time reversed');last=e.atSimS;
     if(e.type==='campaign'){
       const p=e.campaign;
@@ -174,26 +207,93 @@ function replay(input:unknown,d:Demand,r:Revenue){
       inspections.add(e.tripId);
       receipts.push({type:'inspection' as const,tripId:e.tripId,classes,fineRevenueMinor:money(fine),unpaidFaceValueMinor:closed.totals.unpaidFaceValueMinor});
     }
-  }
+  };
+  if(s.archive)for(const seg of s.archive.segments)for(const e of seg.entries)step(e);
+  for(const e of s.events)step(e);
   return {book:s,last,campaigns,view:{revision:s.revision,programs:[...programs.values()].map(p=>decodeSubsidyProgram({...p.terms.program,remainingMinor:money(p.remaining)})),remainingMarketingMinor:money(remainingMarketing),receipts}};
+}
+export function allIncentiveEvents(input:IncentiveBook):IncentiveBook['events'][number][]{
+  if(!input.archive||input.archive.segments.length===0)return [...input.events];
+  const out:IncentiveBook['events'][number][]=[];
+  for(const seg of input.archive.segments)for(const e of seg.entries)out.push(e);
+  for(const e of input.events)out.push(e);
+  return out;
+}
+const incentiveCache=new WeakMap<object,WeakMap<object,WeakMap<object,{book:IncentiveBook;view:ReadonlyTree<ReturnType<typeof replay>['view']>}>>>();
+const emptyIncentiveCache=new WeakMap<object,{book:IncentiveBook;view:ReadonlyTree<ReturnType<typeof replay>['view']>}>();
+const trustedIncentiveBooks=new WeakSet<object>();
+function cachedIncentive(input:unknown,demand:unknown,revenue:unknown){
+  const d=decodeDemandBook(demand),r=decodeRevenueBook(revenue,d);
+  if(typeof input==='object'&&input!==null){
+    const emptyHit=emptyIncentiveCache.get(input);
+    if(emptyHit)return emptyHit;
+    const hit=incentiveCache.get(input)?.get(d)?.get(r);
+    if(hit)return hit;
+  }
+  const rep=replay(input,d,r);
+  const alreadyTrusted=typeof input==='object'&&input!==null&&trustedIncentiveBooks.has(input);
+  const canonicalBook=alreadyTrusted?(input as IncentiveBook):freeze(rep.book);
+  trustedIncentiveBooks.add(canonicalBook);
+  const entry={book:canonicalBook,view:freeze(rep.view)};
+  if(canonicalBook.events.length===0&&(!canonicalBook.archive||canonicalBook.archive.totalArchivedCount===0)){
+    emptyIncentiveCache.set(entry.book,entry);
+    if(typeof input==='object'&&input!==null&&input!==entry.book)emptyIncentiveCache.set(input,entry);
+  }
+  let m1=incentiveCache.get(entry.book);if(!m1){m1=new WeakMap();incentiveCache.set(entry.book,m1);}
+  let m2=m1.get(d);if(!m2){m2=new WeakMap();m1.set(d,m2);}
+  m2.set(r,entry);
+  if(typeof input==='object'&&input!==null&&input!==entry.book){
+    let n1=incentiveCache.get(input);if(!n1){n1=new WeakMap();incentiveCache.set(input,n1);}
+    let n2=n1.get(d);if(!n2){n2=new WeakMap();n1.set(d,n2);}
+    n2.set(r,entry);
+  }
+  return entry;
 }
 export function createIncentiveBook(config:unknown,demand:unknown,revenue:unknown):IncentiveBook{
   return decodeIncentiveBook({schemaVersion:1,revision:0,config,events:[]},demand,revenue);
 }
 export function decodeIncentiveBook(input:unknown,demand:unknown,revenue:unknown):IncentiveBook{
-  const d=decodeDemandBook(demand),r=decodeRevenueBook(revenue,d);
-  return freeze(replay(input,d,r).book);
+  return cachedIncentive(input,demand,revenue).book;
 }
 export function inspectIncentiveBook(input:unknown,demand:unknown,revenue:unknown){
-  const d=decodeDemandBook(demand),r=decodeRevenueBook(revenue,d);
-  return freeze(replay(input,d,r).view);
+  return cachedIncentive(input,demand,revenue).view;
+}
+let nextIncentiveLineageId=1;
+const incentiveLineageIds=new WeakMap<object,number>();
+function incentiveLineageId(book:object):number{
+  let id2=incentiveLineageIds.get(book);
+  if(id2===undefined){id2=nextIncentiveLineageId++;incentiveLineageIds.set(book,id2);}
+  return id2;
+}
+const incentiveLineage=new WeakMap<object,readonly {prevId:number;ev:IncentiveBook['events'][number]}[]>();
+export function diffIncentiveSince(older:IncentiveBook,newer:IncentiveBook):readonly IncentiveBook['events'][number][]|null{
+  if(older===newer)return [];
+  const trail=incentiveLineage.get(newer);
+  if(!trail)return null;
+  const olderId=incentiveLineageIds.get(older);
+  if(olderId===undefined)return null;
+  const out:IncentiveBook['events'][number][]=[];
+  for(const step of trail){
+    out.push(step.ev);
+    if(step.prevId===olderId)return out;
+  }
+  return null;
 }
 export function applyIncentiveEvent(input:unknown,demand:unknown,revenue:unknown,cmd:unknown):IncentiveBook{
+  const prevBook=decodeIncentiveBook(input,demand,revenue);
   const q=command(cmd),d=decodeDemandBook(demand),r=decodeRevenueBook(revenue,d),s=replay(input,d,r).book;
   if(q.expectedRevision!==s.revision||q.expectedDemandRevision!==d.revision||q.expectedRevenueRevision!==r.revision)fail('STALE_INCENTIVE_OR_ECONOMY_REVISION');
   if(s.config.settlementRules&&q.event.type==='campaign')fail('scheduled campaign requires trusted purchase candidate');
   s.events.push(q.event);s.revision++;
-  return decodeIncentiveBook(s,d,r);
+  if(s.events.length>=DOMAIN_COMPACT_TRIGGER){
+    const res=compactAppendLog(s.archive,s.events);
+    if(res.compacted){s.schemaVersion=2;s.archive=res.archive;s.events=res.tail;}
+  }
+  const out=decodeIncentiveBook(s,d,r);
+  incentiveLineageId(out);
+  const prevTrail=incentiveLineage.get(prevBook);
+  incentiveLineage.set(out,[{prevId:incentiveLineageId(prevBook),ev:q.event},...(prevTrail?prevTrail.slice(0,31):[])]);
+  return out;
 }
 const bucketInput=object({bucketId:id,kind,origin:id,destination:id,intervalStartS:seconds,intervalEndS:seconds,asOfSimS:seconds,populationCap:integer,expectedRevision:integer,expectedDemandRevision:integer,expectedRevenueRevision:integer,demandModel:(v:unknown)=>estimateDemand(v)});
 /** E19 generate a NEW R21 bucket only. Saturating lift = maxLift*spend/(half+spend).
@@ -235,6 +335,10 @@ export async function prepareCampaignPurchase(input:unknown,demand:unknown,reven
  if(e.availableCashMinor!==cash.availableCashMinor)fail('campaign cash basis mismatch');
  if(d.buckets.some(x=>x.kind===e.kind&&x.bucket.origin===e.origin&&x.bucket.destination===e.destination&&e.campaign.startS<=x.bucket.intervalStartS&&e.campaign.endS>=x.bucket.intervalEndS))fail('campaign would modify existing demand');
  s.book.events.push(e);s.book.revision++;
+ if(s.book.events.length>=DOMAIN_COMPACT_TRIGGER){
+   const res=compactAppendLog(s.book.archive,s.book.events);
+   if(res.compacted){s.book.schemaVersion=2;s.book.archive=res.archive;s.book.events=res.tail;}
+ }
  const next=decodeIncentiveBook(s.book,d,r),cost=BigInt(e.campaign.budgetMinor);
  const result={schemaVersion:1 as const,openingSha256:q.expectedIncentiveSha256,expectedLedgerRevision:cash.ledgerRevision,costMinor:money(cost),remainingCashMinor:money(BigInt(cash.availableCashMinor)-cost),incentives:next};
  return freeze({...result,sha256:await digest(result)});

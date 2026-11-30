@@ -7,6 +7,14 @@ import { RailGraph, type ReadonlyTree } from '../graph';
 import { RailCompatibility } from '../compatibility';
 import { canonicalRequest, profileHash, digest } from '../routing';
 import { validateRouteSnapshot } from '../quotes';
+import { trustAndFreeze } from '../authenticated-state';
+import {
+  compactAppendLog,
+  DOMAIN_COMPACT_TRIGGER,
+  DOMAIN_MAX_LIST_SIZE,
+  verifyDomainArchive,
+  type DomainArchive,
+} from '../domain-checkpoint';
 
 const fail=(s:string):never=>{throw new TypeError('Energy: '+s);};
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
@@ -19,10 +27,7 @@ const qty=(v:bigint)=>energyQuantity(String(v));
 const money=(v:bigint)=>minor(String(v));
 const ceil=(n:bigint,d:bigint)=>(n+d-1n)/d;
 const min=(a:bigint,b:bigint)=>a<b?a:b;
-function freeze<T>(v:T):ReadonlyTree<T>{
-  if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}
-  return v as ReadonlyTree<T>;
-}
+function freeze<T>(v:T):ReadonlyTree<T>{return trustAndFreeze(v) as ReadonlyTree<T>;}
 const segmentShape={mode,distanceM:metres,runningS:seconds,idleS:seconds,loadFactorBps:factor,gradeFactorBps:factor,idleQuantityPerHour:energyQuantity,auxQuantityPerHour:energyQuantity,requestedRegenWh:energyQuantity,maxRegenBps:basisPoints};
 const legacySegment=object(segmentShape),speedSegment=object({...segmentShape,speedFactorBps:factor});
 const segment=(v:unknown,p='segment')=>Object.hasOwn(record(v,p),'speedFactorBps')?speedSegment(v,p):{...legacySegment(v,p),speedFactorBps:10000}; // exactly neutral for legacy R23 calls only
@@ -71,117 +76,513 @@ function event(input:unknown,path='event'){
   if(r.type==='close')return close(input,path);
   return fail('unknown inventory event');
 }
-const book=object({schemaVersion:version1,revision:integer,capacity:amounts,contracts:distinct(list(decodeEnergyContract,0,10000),c=>c.id),events:list(event,0,10000)});
-type Book=Decoded<typeof book>;
+const version2=(v:unknown,p='schemaVersion'):2=>v===2?2:fail('unsupported schema version');
+const archiveSegmentShape=object({
+  segmentIndex:integer,
+  startOffset:integer,
+  endOffset:integer,
+  count:integer,
+  prevSegmentSha256:sha256,
+  entriesSha256:sha256,
+  stateDigest:sha256,
+  checkpointSha256:sha256,
+  entries:list(event,1,DOMAIN_MAX_LIST_SIZE),
+});
+const archiveShape=object({
+  segments:list(archiveSegmentShape,0,DOMAIN_MAX_LIST_SIZE),
+  totalArchivedCount:integer,
+  tailSegmentSha256:sha256,
+});
+const bookV1=object({schemaVersion:version1,revision:integer,capacity:amounts,contracts:distinct(list(decodeEnergyContract,0,DOMAIN_MAX_LIST_SIZE),c=>c.id),events:list(event,0,DOMAIN_MAX_LIST_SIZE)});
+const bookV2=object({schemaVersion:version2,revision:integer,capacity:amounts,contracts:distinct(list(decodeEnergyContract,0,DOMAIN_MAX_LIST_SIZE),c=>c.id),events:list(event,0,DOMAIN_MAX_LIST_SIZE),archive:archiveShape});
+type Book=(Decoded<typeof bookV1>|Decoded<typeof bookV2>)&{archive?:DomainArchive<Event>};
+const book=(input:unknown,path='energy book'):Book=>{
+  const r=record(input,path);
+  return r.schemaVersion===2?bookV2(input,path):bookV1(input,path);
+};
 type Event=Decoded<typeof event>;
 type Source=Decoded<typeof source>;
 type Allocation={lotId:string;unit:Unit;quantity:string};
 type Consumption=Allocation&{costMinor:string};
 type Lot={id:string;unit:Unit;original:bigint;cost:bigint;used:bigint;reserved:bigint;source:Source};
+type ContractEntry={terms:Decoded<typeof decodeEnergyContract>;drawn:bigint};
 type Reservation={id:string;allocations:Allocation[];closed:null|{outcome:'consumed'|'released';consumed:Consumption[];totalCostMinor:string}};
 export type EnergyBook=ReadonlyTree<Book>;
 const command=object({expectedRevision:integer,event});
 const orderedAmounts=<T extends {unit:Unit}>(a:T[])=>a.sort((x,y)=>order(x.unit,y.unit));
+function canonicalEvent(e:Event):Event{
+  if(e.type==='reserve')orderedAmounts(e.requirements);
+  else if(e.type==='close')orderedAmounts(e.actual);
+  return e;
+}
 function canonical(s:Book){
   orderedAmounts(s.capacity);s.contracts.sort((a,b)=>order(a.id,b.id));
-  for(const e of s.events){if(e.type==='reserve')orderedAmounts(e.requirements);if(e.type==='close')orderedAmounts(e.actual);}
+  if(s.archive)for(const seg of s.archive.segments)for(const e of seg.entries)canonicalEvent(e);
+  for(const e of s.events)canonicalEvent(e);
   return s;
 }
-function replay(input:unknown){
-  const s=canonical(book(input));
-  if(s.revision!==s.events.length)fail('revision does not match event history');
-  const capacities=new Map(s.capacity.map(x=>[x.unit,BigInt(x.quantity)]));
-  const stock=new Map<Unit,bigint>(),upgrades=new Set<string>();
-  const contracts=new Map(s.contracts.map(c=>[c.id,{terms:c,drawn:0n}]));
-  for(const c of s.contracts)if(c.remainingQuantity!==c.quantity)fail('opening contract must have full unused quantity');
-  const lots=new Map<string,Lot>(),reservations=new Map<string,Reservation>(),planned=new Map<string,string>();
-  const unitLots=new Map<Unit,Lot[]>();
-  for(const e of s.events){
-    if(e.type==='increase-capacity'){
-      if(upgrades.has(e.upgradeId))fail('duplicate capacity upgrade');
-      const next=(capacities.get(e.unit)??0n)+BigInt(e.quantity);qty(next);
-      capacities.set(e.unit,next);upgrades.add(e.upgradeId);
-    }else if(e.type==='register-contract'){
-      const c=e.contract;
-      if(contracts.has(c.id))fail('duplicate energy contract');
-      if(c.remainingQuantity!==c.quantity)fail('new contract must have full unused quantity');
-      if(contracts.size>=10000)fail('contract count limit');
-      contracts.set(c.id,{terms:c,drawn:0n});
-    }else if(e.type==='purchase'){
-      if(lots.has(e.lotId))fail('duplicate energy lot');
-      const n=BigInt(e.energy.quantity),u=e.energy.unit,cap=capacities.get(u)??0n,onHand=stock.get(u)??0n;
-      if(onHand+n>cap)fail('inventory capacity exceeded');
-      let cost:bigint;
-      const p=BigInt(e.source.priceMinor),den=BigInt(e.source.priceQuantity);
-      if(e.source.kind==='contract'){
-        const c=contracts.get(e.source.contractId!)??fail('unknown energy contract');
-        if(c.terms.unit!==u||c.terms.totalPriceMinor!==e.source.priceMinor||c.terms.quantity!==e.source.priceQuantity)fail('locked contract terms mismatch');
-        if(c.drawn+n>den)fail('contract coverage exceeded');
-        cost=(c.drawn+n)*p/den-c.drawn*p/den;c.drawn+=n;
-      }else cost=ceil(n*p,den);
-      money(cost);
-      if(cost>BigInt(e.availableCashMinor))fail('insufficient purchase cash');
-      const lot:Lot={id:e.lotId,unit:u,original:n,cost,used:0n,reserved:0n,source:e.source};
-      lots.set(lot.id,lot);const group=unitLots.get(u)??[];group.push(lot);unitLots.set(u,group);stock.set(u,onHand+n);
-    }else if(e.type==='reserve'){
-      if(reservations.has(e.reservationId))fail('duplicate reservation');
-      const allocations:Allocation[]=[];
-      for(const a of e.requirements){
-        let remaining=BigInt(a.quantity);
-        for(const l of unitLots.get(a.unit)??[]){
-          const take=min(remaining,l.original-l.used-l.reserved);
-          if(take>0n){l.reserved+=take;allocations.push({lotId:l.id,unit:l.unit,quantity:qty(take)});remaining-=take;}
-          if(remaining===0n)break;
-        }
-        if(remaining!==0n)fail('insufficient free energy');
-      }
-      reservations.set(e.reservationId,{id:e.reservationId,allocations,closed:null});if(e.planSha256!==undefined)planned.set(e.reservationId,e.planSha256);
-    }else{
-      const r=reservations.get(e.reservationId)??fail('unknown reservation');
-      if(r.closed)fail('reservation already closed');
-      if(planned.get(e.reservationId)!==e.planSha256)fail('energy reservation plan mismatch');
-      const pending=new Map(e.actual.map(a=>[a.unit,BigInt(a.quantity)]));
-      const consumed:Consumption[]=[];let total=0n;
-      for(const a of r.allocations){
-        const l=lots.get(a.lotId)!,reserved=BigInt(a.quantity),remaining=pending.get(a.unit)??0n,n=min(remaining,reserved);
-        l.reserved-=reserved;
-        if(n>0n){
-          // Cumulative carrying cost allocation: all paise eventually recognized,
-          // even if a lot is split among many differently ordered reservations.
-          const cost=(l.used+n)*l.cost/l.original-l.used*l.cost/l.original;
-          l.used+=n;stock.set(l.unit,stock.get(l.unit)!-n);pending.set(a.unit,remaining-n);total+=cost;
-          consumed.push({lotId:l.id,unit:l.unit,quantity:qty(n),costMinor:money(cost)});
-        }
-      }
-      if([...pending.values()].some(n=>n!==0n))fail('actual draw exceeds reserved energy');
-      r.closed={outcome:e.outcome,consumed,totalCostMinor:money(total)};
-    }
-  }
-  const lotView=[...lots.values()].map(l=>({lot:decodeEnergyLot({id:l.id,energy:{unit:l.unit,quantity:qty(l.original-l.used)},reservedQuantity:qty(l.reserved),costMinor:money(l.cost-l.used*l.cost/l.original)}),originalQuantity:qty(l.original),originalCostMinor:money(l.cost),consumedQuantity:qty(l.used),consumedCostMinor:money(l.used*l.cost/l.original),source:l.source}));
-  const contractView=[...contracts.values()].sort((a,b)=>order(a.terms.id,b.terms.id)).map(c=>decodeEnergyContract({...c.terms,remainingQuantity:qty(BigInt(c.terms.quantity)-c.drawn)}));
-  const inventory=[...capacities].sort((a,b)=>order(a[0],b[0])).map(([unit,capacity])=>({unit,quantity:qty(capacity)})).map(c=>{
-    const group=unitLots.get(c.unit)??[],reserved=group.reduce((n,l)=>n+l.reserved,0n),onHand=stock.get(c.unit)??0n;
+interface EnergyLedger{
+  book:EnergyBook;
+  capacities:Map<Unit,bigint>;
+  stock:Map<Unit,bigint>;
+  upgrades:Set<string>;
+  contracts:Map<string,ContractEntry>;
+  lots:Map<string,Lot>;
+  reservations:Map<string,Reservation>;
+  activeReservations:number;
+  planned:Map<string,string>;
+  unitLots:Map<Unit,string[]>;
+  reserveEvents:Map<string,ReserveEvent>;
+  closeEvents:Map<string,CloseEvent>;
+  cachedView?:ReadonlyTree<{
+    revision:number;
+    inventory:ReturnType<typeof buildInventoryView>;
+    lots:ReturnType<typeof buildLotView>;
+    contracts:ReturnType<typeof buildContractView>;
+    reservations:Reservation[];
+  }>;
+}
+function buildLotView(lots:Map<string,Lot>){
+  return [...lots.values()].map(l=>({lot:decodeEnergyLot({id:l.id,energy:{unit:l.unit,quantity:qty(l.original-l.used)},reservedQuantity:qty(l.reserved),costMinor:money(l.cost-l.used*l.cost/l.original)}),originalQuantity:qty(l.original),originalCostMinor:money(l.cost),consumedQuantity:qty(l.used),consumedCostMinor:money(l.used*l.cost/l.original),source:l.source}));
+}
+function buildContractView(contracts:Map<string,ContractEntry>){
+  return [...contracts.values()].sort((a,b)=>order(a.terms.id,b.terms.id)).map(c=>decodeEnergyContract({...c.terms,remainingQuantity:qty(BigInt(c.terms.quantity)-c.drawn)}));
+}
+function buildInventoryView(capacities:Map<Unit,bigint>,stock:Map<Unit,bigint>,lots:Map<string,Lot>,unitLots:Map<Unit,string[]>){
+  return [...capacities].sort((a,b)=>order(a[0],b[0])).map(([u,capacity])=>({unit:u,quantity:qty(capacity)})).map(c=>{
+    const group=(unitLots.get(c.unit)??[]).map(id=>lots.get(id)!),reserved=group.reduce((n,l)=>n+l.reserved,0n),onHand=stock.get(c.unit)??0n;
     const carryingCost=group.reduce((n,l)=>n+l.cost-l.used*l.cost/l.original,0n);
     return {unit:c.unit,capacity:c.quantity,onHand:qty(onHand),reserved:qty(reserved),available:qty(onHand-reserved),carryingCostMinor:money(carryingCost)};
   });
-  return {book:s,view:{revision:s.revision,inventory,lots:lotView,contracts:contractView,reservations:[...reservations.values()]}};
+}
+interface EnergyDelta{
+  parent:EnergyNode;
+  capacities:Map<Unit,bigint>;
+  stock:Map<Unit,bigint>;
+  unitLots:Map<Unit,string[]>;
+  activeReservations:number;
+  upgradesAdded?:string;
+  contracts?:Map<string,ContractEntry>;
+  lots?:Map<string,Lot>;
+  reservations?:Map<string,Reservation>;
+  planned?:Map<string,string>;
+  reserveEvents?:Map<string,ReserveEvent>;
+  closeEvents?:Map<string,CloseEvent>;
+}
+interface EnergyLineageStep{
+  prevId:number;
+  event:Event;
+}
+let nextEnergyLineageId=1;
+const energyLineageIds=new WeakMap<object,number>();
+function energyLineageId(book:object):number{
+  let id2=energyLineageIds.get(book);
+  if(id2===undefined){id2=nextEnergyLineageId++;energyLineageIds.set(book,id2);}
+  return id2;
+}
+interface EnergyNode{
+  ledger?:EnergyLedger;
+  delta?:EnergyDelta;
+  book:EnergyBook;
+  depth:number;
+  lineageTrail?:readonly EnergyLineageStep[];
+}
+const trustedEnergyNodes=new WeakMap<object,EnergyNode>();
+export function diffEnergySince(older:EnergyBook,newer:EnergyBook):readonly Event[]|null{
+  if(older===newer)return [];
+  const node=trustedEnergyNodes.get(newer);
+  if(!node?.lineageTrail)return null;
+  const olderId=energyLineageIds.get(older);
+  if(olderId===undefined)return null;
+  const events:Event[]=[];
+  for(const step of node.lineageTrail){
+    events.push(step.event);
+    if(step.prevId===olderId)return events;
+  }
+  return null;
+}
+function lookupNodeMap<K,V>(
+  node:EnergyNode,
+  pickDelta:(d:EnergyDelta)=>Map<K,V>|undefined,
+  pickBase:(l:EnergyLedger)=>Map<K,V>,
+  key:K,
+):V|undefined{
+  let cur:EnergyNode|undefined=node;
+  while(cur){
+    if(cur.ledger)return pickBase(cur.ledger).get(key);
+    const m=cur.delta?pickDelta(cur.delta):undefined;
+    if(m&&m.has(key))return m.get(key);
+    cur=cur.delta?.parent;
+  }
+  return undefined;
+}
+function lookupNodeUpgrade(node:EnergyNode,upgradeId:string):boolean{
+  let cur:EnergyNode|undefined=node;
+  while(cur){
+    if(cur.ledger)return cur.ledger.upgrades.has(upgradeId);
+    if(cur.delta?.upgradesAdded===upgradeId)return true;
+    cur=cur.delta?.parent;
+  }
+  return false;
+}
+function currentNodeCapacities(node:EnergyNode):Map<Unit,bigint>{return node.ledger?node.ledger.capacities:node.delta!.capacities;}
+function currentNodeStock(node:EnergyNode):Map<Unit,bigint>{return node.ledger?node.ledger.stock:node.delta!.stock;}
+function currentNodeUnitLots(node:EnergyNode):Map<Unit,string[]>{return node.ledger?node.ledger.unitLots:node.delta!.unitLots;}
+function currentNodeActiveRes(node:EnergyNode):number{return node.ledger?node.ledger.activeReservations:node.delta!.activeReservations;}
+function validateAndStepDelta(node:EnergyNode,e:Event):Omit<EnergyDelta,'parent'>{
+  const capacities=new Map(currentNodeCapacities(node));
+  const stock=new Map(currentNodeStock(node));
+  const unitLots=new Map(currentNodeUnitLots(node));
+  const delta:Omit<EnergyDelta,'parent'>={capacities,stock,unitLots,activeReservations:currentNodeActiveRes(node)};
+  if(e.type==='increase-capacity'){
+    if(lookupNodeUpgrade(node,e.upgradeId))fail('duplicate capacity upgrade');
+    const next=(capacities.get(e.unit)??0n)+BigInt(e.quantity);qty(next);
+    capacities.set(e.unit,next);
+    delta.upgradesAdded=e.upgradeId;
+  }else if(e.type==='register-contract'){
+    const c=e.contract;
+    if(lookupNodeMap(node,d=>d.contracts,l=>l.contracts,c.id))fail('duplicate energy contract');
+    if(c.remainingQuantity!==c.quantity)fail('new contract must have full unused quantity');
+    delta.contracts=new Map([[c.id,{terms:c,drawn:0n}]]);
+  }else if(e.type==='purchase'){
+    if(lookupNodeMap(node,d=>d.lots,l=>l.lots,e.lotId))fail('duplicate energy lot');
+    const n=BigInt(e.energy.quantity),u=e.energy.unit,cap=capacities.get(u)??0n,onHand=stock.get(u)??0n;
+    if(onHand+n>cap)fail('inventory capacity exceeded');
+    let cost:bigint;
+    const p=BigInt(e.source.priceMinor),den=BigInt(e.source.priceQuantity);
+    if(e.source.kind==='contract'){
+      const prevC=lookupNodeMap(node,d=>d.contracts,l=>l.contracts,e.source.contractId!)??fail('unknown energy contract');
+      const c={...prevC};
+      if(c.terms.unit!==u||c.terms.totalPriceMinor!==e.source.priceMinor||c.terms.quantity!==e.source.priceQuantity)fail('locked contract terms mismatch');
+      if(c.drawn+n>den)fail('contract coverage exceeded');
+      cost=(c.drawn+n)*p/den-c.drawn*p/den;c.drawn+=n;
+      delta.contracts=new Map([[c.terms.id,c]]);
+    }else cost=ceil(n*p,den);
+    money(cost);
+    if(cost>BigInt(e.availableCashMinor))fail('insufficient purchase cash');
+    const lot:Lot={id:e.lotId,unit:u,original:n,cost,used:0n,reserved:0n,source:e.source};
+    delta.lots=new Map([[lot.id,lot]]);
+    unitLots.set(u,[...(unitLots.get(u)??[]),lot.id]);
+    stock.set(u,onHand+n);
+  }else if(e.type==='reserve'){
+    if(lookupNodeMap(node,d=>d.reservations,l=>l.reservations,e.reservationId))fail('duplicate reservation');
+    const allocations:Allocation[]=[];
+    const lots=new Map<string,Lot>();
+    for(const a of e.requirements){
+      let remaining=BigInt(a.quantity);
+      for(const lid of unitLots.get(a.unit)??[]){
+        const baseLot=lots.get(lid)??lookupNodeMap(node,d=>d.lots,l=>l.lots,lid)!;
+        const avail=baseLot.original-baseLot.used-baseLot.reserved;
+        const take=min(remaining,avail);
+        if(take>0n){
+          const l=lots.get(lid)??{...baseLot};
+          l.reserved+=take;
+          lots.set(lid,l);
+          allocations.push({lotId:l.id,unit:l.unit,quantity:qty(take)});remaining-=take;
+        }
+        if(remaining===0n)break;
+      }
+      if(remaining!==0n)fail('insufficient free energy');
+    }
+    if(lots.size)delta.lots=lots;
+    delta.reservations=new Map([[e.reservationId,{id:e.reservationId,allocations,closed:null}]]);
+    delta.activeReservations=currentNodeActiveRes(node)+1;
+    if(e.planSha256!==undefined)delta.planned=new Map([[e.reservationId,e.planSha256]]);
+    delta.reserveEvents=new Map([[e.reservationId,e]]);
+  }else{
+    const baseRes=lookupNodeMap(node,d=>d.reservations,l=>l.reservations,e.reservationId)??fail('unknown reservation');
+    if(baseRes.closed)fail('reservation already closed');
+    if(lookupNodeMap(node,d=>d.planned,l=>l.planned,e.reservationId)!==e.planSha256)fail('energy reservation plan mismatch');
+    const pending=new Map(e.actual.map(a=>[a.unit,BigInt(a.quantity)]));
+    const consumed:Consumption[]=[];let total=0n;
+    const lots=new Map<string,Lot>();
+    for(const a of baseRes.allocations){
+      const prevL=lots.get(a.lotId)??lookupNodeMap(node,d=>d.lots,l=>l.lots,a.lotId)!;
+      const l=lots.get(a.lotId)??{...prevL};
+      lots.set(a.lotId,l);
+      const reserved=BigInt(a.quantity),remaining=pending.get(a.unit)??0n,n=min(remaining,reserved);
+      l.reserved-=reserved;
+      if(n>0n){
+        const cost=(l.used+n)*l.cost/l.original-l.used*l.cost/l.original;
+        l.used+=n;stock.set(l.unit,stock.get(l.unit)!-n);pending.set(a.unit,remaining-n);total+=cost;
+        consumed.push({lotId:l.id,unit:l.unit,quantity:qty(n),costMinor:money(cost)});
+      }
+    }
+    if([...pending.values()].some(n=>n!==0n))fail('actual draw exceeds reserved energy');
+    if(lots.size)delta.lots=lots;
+    delta.reservations=new Map([[e.reservationId,{id:baseRes.id,allocations:baseRes.allocations,closed:{outcome:e.outcome,consumed,totalCostMinor:money(total)}}]]);
+    delta.activeReservations=currentNodeActiveRes(node)-1;
+    delta.closeEvents=new Map([[e.reservationId,e]]);
+  }
+  return delta;
+}
+function applyDeltaToLedger(ledger:EnergyLedger,d:Omit<EnergyDelta,'parent'>){
+  ledger.capacities=d.capacities;
+  ledger.stock=d.stock;
+  ledger.unitLots=d.unitLots;
+  ledger.activeReservations=d.activeReservations;
+  if(d.upgradesAdded)ledger.upgrades.add(d.upgradesAdded);
+  if(d.contracts)for(const [k,v] of d.contracts)ledger.contracts.set(k,v);
+  if(d.lots)for(const [k,v] of d.lots)ledger.lots.set(k,v);
+  if(d.reservations)for(const [k,v] of d.reservations)ledger.reservations.set(k,v);
+  if(d.planned)for(const [k,v] of d.planned)ledger.planned.set(k,v);
+  if(d.reserveEvents)for(const [k,v] of d.reserveEvents)ledger.reserveEvents.set(k,v);
+  if(d.closeEvents)for(const [k,v] of d.closeEvents)ledger.closeEvents.set(k,v);
+}
+function materializeNode(node:EnergyNode):EnergyLedger{
+  if(node.ledger)return node.ledger;
+  const deltas:EnergyDelta[]=[];
+  let cur:EnergyNode|undefined=node;
+  while(cur&&!cur.ledger){deltas.push(cur.delta!);cur=cur.delta!.parent;}
+  const base=cur!.ledger!;
+  const cloned:EnergyLedger={
+    book:node.book,
+    capacities:new Map(base.capacities),
+    stock:new Map(base.stock),
+    upgrades:new Set(base.upgrades),
+    contracts:new Map(base.contracts),
+    lots:new Map(base.lots),
+    reservations:new Map(base.reservations),
+    activeReservations:base.activeReservations,
+    planned:new Map(base.planned),
+    unitLots:new Map(base.unitLots),
+    reserveEvents:new Map(base.reserveEvents),
+    closeEvents:new Map(base.closeEvents),
+  };
+  for(let i=deltas.length-1;i>=0;i--)applyDeltaToLedger(cloned,deltas[i]);
+  node.ledger=cloned;
+  node.delta=undefined;
+  node.depth=0;
+  return cloned;
+}
+function applyEventInPlace(
+  state:{
+    capacities:Map<Unit,bigint>;
+    stock:Map<Unit,bigint>;
+    upgrades:Set<string>;
+    contracts:Map<string,ContractEntry>;
+    lots:Map<string,Lot>;
+    reservations:Map<string,Reservation>;
+    activeReservations:number;
+    planned:Map<string,string>;
+    unitLots:Map<Unit,string[]>;
+    reserveEvents:Map<string,ReserveEvent>;
+    closeEvents:Map<string,CloseEvent>;
+  },
+  e:Event,
+){
+  if(e.type==='increase-capacity'){
+    if(state.upgrades.has(e.upgradeId))fail('duplicate capacity upgrade');
+    const next=(state.capacities.get(e.unit)??0n)+BigInt(e.quantity);qty(next);
+    state.capacities.set(e.unit,next);state.upgrades.add(e.upgradeId);
+  }else if(e.type==='register-contract'){
+    const c=e.contract;
+    if(state.contracts.has(c.id))fail('duplicate energy contract');
+    if(c.remainingQuantity!==c.quantity)fail('new contract must have full unused quantity');
+    if(state.contracts.size>=DOMAIN_MAX_LIST_SIZE)fail('contract count limit');
+    state.contracts.set(c.id,{terms:c,drawn:0n});
+  }else if(e.type==='purchase'){
+    if(state.lots.has(e.lotId))fail('duplicate energy lot');
+    const n=BigInt(e.energy.quantity),u=e.energy.unit,cap=state.capacities.get(u)??0n,onHand=state.stock.get(u)??0n;
+    if(onHand+n>cap)fail('inventory capacity exceeded');
+    let cost:bigint;
+    const p=BigInt(e.source.priceMinor),den=BigInt(e.source.priceQuantity);
+    if(e.source.kind==='contract'){
+      const c=state.contracts.get(e.source.contractId!)??fail('unknown energy contract');
+      if(c.terms.unit!==u||c.terms.totalPriceMinor!==e.source.priceMinor||c.terms.quantity!==e.source.priceQuantity)fail('locked contract terms mismatch');
+      if(c.drawn+n>den)fail('contract coverage exceeded');
+      cost=(c.drawn+n)*p/den-c.drawn*p/den;c.drawn+=n;
+    }else cost=ceil(n*p,den);
+    money(cost);
+    if(cost>BigInt(e.availableCashMinor))fail('insufficient purchase cash');
+    const lot:Lot={id:e.lotId,unit:u,original:n,cost,used:0n,reserved:0n,source:e.source};
+    state.lots.set(lot.id,lot);
+    const group=state.unitLots.get(u)??[];
+    group.push(lot.id);
+    state.unitLots.set(u,group);
+    state.stock.set(u,onHand+n);
+  }else if(e.type==='reserve'){
+    if(state.reservations.has(e.reservationId))fail('duplicate reservation');
+    const allocations:Allocation[]=[];
+    for(const a of e.requirements){
+      let remaining=BigInt(a.quantity);
+      for(const lid of state.unitLots.get(a.unit)??[]){
+        const l=state.lots.get(lid)!;
+        const avail=l.original-l.used-l.reserved;
+        const take=min(remaining,avail);
+        if(take>0n){
+          l.reserved+=take;
+          allocations.push({lotId:l.id,unit:l.unit,quantity:qty(take)});remaining-=take;
+        }
+        if(remaining===0n)break;
+      }
+      if(remaining!==0n)fail('insufficient free energy');
+    }
+    state.reservations.set(e.reservationId,{id:e.reservationId,allocations,closed:null});
+    state.activeReservations++;
+    if(e.planSha256!==undefined)state.planned.set(e.reservationId,e.planSha256);
+    state.reserveEvents.set(e.reservationId,e);
+  }else{
+    const r=state.reservations.get(e.reservationId)??fail('unknown reservation');
+    if(r.closed)fail('reservation already closed');
+    if(state.planned.get(e.reservationId)!==e.planSha256)fail('energy reservation plan mismatch');
+    const pending=new Map(e.actual.map(a=>[a.unit,BigInt(a.quantity)]));
+    const consumed:Consumption[]=[];let total=0n;
+    for(const a of r.allocations){
+      const l=state.lots.get(a.lotId)!;
+      const reserved=BigInt(a.quantity),remaining=pending.get(a.unit)??0n,n=min(remaining,reserved);
+      l.reserved-=reserved;
+      if(n>0n){
+        const cost=(l.used+n)*l.cost/l.original-l.used*l.cost/l.original;
+        l.used+=n;state.stock.set(l.unit,state.stock.get(l.unit)!-n);pending.set(a.unit,remaining-n);total+=cost;
+        consumed.push({lotId:l.id,unit:l.unit,quantity:qty(n),costMinor:money(cost)});
+      }
+    }
+    if([...pending.values()].some(n=>n!==0n))fail('actual draw exceeds reserved energy');
+    r.closed={outcome:e.outcome,consumed,totalCostMinor:money(total)};
+    state.activeReservations--;
+    state.closeEvents.set(e.reservationId,e);
+  }
+}
+function getEnergyNode(input:unknown):EnergyNode{
+  if(typeof input==='object'&&input!==null){
+    const hit=trustedEnergyNodes.get(input);
+    if(hit)return hit;
+  }
+  const s=canonical(book(input));
+  const archivedCount=s.schemaVersion===2?(verifyDomainArchive(s.archive),s.archive!.totalArchivedCount):0;
+  if(s.revision!==archivedCount+s.events.length)fail('revision does not match event history');
+  const capacities=new Map(s.capacity.map(x=>[x.unit,BigInt(x.quantity)]));
+  const contracts=new Map(s.contracts.map(c=>[c.id,{terms:c,drawn:0n}]));
+  for(const c of s.contracts)if(c.remainingQuantity!==c.quantity)fail('opening contract must have full unused quantity');
+  const frozenBook=freeze(s);
+  const state:EnergyLedger={
+    book:frozenBook,
+    capacities,
+    stock:new Map<Unit,bigint>(),
+    upgrades:new Set<string>(),
+    contracts,
+    lots:new Map<string,Lot>(),
+    reservations:new Map<string,Reservation>(),
+    activeReservations:0,
+    planned:new Map<string,string>(),
+    unitLots:new Map<Unit,string[]>(),
+    reserveEvents:new Map<string,ReserveEvent>(),
+    closeEvents:new Map<string,CloseEvent>(),
+  };
+  if(s.archive)for(const seg of s.archive.segments)for(const e of seg.entries)applyEventInPlace(state,e);
+  for(const e of s.events)applyEventInPlace(state,e);
+  const node:EnergyNode={ledger:state,book:frozenBook,depth:0};
+  trustedEnergyNodes.set(frozenBook,node);
+  return node;
+}
+function replay(input:unknown):EnergyLedger{
+  return materializeNode(getEnergyNode(input));
+}
+function buildView(ledger:EnergyLedger){
+  if(!ledger.cachedView){
+    ledger.cachedView=freeze({
+      revision:ledger.book.revision,
+      inventory:buildInventoryView(ledger.capacities,ledger.stock,ledger.lots,ledger.unitLots),
+      lots:buildLotView(ledger.lots),
+      contracts:buildContractView(ledger.contracts),
+      reservations:[...ledger.reservations.values()],
+    });
+  }
+  return ledger.cachedView;
+}
+export function allEnergyEvents(input:EnergyBook):EnergyBook['events'][number][]{
+  if(!input.archive||input.archive.segments.length===0)return [...input.events];
+  const out:EnergyBook['events'][number][]=[];
+  for(const seg of input.archive.segments)for(const e of seg.entries)out.push(e);
+  for(const e of input.events)out.push(e);
+  return out;
+}
+export function hasEnergyCapacityUpgrade(input:EnergyBook):boolean{
+  const node=getEnergyNode(input);
+  let cur:EnergyNode|undefined=node;
+  while(cur){
+    if(cur.ledger)return cur.ledger.upgrades.size>0;
+    if(cur.delta?.upgradesAdded)return true;
+    cur=cur.delta?.parent;
+  }
+  return false;
+}
+export function findEnergyReserveEvent(input:EnergyBook,reservationId:string):ReadonlyTree<ReserveEvent>|undefined{
+  return lookupNodeMap(getEnergyNode(input),d=>d.reserveEvents,l=>l.reserveEvents,reservationId) as ReadonlyTree<ReserveEvent>|undefined;
+}
+export function findEnergyCloseEvent(input:EnergyBook,reservationId:string):ReadonlyTree<CloseEvent>|undefined{
+  return lookupNodeMap(getEnergyNode(input),d=>d.closeEvents,l=>l.closeEvents,reservationId) as ReadonlyTree<CloseEvent>|undefined;
+}
+export function findEnergyReservation(input:EnergyBook,reservationId:string):ReadonlyTree<Reservation>|undefined{
+  return lookupNodeMap(getEnergyNode(input),d=>d.reservations,l=>l.reservations,reservationId) as ReadonlyTree<Reservation>|undefined;
+}
+export function energyActiveReservationCount(input:EnergyBook):number{
+  const node=getEnergyNode(input);
+  return node.ledger?node.ledger.activeReservations:node.delta!.activeReservations;
+}
+export function inspectEnergySummary(input:unknown){
+  const node=getEnergyNode(input);
+  if(node.ledger){
+    if(node.ledger.cachedView){
+      const v=node.ledger.cachedView;
+      return freeze({revision:v.revision,inventory:v.inventory,lots:v.lots,activeReservations:node.ledger.activeReservations});
+    }
+    return freeze({
+      revision:node.ledger.book.revision,
+      inventory:buildInventoryView(node.ledger.capacities,node.ledger.stock,node.ledger.lots,node.ledger.unitLots),
+      lots:buildLotView(node.ledger.lots),
+      activeReservations:node.ledger.activeReservations,
+    });
+  }
+  const caps=currentNodeCapacities(node),stock=currentNodeStock(node),unitLots=currentNodeUnitLots(node);
+  const lots=new Map<string,Lot>();
+  for(const lids of unitLots.values())for(const lid of lids){
+    const l=lookupNodeMap(node,d=>d.lots,l2=>l2.lots,lid);
+    if(l)lots.set(lid,l);
+  }
+  return freeze({
+    revision:node.book.revision,
+    inventory:buildInventoryView(caps,stock,lots,unitLots),
+    lots:buildLotView(lots),
+    activeReservations:currentNodeActiveRes(node),
+  });
+}
+export function findEnergyLotView(input:EnergyBook,lotId:string){
+  const l=lookupNodeMap(getEnergyNode(input),d=>d.lots,l2=>l2.lots,lotId);
+  if(!l)return undefined;
+  return freeze({lot:decodeEnergyLot({id:l.id,energy:{unit:l.unit,quantity:qty(l.original-l.used)},reservedQuantity:qty(l.reserved),costMinor:money(l.cost-l.used*l.cost/l.original)}),originalQuantity:qty(l.original),originalCostMinor:money(l.cost),consumedQuantity:qty(l.used),consumedCostMinor:money(l.used*l.cost/l.original),source:l.source});
 }
 /** Opening contracts are immutable full coverage terms. R24 may add a separate
  * authoritative contract acquisition lifecycle, not rewrite existing terms. */
 export function createEnergyBook(capacity:unknown,contracts:unknown=[]):EnergyBook{
   return decodeEnergyBook({schemaVersion:1,revision:0,capacity,contracts,events:[]});
 }
-export function decodeEnergyBook(input:unknown):EnergyBook{return freeze(replay(input).book);}
-export function inspectEnergyBook(input:unknown){return freeze(replay(input).view);}
-/** E10 pure revision-checked event transition. Replay derives FIFO reserved
- * slices, actual cost, unused release, contract draw and stock; no cash mutation.
- * Caller supplies trusted locked spot rate/current cash and R34/R39 CAS.
- * No replay pruning yet; fails closed at 10k events. */
+export function decodeEnergyBook(input:unknown):EnergyBook{return getEnergyNode(input).book;}
+export function inspectEnergyBook(input:unknown){return buildView(replay(input));}
 function appendEnergyEvent(input:unknown,q:Decoded<typeof command>):EnergyBook{
-  const s=replay(input).book;
-  if(s.revision!==q.expectedRevision)fail('STALE_ENERGY_REVISION');
-  s.events.push(q.event);s.revision++;
-  return decodeEnergyBook(s);
+  const prevNode=getEnergyNode(input),prev=prevNode.book;
+  if(prev.revision!==q.expectedRevision)fail('STALE_ENERGY_REVISION');
+  const cleanEvent=canonicalEvent(q.event);
+  const delta=validateAndStepDelta(prevNode,cleanEvent);
+  const nextEvents=[...(prev.events as Event[]),cleanEvent];
+  let archive=prev.archive as DomainArchive<Event>|undefined;
+  let finalEvents=nextEvents;
+  let compacted=false;
+  if(finalEvents.length>=DOMAIN_COMPACT_TRIGGER){
+    const res=compactAppendLog(archive,finalEvents);
+    if(res.compacted){archive=res.archive;finalEvents=res.tail;compacted=true;}
+  }
+  const nextObj:Book=archive
+    ?{schemaVersion:2,revision:prev.revision+1,capacity:[...(prev.capacity as Book['capacity'])],contracts:[...(prev.contracts as Book['contracts'])],events:finalEvents,archive}
+    :{schemaVersion:1,revision:prev.revision+1,capacity:[...(prev.capacity as Book['capacity'])],contracts:[...(prev.contracts as Book['contracts'])],events:finalEvents};
+  const nextBook=freeze(nextObj);
+  energyLineageId(nextBook);
+  const trail:EnergyLineageStep[]=[{prevId:energyLineageId(prev),event:cleanEvent},...(prevNode.lineageTrail?prevNode.lineageTrail.slice(0,31):[])];
+  const childNode:EnergyNode={book:nextBook,delta:{parent:prevNode,...delta},depth:prevNode.depth+1,lineageTrail:trail};
+  if(compacted||childNode.depth>=256)materializeNode(childNode);
+  trustedEnergyNodes.set(nextBook,childNode);
+  return nextBook;
 }
 export function applyEnergyEvent(input:unknown,cmd:unknown):EnergyBook{
   const q=command(cmd);
@@ -270,9 +671,9 @@ export class TripEnergyPlan {
   return freeze({planSha256:this.#hash,evidenceSha256:await digest({planSha256:this.#hash,evidence:e}),outcome,actual:result.energy,segments:result.segments});
  }
  #reservation(input:unknown){
-  const s=decodeEnergyBook(input),r=s.events.find(x=>x.type==='reserve'&&x.reservationId===this.#body.tripId);
+  const node=getEnergyNode(input),r=lookupNodeMap(node,d=>d.reserveEvents,l=>l.reserveEvents,this.#body.tripId);
   if(!r||r.type!=='reserve'||r.planSha256!==this.#hash||!same(r.requirements,this.#body.requirements))fail('locked energy reservation missing or mismatched');
-  return s;
+  return node.book;
  }
  async settle(input:unknown,cmd:unknown,actualEvidence:unknown):Promise<EnergyBook>{
   const q=planCommand(cmd);this.#checkHash(q.planSha256);const s=this.#reservation(input);
@@ -284,9 +685,10 @@ export class TripEnergyPlan {
   * Book consistency alone is not authentication of a locally editable save. */
  async verifySettlement(input:unknown,actualEvidence:unknown){
   const s=this.#reservation(input),m=await this.measure(actualEvidence);
-  const closed=s.events.find(x=>x.type==='close'&&x.reservationId===this.#body.tripId);
+  const node=getEnergyNode(s);
+  const closed=lookupNodeMap(node,d=>d.closeEvents,l=>l.closeEvents,this.#body.tripId);
   if(!closed||closed.type!=='close'||closed.planSha256!==this.#hash||closed.evidenceSha256!==m.evidenceSha256||closed.outcome!==m.outcome||!same(closed.actual,m.actual))fail('energy settlement evidence mismatch');
-  const receipt=inspectEnergyBook(s).reservations.find(x=>x.id===this.#body.tripId)?.closed??fail('energy settlement receipt missing');
+  const receipt=lookupNodeMap(node,d=>d.reservations,l=>l.reservations,this.#body.tripId)?.closed??fail('energy settlement receipt missing');
   return freeze({...m,receipt});
  }
 }

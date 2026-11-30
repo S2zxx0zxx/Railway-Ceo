@@ -7,7 +7,7 @@ import {decodeFictionalEquityBook,inspectFictionalEquityBook,appendFictionalEqui
 import {RollingStockCatalog} from '../catalog';
 import {digest} from '../routing';
 export {createFictionalEquityBook,decodeFictionalEquityBook,inspectFictionalEquityBook,type FictionalEquityBook} from './equity';
-import { decodeOperatingBook, inspectOperatingBook } from './operations';
+import { decodeOperatingBook, inspectOperatingSummary } from './operations';
 import type { ReadonlyTree } from '../graph';
 
 const fail=(s:string):never=>{throw new TypeError('Company economy: '+s);};
@@ -136,7 +136,9 @@ export function evaluateExpansionScenario(input:unknown){
 }
 function completeSources(v:Awaited<ReturnType<typeof inspectAccountingBook>>,c:AccountingSources){
   const p=v.pending;
-  return !(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)&&!inspectOperatingBook(c.catalog,c.operations).maintenance.some(t=>t.asset===null);
+  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)return false;
+  const opSum=inspectOperatingSummary(c.catalog,c.operations);
+  return opSum.configuredAssetCount===opSum.trainCount;
 }
 export async function evaluatePurchase(input:unknown,c:AccountingSources,scenario:unknown){
   const x=await inspectAccountingBook(input,c),result=evaluateExpansionScenario(scenario),free=BigInt(x.liquidityView.availableCashMinor),cost=BigInt(result.capexMinor);
@@ -185,7 +187,8 @@ export async function valueCompany(input:unknown,c:AccountingSources,request:unk
   if(o.companyId!==q.companyId)fail('company identity mismatch');
   const v=await inspectAccountingBook(input,c),p=v.pending,l=v.liquidityView;
   if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)fail('unrecognized accounting sources');
-  if(inspectOperatingBook(c.catalog,o).maintenance.some(t=>t.asset===null))fail('unconfigured asset basis');
+  const opSum=inspectOperatingSummary(c.catalog,o);
+  if(opSum.configuredAssetCount<opSum.trainCount)fail('unconfigured asset basis');
   const bal=(accountId:string)=>BigInt(v.balances.find(x=>x.accountId===accountId)?.debitBalanceMinor??fail('missing ledger account'));
   const cash=bal('cash'),inventory=bal('energy-inventory'),basis=bal('train-assets'),accumulated=-bal('accumulated-depreciation'),principal=-bal('loan-principal'),interest=-bal('interest-payable');
   const netTrain=basis-accumulated,assets=cash+inventory+netTrain,liabilities=principal+interest,equity=assets-liabilities;
