@@ -1,0 +1,206 @@
+{
+  "schemaVersion": 1,
+  "classification": "F01_PARTIAL_VERIFIED_NOT_ACCEPTED",
+  "implementationHead": "28a4170bb32e10627e04774d49b3a2ac268d4e3b",
+  "testedMerge": "e1940b3d5cd6a8020dac2d1b758e31fe09965702",
+  "protected": {
+    "main": "d1df0059a440b56daba447575a6af43d39a8a574",
+    "pr3": "020c58ef6fe5056124bee3b2f877c740588b05c6"
+  },
+  "ci": {
+    "success": 19,
+    "inProgress": 2,
+    "failed": 0,
+    "verify": {
+      "run": 46370015583,
+      "job": 141684433195,
+      "tests": 1663,
+      "suites": 67,
+      "typecheck": "success",
+      "build": "success"
+    },
+    "durable": {
+      "run": 46370015535,
+      "job": 141684432566,
+      "artifact": 15353494409,
+      "zipBytes": 13093,
+      "zipSha256": "6ba71a2535f5626e850b4895a09acb3a2a235ea71a4f60d49c03e7fd9169a8f0",
+      "crc": "PASS",
+      "entries": 7,
+      "sourceManifestRows": 69,
+      "independentSourceHashMatches": 9,
+      "node": "22.23.5",
+      "npm": "10.9.9",
+      "playwright": "1.51.1",
+      "reportedNodeSha256": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd"
+    },
+    "fleet": {
+      "run": 46370015517,
+      "artifacts": 0,
+      "jobs": [
+        {
+          "trains": 100,
+          "id": 141684432664,
+          "status": "in_progress",
+          "logFetch": "404 BlobNotFound"
+        },
+        {
+          "trains": 1000,
+          "id": 141684432952,
+          "status": "in_progress",
+          "logFetch": "404 BlobNotFound"
+        },
+        {
+          "trains": 10000,
+          "id": 141684432964,
+          "status": "in_progress",
+          "logFetch": "404 BlobNotFound"
+        }
+      ]
+    },
+    "syntheticStress": {
+      "run": 46370015586,
+      "status": "in_progress"
+    }
+  },
+  "durableResult": {
+    "trains": 8,
+    "settlements": 8,
+    "journalEntries": 32,
+    "sealPayloadBytes": 112798,
+    "workerWakeMs": [
+      1211.506402,
+      5659.16456,
+      1456.8331359999993
+    ],
+    "elapsedMs": 37640.182677,
+    "checksum": "7d29b9c8c07af1be820a25f130e7889789d07329e3b6c518b68c04bda28ba0b4",
+    "offlineReload": true,
+    "limitRejected": true,
+    "idempotentAtLimit": true,
+    "competingWriters": 8,
+    "staleRejected": 7,
+    "mirrorRecovered": true,
+    "externalRequests": 0
+  },
+  "profile": {
+    "records": 48,
+    "observedPageEpochs": 2,
+    "aggregation": "Sum last observed cumulative counters per detected page epoch; not exhaustive, nested inclusive wall times overlap, worker spans unavailable",
+    "sampledPeakDescendantRssBytes": 580182016,
+    "sampledPeakRendererHeapBytes": 36905544,
+    "observedCommandRendererTaskSeconds": 23.403029999999994,
+    "stages": {
+      "accounting.replay": {
+        "started": 1197,
+        "completed": 1197,
+        "inclusiveWallMs": 69829.5,
+        "maxWallMs": 747.9,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "aggregate.openPersisted": {
+        "started": 122,
+        "completed": 122,
+        "inclusiveWallMs": 52297.7,
+        "maxWallMs": 2042.7,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "aggregate.verify": {
+        "started": 133,
+        "completed": 133,
+        "inclusiveWallMs": 50666,
+        "maxWallMs": 2025.7,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "dispatch.bulk": {
+        "started": 1,
+        "completed": 1,
+        "inclusiveWallMs": 1822.6,
+        "maxWallMs": 1822.6,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "movement.reservationIndex": {
+        "started": 169,
+        "completed": 169,
+        "inclusiveWallMs": 1.2,
+        "maxWallMs": 0.1,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "persistence.decode": {
+        "started": 88,
+        "completed": 88,
+        "inclusiveWallMs": 32372.5,
+        "maxWallMs": 2058.9,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "persistence.execute": {
+        "started": 39,
+        "completed": 39,
+        "inclusiveWallMs": 45509.6,
+        "maxWallMs": 4017.3,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "persistence.idbRead": {
+        "started": 88,
+        "completed": 88,
+        "inclusiveWallMs": 214.8,
+        "maxWallMs": 19,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "persistence.initialize": {
+        "started": 1,
+        "completed": 1,
+        "inclusiveWallMs": 51,
+        "maxWallMs": 51,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "persistence.load": {
+        "started": 86,
+        "completed": 86,
+        "inclusiveWallMs": 32437.3,
+        "maxWallMs": 2059.8,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "persistence.publish": {
+        "started": 36,
+        "completed": 36,
+        "inclusiveWallMs": 244.2,
+        "maxWallMs": 20.9,
+        "cpuUs": null,
+        "rssBytes": null
+      },
+      "quote.makeOffer": {
+        "started": 116,
+        "completed": 116,
+        "inclusiveWallMs": 1649.4,
+        "maxWallMs": 17.8,
+        "cpuUs": null,
+        "rssBytes": null
+      }
+    }
+  },
+  "unresolved": [
+    "All three C40 tier profiles not available; historical 100 and 1000 timeouts and 10000 cancellation retained",
+    "Movement occupancy not observed in durable artifact; no per-inner-function browser CPU/RSS, worker instrumentation absent",
+    "Browser binary hash and dependency lock not verified; Node executable hash reported by runner only; remaining 60 source hashes not independently recomputed",
+    "F02 100/1000/10000 completion and equal replay at 256/1024, >50000 durable/domain requests, quote lifecycle, export and key race not tested"
+  ],
+  "decision": {
+    "f01": "IMPLEMENTED_PARTIALLY_VERIFIED",
+    "f02": "BLOCKED_F01_GATE_NOT_STARTED",
+    "f03": "INDEPENDENT_ELIGIBLE_OWNER_START",
+    "timeoutMs": 900000,
+    "gameSourceChanged": false,
+    "closedRecords": 0
+  }
+}
