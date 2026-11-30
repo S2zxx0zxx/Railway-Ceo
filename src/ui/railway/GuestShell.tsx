@@ -37,7 +37,7 @@ export function RailwayGuestShell({session,qa=false,updateReady=false,offlineRea
   return()=>{gone=true;setLifecycleReady(false);wakeRef.current=undefined;if(stop)void stop();};
  },[session,entered,view?.recoveryRequired]);
  useEffect(()=>{if(!Capacitor.isNativePlatform())return;let gone=false;let h:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;
-  void NativeApp.addListener('backButton',()=>{if(!document.querySelector('main[aria-busy="true"]'))homeRef.current();}).then(x=>{if(gone)void x.remove();else h=x;}).catch(report);
+  void NativeApp.addListener('backButton',()=>{if(!lock.current&&!document.querySelector('main[aria-busy="true"],.rf-confirm'))homeRef.current();}).then(x=>{if(gone)void x.remove();else h=x;}).catch(report);
   return()=>{gone=true;void h?.remove();};
  },[]);
  async function run(f:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await f();}catch(e){report(e);}finally{lock.current=false;setBusy(false);}}

@@ -14,14 +14,19 @@ for(const row of [...registry,review.previewSource]){const b=await readFile(row.
 const privateHashes=new Set(registered.map(x=>x.sha256));
 const inventory=Object.entries(lock.packages).filter(([path])=>path).map(([path,p])=>({path,version:p.version,licenseDeclared:p.license??'NOASSERTION',integrity:p.integrity??null,resolved:p.resolved??null,scope:p.dev?'development':'runtime'}));
 async function walk(dir){const all=[];for(const name of (await readdir(dir)).sort()){const p=join(dir,name),s=await lstat(p);assert.ok(!s.isSymbolicLink());if(s.isDirectory())all.push(...await walk(p));else{assert.ok(s.isFile());all.push(p);}}return all;}
+const scope=JSON.parse(await readFile('src/rail/optional/release-scope.json','utf8')),scopeCanonical=JSON.stringify(scope),scopeReview=JSON.parse(await readFile('docs/railway/R48_OPTIONAL_SCOPE.json','utf8'));
+assert.equal(scope.disposition,'DISABLED_NO_AUTHORIZATION');assert.equal(Object.keys(scope.services).length,9);assert.ok(Object.values(scope.services).every(v=>v===false));assert.equal(scope.releasePrivacyApproval,'PENDING');
+const scopeEvidence={schemaVersion:1,scopeSha256:sha(Buffer.from(scopeCanonical)),runtimePackages:scopeReview.runtimePackages,productionPrivacyApproved:false,limitations:'Build policy and dependency inventory only; not a network or final store compliance proof.'};
 const bundles=[];
 for(const root of ['railway-dist','r47-qa-dist','r50-qa-dist']){
  const qa=root!=='railway-dist',files=[];
+ assert.equal(await readFile(join(root,'release-scope.json'),'utf8'),scopeCanonical);
+ assert.deepEqual(JSON.parse(await readFile(join(root,'release-scope-evidence.json'),'utf8')),scopeEvidence);
  const build=JSON.parse(await readFile(join(root,'build-id.json'),'utf8'));assert.equal(build.qa,qa);
  for(const [name,bytes] of Object.entries(expected))verifyNoticePayload(bytes,await readFile(join(root,'licenses',name)));
  for(const path of await walk(root)){
   const name=relative(root,path).split(sep).join('/'),bytes=await readFile(path),hash=sha(bytes);
-  assert.ok(/^(?:index\.html|build-id\.json|railway\.webmanifest|railway-sw\.js|assets\/[^/]+\.(?:js|css)|licenses\/(?:RUNTIME_LICENSES\.txt|DEPENDENCY_INVENTORY\.json|idle-game-template\.txt|README\.txt))$/.test(name)||(qa&&/^qa-icon-(192|512)\.png$/.test(name)),'Unreviewed bundle payload '+path);
+  assert.ok(/^(?:index\.html|build-id\.json|release-scope(?:-evidence)?\.json|railway\.webmanifest|railway-sw\.js|assets\/[^/]+\.(?:js|css)|licenses\/(?:RUNTIME_LICENSES\.txt|DEPENDENCY_INVENTORY\.json|idle-game-template\.txt|README\.txt))$/.test(name)||(qa&&/^qa-icon-(192|512)\.png$/.test(name)),'Unreviewed bundle payload '+path);
   assert.ok(!privateHashes.has(hash),'Pending-rights asset leaked '+path);
   if(/\.(js|html|css)$/.test(name)){
    assert.ok(!bytes.includes(Buffer.from('R46_DRAFT_ART_ONLY')),'R46 draft art leaked '+path);
