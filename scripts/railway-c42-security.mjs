@@ -1,0 +1,8 @@
+import {readFile,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import assert from 'node:assert/strict';
+export async function securityEvidence(){const p=JSON.parse(await readFile('src/rail/compliance/release-security.json','utf8'));assert.deepEqual(Object.keys(p).sort(),['schemaVersion','webOrigin','nativeOrigin','nativeAppId','publisher','privacyUrl','privacyContact','transfer','releaseApproved'].sort());assert.equal(p.schemaVersion,1);assert.equal(p.releaseApproved,false);assert.equal(p.transfer,'SAME_INSTALLATION_ONLY');const index=JSON.parse(await readFile('src/rail/guest/release-index.json','utf8'));
+ if(index.scenarioSha256!==null){for(const k of ['webOrigin','nativeOrigin']){const u=new URL(p[k]);assert.equal(u.protocol,'https:');assert.equal(u.origin,p[k]);}for(const k of ['nativeAppId','publisher','privacyUrl','privacyContact'])assert.ok(typeof p[k]==='string'&&p[k].trim());assert.equal(new URL(p.privacyUrl).protocol,'https:');}
+ const html=await readFile('railway-app/index.html','utf8'),csp=html.match(/http-equiv="Content-Security-Policy" content="([^"]+)"/)?.[1];assert.ok(csp);return {schemaVersion:1,policy:p,headers:{'Content-Security-Policy':csp+"; frame-ancestors 'none'",'X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer','Permissions-Policy':'camera=(), microphone=(), geolocation=(), payment=(), usb=()','X-Frame-Options':'DENY','Strict-Transport-Security':'max-age=31536000'},deploymentVerified:false,scope:'Required deployment response headers, not proof of deployed hosting'};
+}
+export async function stageSecurityEvidence(out){await writeFile(join(out,'security-requirements.json'),JSON.stringify(await securityEvidence()));}

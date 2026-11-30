@@ -20,16 +20,18 @@ const scopeEvidence={schemaVersion:1,scopeSha256:sha(Buffer.from(scopeCanonical)
 const {verifyReleaseRights}=await import('./railway-c41-rights.mjs');const rights=await verifyReleaseRights();
 const artPaths=new Set(rights.art.flatMap(x=>[x.primarySha256,x.fallbackSha256]).map(x=>'railway-art/'+x+'.webp'));
 const scenarioPaths=new Set(rights.scenarios.map(x=>'railway-scenarios/'+x.scenarioSha256+'.json'));
+const {securityEvidence}=await import('./railway-c42-security.mjs');const security=await securityEvidence();
 const bundles=[];
 for(const root of ['railway-dist','r47-qa-dist','r50-qa-dist']){
  const qa=root!=='railway-dist',files=[];
+ assert.deepEqual(JSON.parse(await readFile(join(root,'security-requirements.json'),'utf8')),security);
  assert.equal(await readFile(join(root,'release-scope.json'),'utf8'),scopeCanonical);
  assert.deepEqual(JSON.parse(await readFile(join(root,'release-scope-evidence.json'),'utf8')),scopeEvidence);
  const build=JSON.parse(await readFile(join(root,'build-id.json'),'utf8'));assert.equal(build.qa,qa);
  for(const [name,bytes] of Object.entries(expected))verifyNoticePayload(bytes,await readFile(join(root,'licenses',name)));
  for(const path of await walk(root)){
   const name=relative(root,path).split(sep).join('/'),bytes=await readFile(path),hash=sha(bytes);
-  assert.ok(/^(?:index\.html|build-id\.json|release-scope(?:-evidence)?\.json|railway\.webmanifest|railway-sw\.js|assets\/[^/]+\.(?:js|css)|licenses\/(?:RUNTIME_LICENSES\.txt|DEPENDENCY_INVENTORY\.json|idle-game-template\.txt|README\.txt))$/.test(name)||(qa&&/^qa-icon-(192|512)\.png$/.test(name))||artPaths.has(name)||(!qa&&scenarioPaths.has(name)),'Unreviewed bundle payload '+path);
+  assert.ok(/^(?:index\.html|build-id\.json|release-scope(?:-evidence)?\.json|security-requirements\.json|railway\.webmanifest|railway-sw\.js|assets\/[^/]+\.(?:js|css)|licenses\/(?:RUNTIME_LICENSES\.txt|DEPENDENCY_INVENTORY\.json|idle-game-template\.txt|README\.txt))$/.test(name)||(qa&&/^qa-icon-(192|512)\.png$/.test(name))||artPaths.has(name)||(!qa&&scenarioPaths.has(name)),'Unreviewed bundle payload '+path);
   if(artPaths.has(name)||scenarioPaths.has(name))assert.equal(hash,name.split('/').pop().split('.')[0],'Reviewed payload digest mismatch');
   assert.ok(!privateHashes.has(hash),'Pending-rights asset leaked '+path);
   if(/\.(js|html|css)$/.test(name)){
