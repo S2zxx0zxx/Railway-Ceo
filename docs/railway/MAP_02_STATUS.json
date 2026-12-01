@@ -1,16 +1,29 @@
 {
   "schemaVersion": 1,
   "task": "MAP-02",
-  "status": "SYNTHETIC_IMPLEMENTED_REAL_BLOCKED",
+  "status": "SYNTHETIC_VERIFIED_REAL_BLOCKED",
   "base": "a26548969b3e3b7f1c3056099926ae3a137942b9",
   "sourceRegistry": "docs/railway/INDIA_RAIL_SOURCE_REGISTRY.json",
   "priorAcceptance": "docs/railway/MAP_01_ACCEPTANCE.json",
   "synthetic": {
     "module": "tools/railway/india_rail_screening_contract.py",
     "tests": "tools/railway/test_india_rail_screening_contract.py",
-    "verification": "CI_PENDING",
+    "verification": "PASS",
     "fixtureLimit": 10000,
-    "realInputSupported": false
+    "realInputSupported": false,
+    "verifiedSourceCommit": "5f04c394011c00dcfcd74ec5a49082779e41b5f6",
+    "ci": {
+      "runId": 46625148876,
+      "jobId": 142564789419,
+      "screeningTestsPassed": 20,
+      "intakeTestsPassed": 4,
+      "viewportTestsPassed": 6,
+      "regressionFilesPassed": 75,
+      "regressionTestsPassed": 1693,
+      "coreTypecheck": "PASS",
+      "privateTypecheck": "PASS",
+      "webBuild": "PASS"
+    }
   },
   "actual": {
     "started": false,
@@ -22,10 +35,26 @@
       "reviewed territory and civilian eligibility",
       "applicable self-certification determination",
       "actual source adapter and reference reconciliation after clearance"
-    ]
+    ],
+    "evidenceReview": {
+      "date": "2026-12-01",
+      "result": "NO_NEW_APPROVED_LOCAL_PROCESSING_EVIDENCE_FOUND",
+      "policyRealPbfProcessingAllowed": false,
+      "scopeTerritory": "NOT_VALIDATED",
+      "actualNegativeAttributeScreening": "NOT_EXECUTED",
+      "priorPreflight": "Historical technical preflight is not authorization for real extraction or the new national source."
+    }
   },
   "next": {
     "id": "MAP-03",
     "status": "NOT_STARTED_DEPENDENCY_BLOCKED"
+  },
+  "otherOpenGates": {
+    "releaseDependencyAudit": {
+      "runId": 46625148787,
+      "conclusion": "failure"
+    },
+    "C40": "not closed",
+    "lifetimePersistence": "not closed"
   }
 }
