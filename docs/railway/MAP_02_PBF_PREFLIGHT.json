@@ -28,7 +28,7 @@
   },
   "verification": {
     "checksumGateExitCode": 2,
-    "focusedTestsPassed": 12,
+    "focusedTestsPassed": 16,
     "focusedTestsFailed": 0,
     "upstreamByteRangesCompared": 5,
     "upstreamByteRangesMatched": 5,
