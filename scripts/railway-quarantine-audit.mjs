@@ -10,8 +10,12 @@ export function registry(rows){
  if(!Array.isArray(rows))throw Error('Asset registry must be an array');
  const out=new Map();
  for(const row of rows){
-  if(!row||typeof row.path!=='string'||out.has(row.path)||!/^[a-f0-9]{40}$/.test(row.gitBlob)||!['LEGACY_ORIGINAL_RETAINED','ORIGINAL_REVIEWED','LICENSED_REVIEWED'].includes(row.disposition)||typeof row.rightsEvidence!=='string'||!row.rightsEvidence.trim()||typeof row.sourceRevision!=='string'||!row.sourceRevision.trim())throw Error('Invalid or duplicate asset provenance row');
-  if(row.disposition!=='LEGACY_ORIGINAL_RETAINED'&&row.releaseClearance!=='APPROVED')throw Error('New asset lacks explicit clearance: '+row.path);
+  if(!row||typeof row.path!=='string'||out.has(row.path)||!/^[a-f0-9]{40}$/.test(row.gitBlob)||!['LEGACY_ORIGINAL_RETAINED','ORIGINAL_REVIEWED','LICENSED_REVIEWED','ORIGINAL_PRIVATE_PLAY_REVIEWED'].includes(row.disposition)||typeof row.rightsEvidence!=='string'||!row.rightsEvidence.trim()||typeof row.sourceRevision!=='string'||!row.sourceRevision.trim())throw Error('Invalid or duplicate asset provenance row');
+  if(row.disposition==='ORIGINAL_PRIVATE_PLAY_REVIEWED'){
+   // Exact reviewed source asset for the isolated private build only.
+   // The production bundle audit still rejects every registered pending-rights digest.
+   if(row.path!=='private-play/studio-wordmark.webp'||row.repositoryClearance!=='APPROVED'||row.releaseClearance!=='PENDING_OWNER')throw Error('Invalid private-play-only asset clearance: '+row.path);
+  }else if(row.disposition!=='LEGACY_ORIGINAL_RETAINED'&&row.releaseClearance!=='APPROVED')throw Error('New asset lacks explicit clearance: '+row.path);
   out.set(row.path,row);
  }
  return out;

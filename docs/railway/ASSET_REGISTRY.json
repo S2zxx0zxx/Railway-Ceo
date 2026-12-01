@@ -2,9 +2,10 @@
   {
     "path": "private-play/studio-wordmark.webp",
     "gitBlob": "5de611c7523387a1cb283a28ac28ae45d99ae958",
-    "disposition": "ORIGINAL_REVIEWED",
+    "disposition": "ORIGINAL_PRIVATE_PLAY_REVIEWED",
     "rightsEvidence": "Owner-approved original SATZZXZXX LABS text-only studio design, generated in owner conversation and explicitly approved for source integration; no third-party logo. Asset registration for repository use only; separate production acceptance remains unapproved.",
     "sourceRevision": "UI-01 owner-approved image gen 7012cfdf-39e2-466f-b29c-dc140ff7c62c; SHA-256 7ce6f5bce8d516e988f9f537122f8a9470fd640687cacf15b0f02ba70508acfb",
-    "releaseClearance": "APPROVED"
+    "releaseClearance": "PENDING_OWNER",
+    "repositoryClearance": "APPROVED"
   }
 ]

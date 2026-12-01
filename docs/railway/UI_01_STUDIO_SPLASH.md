@@ -11,3 +11,5 @@ Focused verification: node --test tools/private-play/studio-startup.node.mjs (4 
 Next screen: wait for owner reference; do not redesign onboarding or loading here.
 
 CI remediation: register the exact owner-approved original wordmark; rename standalone Node test so Vitest does not discover it. No quarantine bypass or general release approval.
+
+Follow-up: distinguish owner-approved repository/private-play use from pending production asset clearance. The exact studio-wordmark path is registered in a narrow private-only category and production bundle digest-exclusion checks remain unchanged. A separate npm full (development dependency) audit reported one critical advisory; not waived or claimed fixed in UI work.
