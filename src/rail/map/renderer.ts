@@ -339,8 +339,15 @@ export class RailwayMapRenderer {
 
     // Emit junction node indicators in viewport (degree in+out >= 3)
     const jFeatures: unknown[] = [];
-    const snap = this.#graph.snapshot();
-    for (const node of snap.nodes) {
+    // Every incident edge of a visible junction intersects this viewport.
+    // Use the already indexed visible edge endpoints instead of scanning the national graph.
+    const endpointIds = new Set<string>();
+    for (const feature of bundle.edges.features) {
+      endpointIds.add(feature.properties.from);
+      endpointIds.add(feature.properties.to);
+    }
+    for (const id of [...endpointIds].sort()) {
+      const node = this.#graph.node(id);
       const [lon, lat] = node.coordinates;
       if (lon >= bbox[0] && lon <= bbox[2] && lat >= bbox[1] && lat <= bbox[3]) {
         const deg = new Set([

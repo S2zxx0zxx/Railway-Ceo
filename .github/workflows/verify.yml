@@ -13,6 +13,7 @@ jobs:
         with:
           node-version: '22'
       - run: node --test tools/private-play/studio-startup.node.mjs tools/private-play/company-setup.node.mjs tools/private-play/starter-selection.node.mjs tools/private-play/gameplay-model.node.mjs
+      - run: python -m unittest discover -s tools/railway -p test_verify_india_rail_input.py
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npx tsc --noEmit -p tsconfig.private-play.json

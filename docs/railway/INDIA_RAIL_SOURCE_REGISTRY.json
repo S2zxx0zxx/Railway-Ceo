@@ -1,0 +1,53 @@
+{
+  "schemaVersion": 1,
+  "source": "OpenStreetMap contributors",
+  "country": "IND",
+  "snapshot": "2026-10-09",
+  "exportDate": "2026-10-11",
+  "license": "ODbL-1.0",
+  "attribution": "© OpenStreetMap contributors",
+  "exporter": "oex 0.4.16 / geofabrik",
+  "authority": "UNAPPROVED_FOR_REAL_GRAPH_BUILD",
+  "primary": "gpkg",
+  "crosscheck": "geojson",
+  "featureCount": 108373,
+  "archives": {
+    "gpkg": {
+      "name": "hotosm_ind_railways_osm_gpkg.zip",
+      "bytes": 18079339,
+      "sha256": "87e3ee8a5d4ccdc9ea7bc8afa12ecb463d2bcf21148a044f37788f87a1f85e9a",
+      "member": "railways.gpkg",
+      "memberBytes": 48504832
+    },
+    "geojson": {
+      "name": "hotosm_ind_railways_osm_geojson.zip",
+      "bytes": 12160683,
+      "sha256": "df24921b56a0dc9b1c5e306e1aa13575ec543110eb676ec846bd99dc08eff996",
+      "member": "railways.geojson",
+      "memberBytes": 93037482
+    }
+  },
+  "metadataSha256": "741e7fc92899e98bba7da84098a8e14a3eee8c281452dae32546a11ccfb93c9f",
+  "configSha256": "aa029e5b866f1e83274582d8810a1c71491173cf502bc20d92d2ddfc5e5f2d29",
+  "audit": {
+    "geometryAndAttributeParity": 108373,
+    "exactDuplicates": 3340,
+    "uniqueFeatureIds": 105033,
+    "invalidGeometries": 0,
+    "emptyGeometries": 0,
+    "linearFeatures": 99140,
+    "pointFeatures": 8871,
+    "polygonFeatures": 362,
+    "stationTaggedRecords": 9231,
+    "uniqueStationTaggedIds": 9003,
+    "trackVertices": 982332
+  },
+  "constraints": {
+    "rawAndDerivedDataInGit": false,
+    "realDataBuildAllowed": false,
+    "releaseAllowed": false,
+    "topologyVerified": false,
+    "basemapAvailable": false,
+    "reference": "docs/railway/C01_C02_LOCAL_DATA_POLICY.json"
+  }
+}

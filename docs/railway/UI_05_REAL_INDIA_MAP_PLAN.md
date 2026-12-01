@@ -1,0 +1,41 @@
+# UI-05 / PR #9 — Real India railway network execution plan
+
+Owner directive (2026-12-01): retain UI-01–05 sequence; replace provisional geography with validated India-only railway network, exploit every useful field, lazy viewport loading and low-end Android optimization. Continue in PR #9; no raw or derived geographic assets in Git. Preserve all prior open acceptance items. Source registration does not authorize real processing or public release.
+
+## Source decisions
+
+Use GeoPackage as immutable master; GeoJSON is independent format parity check, not an additional data source. Exact archive identities and aggregate audit are in INDIA_RAIL_SOURCE_REGISTRY.json. README/config specify OSM railway=rail/station, snapshot 2026-10-09, EPSG:4326, oex 0.4.16 and ODbL. 108373 rows, 3340 exact duplicates. Preserve source IDs and provenance; retain only reviewed eligible civilian records. Station records are not unique physical stations. Rail geometry lacks complete OSM node/way topology, gauge, electrification, speed, elevation, timetable and demand. Do not treat every intersection or near endpoint as a connection; unknown compatibility is not a real fact. Use approved topology references to reconcile. Basemap land/water/roads/place layers and boundary authority are separate inputs. No claim of complete national coverage.
+
+## Ordered acceptance ledger
+
+| ID | Deliverable | State | Gate |
+|---|---|---|---|
+| MAP-01 | Source registry, exact immutable archive verifier | IMPLEMENTED_UNVERIFIED | Run both archive identities and synthetic rejection tests |
+| MAP-02 | Local policy screening, deduplication, exclusion accounting | BLOCKED | C01/C02 local-only policy, territory and civilian scope evidence |
+| MAP-03 | Normalized station index, aliases, stable IDs, anchors | BLOCKED | MAP-02; no guessed station or metro mapping |
+| MAP-04 | Verified topology and turn rules | BLOCKED | MAP-02; authoritative way/node references and grade separation |
+| MAP-05 | Partitioned RailGraph, portals, connectivity report | BLOCKED | MAP-03/04; authenticated graph and deterministic cross-region routes |
+| MAP-06 | Zoom-specific rail vector tiles, PMTiles packages | BLOCKED | MAP-05; signed/hash-bound graph/tile identities, local range reads |
+| MAP-07 | Approved normal/terrain geographic map styles | BLOCKED | Additional basemap and applicable boundary/rights evidence |
+| MAP-08 | MapLibre renderer, private gameplay host, lazy viewport | PARTIAL | Existing C04/C05 infrastructure; viewport junction optimization; no approved map pack yet |
+| MAP-09 | Ten requested starting hubs and station search | BLOCKED | Exact civilian station/anchor/compatible starter scenario |
+| MAP-10 | Dynamic destination/range/route licensing | BLOCKED | MAP-05/09; versioned compatibility policy, worker, durable route plan |
+| MAP-11 | Track-constrained position, smooth bounded overlays | BLOCKED | MAP-10; authoritative clock, no invented movement |
+| MAP-12 | First journey tutorial, actual receipt/arrival | BLOCKED | MAP-10/11; persistent tutorial state and approved acceleration |
+| MAP-13 | Save migration and rollback | BLOCKED | Graph/catalog identities, old-save migration tests |
+| MAP-14 | Performance and offline acceptance | BLOCKED | Physical Android, no network after install, measured RSS/FPS/p95 |
+| MAP-15 | Private APK and end-to-end acceptance | BLOCKED | All above, existing security/performance/rights gates |
+
+## Runtime design
+
+Reuse src/rail/graph, spatial, routing, map/renderer, map/style, regions/installer, pmtiles-range-source and installed-session. Graph geometry is authoritative, tile geometry simplified only for display. Separate routing worker, spatial partition/portal index, immutable graph version, lazy tile request and local range verification, bounded tile cache and request queue, cancel obsolete requests, viewport prefetch at most one ring subject to measured memory budget. No national GeoJSON source on main thread; no whole-country SVG. Native MapLibre touch and zoom; use vector rail tiles for overview, stations/junction detail only at appropriate zoom, separate bounded dynamic overlays. Existing viewport renderer previously scanned every graph node each move; replace with candidates from already spatial-indexed visible edge endpoints while retaining full degree checks and bbox. No routing changes. Existing full integrity audit reads archive into memory: fix through independently tested streaming full SHA-256, retain per-block SHA checks, and benchmark before large region admission. Existing graph pack parser reads full regional graph: partition and measure, do not claim whole graph lazy loaded. Reuse renderer rather than duplicate a second simulation. No external tile API added.
+
+Acceptance targets from existing program: route p95 <=300 ms, graph <=50 MB per approved scope, >=30 FPS, map memory <=150 MB on supported physical device; validate feasibility with measurements, do not assert performance on untested packs. Check tile cancellation, cold/warm load, viewport churn, offline, process death, corrupted assets, deterministic routes, real connected station samples, migration, 100/1000/10000 fleet and 50001 requests. Keep original 900000 ms workload deadline and all 439 master /185 deferred records. No fake basemap, no blanket data completeness claim, no production signing or publication.
+
+## Policy and current blocker
+
+C01_C02_LOCAL_DATA_POLICY.json retains realPbfProcessingAllowed=false and releaseAllowed=false, private India PC only, territory/screening and applicable certification evidence pending. The new public-source archive identities do not replace that review. Only source metadata and aggregate evidence enter repository. No real geometry extraction, topology or tile artifacts generated in this change. No bypass of installed-session signature/rights checks. Previous private provisional map remains explicitly labeled until approved replacement. UI-06 is not started.
+
+## Recovery
+
+Continue PR #9 feat/ui-05-map-first-gameplay from verified HEAD; read this plan, source registry, UI_05_MAP_FIRST_GAMEPLAY.md and existing F03 policy. Reconcile actual CI and source verification; use this ledger, not unsupported memory assertions. Remaining UI-01–04 deferred station, language, starter calibration and security items remain open.

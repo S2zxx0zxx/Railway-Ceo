@@ -9,3 +9,6 @@ DEFERRED / NOT ACCEPTED: actual real geographical map and second map style, full
 Verification: new focused Node tests for status/range/real stock and durable tutorial stages; private browser QA updated to exercise route and motion, but actual private build/browser/physical device acceptance required. Core and private typecheck + CI to be reconciled. No production signing/merge implied.
 
 Follow-up: fit the camera to actual candidate route geometry on entering destination selection and to the chosen route on selection; project the saved company base marker; keep only the latest completed selected train route plus live routes. Recovery reopens from durable state rather than stale startup view. Browser motion assertion checks both coordinates.
+
+## Real India upgrade
+Continue within PR #9 using UI_05_REAL_INDIA_MAP_PLAN.md and INDIA_RAIL_SOURCE_REGISTRY.json. Real processing remains gated; no geographic pack or final acceptance asserted.
