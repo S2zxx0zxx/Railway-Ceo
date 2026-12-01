@@ -165,8 +165,8 @@ try {
   await page.screenshot({path:`${outDir}/03_departure_390.png`});
   await game.getByRole('button',{name:'Close departure summary'}).click();
   const marker=game.getByTestId('ui05-marker-trn-01');
-  const before=await marker.getAttribute('data-x');
-  await page.waitForFunction(x=>document.querySelector('[data-testid="ui05-marker-trn-01"]')?.getAttribute('data-x')!==x,before,{timeout:120000});
+  const before=await marker.evaluate(el=>[el.getAttribute('data-x'),el.getAttribute('data-y')]);
+  await page.waitForFunction(([x,y])=>{const el=document.querySelector('[data-testid="ui05-marker-trn-01"]');return !!el&&(el.getAttribute('data-x')!==x||el.getAttribute('data-y')!==y);},before,{timeout:120000});
   await game.getByRole('button',{name:'Zoom in',exact:true}).click();
   await game.getByRole('button',{name:'Zoom out',exact:true}).click();
   await page.screenshot({path:`${outDir}/03_map_running_390.png`});

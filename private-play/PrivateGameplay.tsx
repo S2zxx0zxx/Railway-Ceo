@@ -24,7 +24,7 @@ const NAV=[['checklist','CHECKLIST',ListChecks],['shop','SHOP',Award],['company'
 const displayTrain=(id:string)=>id.replace(/^trn-0*/,'TRAIN-');
 const artFor=(id:string)=>id==='rc-dp-01'?'./branding/starter-diesel.webp':id==='rc-ep-01'?'./branding/starter-electric.webp':null;
 
-export function PrivateGameplay({session,companyName,onReady,onError,onRecovery}:{session:GuestSession;companyName:string;onReady:()=>void;onError:(e:unknown)=>void;onRecovery:()=>void}){
+export function PrivateGameplay({session,companyName,baseStationId,onReady,onError,onRecovery}:{session:GuestSession;companyName:string;baseStationId?:string;onReady:()=>void;onError:(e:unknown)=>void;onRecovery:()=>void}){
  const [data,setData]=useState<Data>(),[points,setPoints]=useState<number|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[drawer,setDrawer]=useState<TrainBucket|null>(null),[selected,setSelected]=useState(''),[sub,setSub]=useState<Sub|null>(null);
  const [picking,setPicking]=useState(false),[target,setTarget]=useState(''),[prepared,setPrepared]=useState<Prepared|null>(null),[quoteId,setQuoteId]=useState(''),[receiptId,setReceiptId]=useState(''),[help,setHelp]=useState(false),[mail,setMail]=useState(false),[settings,setSettings]=useState(false),[showTracks,setShowTracks]=useState(true),[showLabels,setShowLabels]=useState(true);
  const [camera,setCamera]=useState({x:0,y:0,zoom:1}),[size,setSize]=useState({w:390,h:844});
@@ -55,8 +55,16 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery}
  const selectTrain=(id:string)=>{if(busy)return;const t=m?.rows.find(x=>x.trainId===id);if(!t)return;cancel();setSelected(id);setDrawer(trainBucket(t.state));};
  const locate=()=>{const p=positions.find(x=>x.trainId===selected);if(p){const [x,y]=project(p.coordinates);setCamera(c=>({...c,x,y}));}};
  const zoom=(f:number)=>setCamera(c=>({...c,zoom:Math.max(.35,Math.min(8,c.zoom*f))}));
- const choose=(t:Template)=>{if(busy)return;setTarget(t.id);setPrepared(null);setQuoteId('');};
- const startPicker=()=>{if(!canAct||!row)return;setReceiptId('');setPicking(true);setDrawer(null);setTarget('');setPrepared(null);setQuoteId('');};
+ const fit=(routes:readonly Template[])=>{
+  if(!source||!routes.length)return;
+  const coords=routes.flatMap(t=>t.route.edgeIds.flatMap(id=>source.graph.edge(id).geometry.map(project)));
+  if(!coords.length)return;
+  const xs=coords.map(p=>p[0]),ys=coords.map(p=>p[1]),minX=Math.min(...xs),maxX=Math.max(...xs),minY=Math.min(...ys),maxY=Math.max(...ys);
+  const z=Math.max(.35,Math.min(8,(size.w*.72)/Math.max(maxX-minX,1),(size.h*.48)/Math.max(maxY-minY,1)));
+  setCamera({x:(minX+maxX)/2,y:(minY+maxY)/2-0.12*size.h/z,zoom:z});
+ };
+ const choose=(t:Template)=>{if(busy)return;setTarget(t.id);setPrepared(null);setQuoteId('');fit([t]);};
+ const startPicker=()=>{if(!canAct||!row)return;setReceiptId('');setPicking(true);setDrawer(null);setTarget('');setPrepared(null);setQuoteId('');fit(candidates);};
  async function executeChecked(cmd:Command,d:Data){const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);await session.store.execute(cmd,cursor(d.view));return load();}
  async function assignAndQuote(t:Template,trainId:string,d:Data){
   let registry=d.management.licensedRoutes;if(!registry)throw Error('Route registry unavailable');
@@ -75,7 +83,8 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery}
  const depart=()=>void run(async()=>{if(!quoteId||!row)return;const d=await load();const offer=d.management.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.trainId===row.trainId);if(!offer)throw Error('Saved departure quote missing');await executeChecked({requestId:key(),kind:'dispatch',input:{commandId:key(),quoteId}},d);const next=await load();const t=next.management.trips.find(x=>x.receipt.quoteId===quoteId);if(!t)throw Error('Departure receipt not found; inspect saved history');setReceiptId(t.receipt.tripId);setPicking(false);setTarget('');setQuoteId('');setPrepared(null);setDrawer(null);});
  const openSub=(s:Sub)=>{if(busy)return;cancel();setDrawer(null);setSub(s);};
  const closeSub=()=>{setSub(null);void load().catch(e=>setError(errorText(e)));void loadPoints();};
- const displayedRoute=m?.trips.filter(t=>!t.closure||t.receipt.trainId===selected).slice(-12)??[];
+ const displayedRoute=m?.trips.filter((t,i,all)=>!t.closure||(t.receipt.trainId===selected&&!all.slice(i+1).some(n=>n.receipt.trainId===selected))).slice(-12)??[];
+ const baseStation=graph?.stations.find(s=>s.id===baseStationId);
  const vb=[camera.x-size.w/2/camera.zoom,camera.y-size.h/2/camera.zoom,size.w/camera.zoom,size.h/camera.zoom].join(' ');
  const unit=1/camera.zoom;
  const stopSet=new Set(candidates.map(t=>t.stations.at(-1)?.id));
@@ -94,6 +103,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery}
  {chosen&&source&&<g>{chosen.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke="#2575d8" strokeWidth={4*unit} fill="none"/>)}</g>}
  {graph?.stations.map(s=>{const [x,y]=project(s.coordinates),eligible=picking&&stopSet.has(s.id);return <g key={s.id} role={eligible?'button':undefined} tabIndex={eligible?0:undefined} aria-label={eligible?'Destination '+s.name:undefined} onKeyDown={e=>{if(eligible&&(e.key==='Enter'||e.key===' ')){e.preventDefault();const t=candidates.find(t=>t.stations.at(-1)?.id===s.id);if(t)choose(t);}}} onClick={()=>{if(!drag.current&&eligible){const t=candidates.find(t=>t.stations.at(-1)?.id===s.id);if(t)choose(t);}}}>
  <circle cx={x} cy={y} r={(eligible?8:3.5)*unit} fill="white" stroke={eligible?'#2575d8':'#81958b'} strokeWidth={(eligible?3:1.3)*unit}/>{showLabels&&<text x={x+8*unit} y={y-5*unit} fontSize={11*unit}>{s.name}</text>}</g>;})}
+ {baseStation&&(()=>{const [x,y]=project(baseStation.coordinates);return <g aria-label={'Company base '+baseStation.name} transform={'translate('+x+' '+y+') scale('+unit+')'} pointerEvents="none"><path d="M0 2 C-5 -5 -12 -10 -12 -18 A12 12 0 0 1 12 -18 C12 -10 5 -5 0 2Z" fill="#397d42" stroke="white" strokeWidth="2"/><circle cy="-18" r="5" fill="white"/></g>;})()}
  {positions.map(t=>{const [x,y]=project(t.coordinates);return <g key={t.trainId} data-testid={'ui05-marker-'+t.trainId} data-x={x} data-y={y} role="button" tabIndex={0} aria-label={displayTrain(t.trainId)} onClick={()=>{if(!drag.current)selectTrain(t.trainId);}} onKeyDown={e=>{if(e.key==='Enter')selectTrain(t.trainId);}}><circle cx={x} cy={y} r={13*unit} fill="white" stroke={t.state==='RUNNING'||t.state==='DWELL'?'#9636a3':'#377c3c'} strokeWidth={3*unit}/><g transform={'translate('+(x-7*unit)+' '+(y-6*unit)+') scale('+unit+')'} fill="#192044"><rect x="0" y="1" width="14" height="9" rx="3"/><circle cx="3" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><rect x="9" y="3" width="3" height="3" fill="white"/></g></g>;})}
  </svg></div>
  <header className="rc-hud"><div className="rc-hud-value"><small>ACCOUNT</small><strong>{m?cash(m.liquidity.availableCashMinor):'—'}</strong></div><div className="rc-hud-value"><small>POINTS</small><strong className="rc-points">{points??'—'}</strong></div><div className="rc-hud-spacer"/>
@@ -106,7 +116,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery}
  {!drawer&&!picking&&<button className="rc-list-toggle" aria-label="Open train list" onClick={()=>setDrawer(row?trainBucket(row.state):'yarded')}><List/></button>}
  <div className="rc-map-tools"><div><button aria-label="Toggle corridor layer" onClick={()=>setShowTracks(v=>!v)}><Layers/></button></div><div><button aria-label="Zoom in" onClick={()=>zoom(1.35)}><ZoomIn/></button><button aria-label="Zoom out" onClick={()=>zoom(1/1.35)}><ZoomOut/></button></div><div><button aria-label="Locate selected train" disabled={!row} onClick={locate}><Globe/></button><button aria-label="Toggle station labels" onClick={()=>setShowLabels(v=>!v)}><Lightbulb/></button></div></div>
  {drawer&&<aside className="rc-drawer" aria-label="Train list"><div className="rc-drawer-title">{TABS.find(t=>t[0]===drawer)?.[1]}<button aria-label="Close train list" onClick={()=>setDrawer(null)}><X size={20}/></button></div><div className="rc-drawer-scroll">{selectedRows.length===0&&<p>No trains in this category.</p>}{selectedRows.map(t=><article className="rc-train-card" key={t.trainId}><header><strong>{displayTrain(t.trainId)}</strong><button onClick={()=>selectTrain(t.trainId)}>{t.location?.[0]?.name??(t.state==='RUNNING'?'En route':t.state)}</button></header><div>{artFor(t.model.model.id)?<img className="rc-train-image" src={artFor(t.model.model.id)!} alt={t.model.name}/>:<div className="rc-train-image"><TrainFront size={48}/>{t.model.name}</div>}<div className="rc-card-row"><TrainFront/>{t.model.name.toUpperCase()}</div><div className="rc-card-row"><Wrench/> Wear <strong>{((10000-t.condition.conditionBps)/100).toFixed(2)}%</strong></div><button className="rc-detail" onClick={()=>{setSelected(t.trainId);openSub('service');}}>ALL DETAILS</button></div></article>)}</div>
- {row&&candidates.length>0&&<div className="rc-route-actions"><h2>ROUTE ACTIONS</h2><button className={'rc-primary-action'+(tutorial==='create'?' rc-teach-highlight':'')} disabled={!canAct} onClick={startPicker}>+ CREATE NEW ROUTE</button></div>}
+ {row&&trainBucket(row.state)===drawer&&candidates.length>0&&<div className="rc-route-actions"><h2>ROUTE ACTIONS</h2><button className={'rc-primary-action'+(tutorial==='create'?' rc-teach-highlight':'')} disabled={!canAct} onClick={startPicker}>+ CREATE NEW ROUTE</button></div>}
  <button className="rc-drawer-handle" aria-label="Collapse train list" onClick={()=>setDrawer(null)}><ChevronLeft/></button>
  <div className="rc-drawer-tabs">{TABS.map(([id,label,Icon])=><button key={id} aria-pressed={drawer===id} onClick={()=>{setDrawer(id);const first=m?.rows.find(x=>trainBucket(x.state)===id);if(first)setSelected(first.trainId);}}><i>{m?.rows.filter(x=>trainBucket(x.state)===id).length??0}</i><Icon/>{label}</button>)}</div></aside>}
  {tutorial==='create'&&drawer&&candidates.length>0&&!picking&&<div className="rc-coach">Click to create new route</div>}

@@ -144,8 +144,8 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   return <PrivateArtManifestContext.Provider value={artManifest}>
     {entry?.mode==='create'&&!setup&&<CompanySetupScreen draft={draft} onChange={setDraft} onNext={value=>{setSetup(value);setError('');}}/>}
     {entry?.mode==='create'&&setup&&<StarterSelectionScreen busy={busy} error={error} onBack={()=>{setSetup(null);setError('');}} onSelect={id=>void createCompany(id)}/>}
-    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&<PrivateGameplay session={entry.scenario.session} companyName={loadChoice()?.companyName??entry.scenario.session.companyId} onReady={()=>setMapReady(true)} onError={onError} onRecovery={()=>setRecoveryOpen(true)}/>}
-    {entry&&(entry.mode==='recovery'||entry.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen))&&<><button type="button" onClick={()=>location.reload()}>Return to game</button><RailwayGuestShell session={entry.scenario.session} privatePlay mapComponent={RailwayMapScreen} initialPrivateView={entry.mode==='game'?entry.view:undefined} {...pwa}/></>}
+    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&<PrivateGameplay session={entry.scenario.session} companyName={loadChoice()?.companyName??entry.scenario.session.companyId} baseStationId={loadChoice()?.baseStationId} onReady={()=>setMapReady(true)} onError={onError} onRecovery={()=>setRecoveryOpen(true)}/>}
+    {entry&&(entry.mode==='recovery'||entry.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen))&&<><button type="button" onClick={()=>location.reload()}>Return to game</button><RailwayGuestShell session={entry.scenario.session} privatePlay mapComponent={RailwayMapScreen} initialPrivateView={entry.mode==='game'&&!recoveryOpen?entry.view:undefined} {...pwa}/></>}
   </PrivateArtManifestContext.Provider>;
 }
 
