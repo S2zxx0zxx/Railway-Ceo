@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { computeBlockSha256s, sha256Hex } from '../src/rail/regions/contracts';
 import { MemoryRegionStorageBackend } from '../src/rail/regions/storage';
 import { VerifiedInstalledPMTilesSource } from '../src/rail/regions/pmtiles-range-source';
+import { digestCommittedRanges } from '../src/rail/regions/committed-hash';
 
 async function fixture(size = 2 * 1024 * 1024 + 123) {
   const bytes = new Uint8Array(size);
@@ -41,18 +42,43 @@ describe('MAP-06 installed archive range integrity',()=>{
     await expect(source.getBytes(0,100)).rejects.toThrow('BLOCK_SHA256_MISMATCH');
     await expect(source.getBytes(20000,100)).rejects.toThrow('CORRUPTED_INVALIDATED');
   });
-  it('full audit retains SHA and verifies block table, reports full-buffer use',async()=>{
+  it('full audit retains SHA and verifies block table, reports single small-buffer use',async()=>{
     const {options}=await fixture(40000);
     const source=new VerifiedInstalledPMTilesSource({...options,blockSha256s:options.blockSha256s.map((v,i)=>i===0?'1'.repeat(64):v)});
     expect(await source.verifyIntegrity()).toMatchObject({ok:false});
     expect(source.getTelemetry().fullArchiveLoadedInMemory).toBe(true);
     expect(source.getTelemetry().corrupted).toBe(true);
   });
-  it('valid full audit reports its actual full-buffer behavior',async()=>{
+  it('valid small-archive audit reports its actual full-buffer behavior',async()=>{
     const {options}=await fixture(40000);
     const source=new VerifiedInstalledPMTilesSource(options);
     expect(await source.verifyIntegrity()).toEqual({ok:true});
     expect(source.getTelemetry().fullArchiveLoadedInMemory).toBe(true);
+  });
+  it('large full audit never calls readCommittedAll and preserves standard digest',async()=>{
+    const {backend,options}=await fixture();
+    backend.readCommittedAll=async()=>{throw new Error('unbounded read forbidden')};
+    const source=new VerifiedInstalledPMTilesSource(options);
+    expect(await source.verifyIntegrity()).toEqual({ok:true});
+    expect(source.getTelemetry().fullArchiveLoadedInMemory).toBe(false);
+    expect(source.getTelemetry().maxBackingRangeReadBytes).toBeLessThanOrEqual(1024*1024);
+  });
+  it('full digest independently rejects wrong SHA even with correct block table',async()=>{
+    const {options}=await fixture(40000);
+    const source=new VerifiedInstalledPMTilesSource({...options,expectedSha256:'f'.repeat(64)});
+    expect(await source.verifyIntegrity()).toMatchObject({ok:false,reason:expect.stringContaining('SHA256_MISMATCH')});
+  });
+  it('incremental digest matches WebCrypto across block and SHA padding boundaries',async()=>{
+    for(const size of [1,55,56,63,64,65,16383,16384,16385,1048576+65]) {
+      const {bytes}=await fixture(size<7?7:size);
+      const input=bytes.subarray(0,size);
+      const actual=await digestCommittedRanges({byteLength:size,blockSizeBytes:16384,
+        read:async (offset,length)=>input.slice(offset,offset+length).buffer as ArrayBuffer});
+      expect(actual).toEqual(await sha256Hex(input));
+    }
+  });
+  it('short reads fail without accepting partial digest',async()=>{
+    await expect(digestCommittedRanges({byteLength:10,read:async()=>new ArrayBuffer(9)})).rejects.toThrow('SHORT_COMMITTED_HASH_READ');
   });
   it('rejects invalid block and range limits before storage IO',async()=>{
     const {options}=await fixture(40000);

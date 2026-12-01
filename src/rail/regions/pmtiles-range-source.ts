@@ -1,6 +1,7 @@
 import { isValidArchiveKey, type PMTilesSourceLike } from '../map/pmtiles-adapter';
 import { PMTILES_INTEGRITY_BLOCK_BYTES, sha256Hex } from './contracts';
 import type { RegionStorageBackend } from './storage';
+import { digestCommittedRanges } from './committed-hash';
 
 const RANGE_BATCH_BYTES = 1024 * 1024;
 const MAX_LOGICAL_RANGE_BYTES = 16 * 1024 * 1024;
@@ -36,8 +37,8 @@ export interface RangeSourceTelemetry {
  *
  * Integrity Guarantees (C05-FIX-01-D):
  * 1. getBytes() uses bounded backing ranges and a single logical response buffer.
- *    Storage backends may have their own memory costs. verifyIntegrity() still reads
- *    the full file for the WebCrypto full SHA-256 check.
+ *    Storage backends may have their own memory costs. verifyIntegrity() also
+ *    streams backing ranges through standard incremental SHA-256.
  * 2. Verifies touched 16 KiB aligned storage blocks against immutable install-time SHA-256 block
  *    digests before returning a single slice byte (detecting same-size byte corruption immediately).
  * 3. Permanently invalidates itself (and triggers persistent registry corruption callback) once
@@ -187,28 +188,48 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
       await this.#markCorrupted(reason);
       return { ok: false, reason };
     }
-    const allBytes = await this.#backend.readCommittedAll(this.#committedKey);
-    this.#fullArchiveLoadedInMemory = true;
-    if (allBytes.byteLength !== this.#expectedByteLength) {
-      const reason = 'INSTALLED_PMTILES_FULL_READ_SIZE_MISMATCH';
-      await this.#markCorrupted(reason);
-      return { ok: false, reason };
+    let actualSha: string;
+    try {
+      actualSha = await digestCommittedRanges({
+        byteLength: this.#expectedByteLength,
+        blockSizeBytes: this.#blockSizeBytes,
+        read: async (offset, length) => {
+          await this.#assertNotInvalidated();
+          const bytes = await this.#backend.readCommittedRange(this.#committedKey, offset, length);
+          this.#maxBackingRangeReadBytes = Math.max(this.#maxBackingRangeReadBytes, bytes.byteLength);
+          if (bytes.byteLength === this.#expectedByteLength) this.#fullArchiveLoadedInMemory = true;
+          return bytes;
+        },
+        validate: async (bytes, offset) => {
+          for (let pos = 0; pos < bytes.byteLength; pos += this.#blockSizeBytes) {
+            const block = (offset + pos) / this.#blockSizeBytes;
+            const actual = await sha256Hex(bytes.subarray(pos, pos + this.#blockSizeBytes));
+            if (actual !== this.#blockSha256s[block]) {
+              throw new CorruptedArchiveError(`INSTALLED_PMTILES_BLOCK_TABLE_MISMATCH: block=${block}`);
+            }
+          }
+        },
+      });
+    } catch (error) {
+      // A transient I/O failure is not proof of corrupt bytes. It still prevents
+      // successful audit; verified mismatch/short read invalidates the archive.
+      if (error instanceof CorruptedArchiveError || (error instanceof Error && error.message === 'SHORT_COMMITTED_HASH_READ')) {
+        const reason = error.message;
+        if (!this.#corrupted) await this.#markCorrupted(reason);
+        return { ok: false, reason };
+      }
+      throw error;
     }
-    const actualSha = await sha256Hex(allBytes);
     if (actualSha !== this.#expectedSha256) {
       const reason = `INSTALLED_PMTILES_SHA256_MISMATCH: expected=${this.#expectedSha256} actual=${actualSha}`;
       await this.#markCorrupted(reason);
       return { ok: false, reason };
     }
-    // Validate the immutable block table as well as the full-file digest.
-    for (let block = 0; block < this.#blockSha256s.length; block++) {
-      const start = block * this.#blockSizeBytes;
-      const end = Math.min(allBytes.byteLength, start + this.#blockSizeBytes);
-      if (await sha256Hex(allBytes.subarray(start, end)) !== this.#blockSha256s[block]) {
-        const reason = `INSTALLED_PMTILES_BLOCK_TABLE_MISMATCH: block=${block}`;
-        await this.#markCorrupted(reason);
-        return { ok: false, reason };
-      }
+    const finalStat = await this.#backend.committedStat(this.#committedKey);
+    if (!finalStat.exists || finalStat.byteLength !== this.#expectedByteLength) {
+      const reason = 'INSTALLED_PMTILES_SIZE_CHANGED_DURING_AUDIT';
+      await this.#markCorrupted(reason);
+      return { ok: false, reason };
     }
     const finalExt = await this.#isExternallyInvalidated?.();
     if (finalExt) {
