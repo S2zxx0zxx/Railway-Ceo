@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "task": "MAP-01",
+  "status": "COMPLETE_IDENTITY_ONLY",
+  "date": "2026-12-01",
+  "verifiedSourceCommit": "f6844b7eb96077e93317b865ad092cd0e7c297fd",
+  "pr": 9,
+  "branch": "feat/ui-05-map-first-gameplay",
+  "sourceRegistryGitBlob": "75a6035d9c18ff35c1a147c40d76be10ed7c33a5",
+  "verifierGitBlob": "e5415d7f4f74885a8952cbf9501ae1ac75ff5648",
+  "testsGitBlob": "d7d197512142fb9527ce34afdad8fff76f148c29",
+  "actualArchiveIdentity": {
+    "gpkg": {
+      "status": "PASS",
+      "bytes": 18079339,
+      "sha256": "87e3ee8a5d4ccdc9ea7bc8afa12ecb463d2bcf21148a044f37788f87a1f85e9a"
+    },
+    "geojson": {
+      "status": "PASS",
+      "bytes": 12160683,
+      "sha256": "df24921b56a0dc9b1c5e306e1aa13575ec543110eb676ec846bd99dc08eff996"
+    }
+  },
+  "checks": [
+    "archive byte length",
+    "streaming SHA-256",
+    "exact ZIP member inventory",
+    "dataset member size",
+    "metadata SHA-256",
+    "config SHA-256"
+  ],
+  "localTests": {
+    "passed": 4,
+    "failed": 0
+  },
+  "ci": {
+    "runId": 46623749894,
+    "jobId": 142559952053,
+    "conclusion": "success",
+    "intakeTestsPassed": 4,
+    "viewportParityTestsPassed": 6,
+    "coreTypecheck": "PASS",
+    "privateTypecheck": "PASS",
+    "regression": "PASS",
+    "webBuild": "PASS"
+  },
+  "policy": {
+    "realDataBuildAllowed": false,
+    "releaseAllowed": false,
+    "rawOrDerivedDataCommitted": false
+  },
+  "unresolved": [
+    "territory and civilian-scope screening",
+    "applicable self-certification review",
+    "local-only processing preflight",
+    "topology references",
+    "additional basemap data",
+    "release dependency and license audit failure"
+  ],
+  "next": {
+    "id": "MAP-02",
+    "status": "NOT_STARTED_POLICY_BLOCKED"
+  }
+}
