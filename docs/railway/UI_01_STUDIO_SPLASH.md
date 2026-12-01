@@ -6,6 +6,8 @@ Approved owner reference: original SATZZXZXX LABS text-only generated design, bl
 
 Existing gameplay, scenario, economy, database names, company choices, native icon, save system and API contracts are unchanged. The 900 ms minimum is an implementation default, subject to owner feedback.
 
-Focused verification: node --test tools/private-play/studio-startup.test.mjs (4 tests passed locally before push). Existing private browser verifier additionally checks static pre-script paint, image dimensions, black background, inert game root and removal before interaction. Full build and device launch sequence require the locked dependencies, private assets and Android SDK; no physical-device verification or APK rebuild is claimed. Existing C40 and lifetime-persistence gates remain open.
+Focused verification: node --test tools/private-play/studio-startup.node.mjs (4 tests passed locally before push). Existing private browser verifier additionally checks static pre-script paint, image dimensions, black background, inert game root and removal before interaction. Full build and device launch sequence require the locked dependencies, private assets and Android SDK; no physical-device verification or APK rebuild is claimed. Existing C40 and lifetime-persistence gates remain open.
 
 Next screen: wait for owner reference; do not redesign onboarding or loading here.
+
+CI remediation: register the exact owner-approved original wordmark; rename standalone Node test so Vitest does not discover it. No quarantine bypass or general release approval.

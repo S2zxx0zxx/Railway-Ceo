@@ -12,7 +12,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tools/private-play/studio-startup.test.mjs
+      - run: node --test tools/private-play/studio-startup.node.mjs
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npm test
