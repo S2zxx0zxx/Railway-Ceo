@@ -1,0 +1,44 @@
+{
+  "schemaVersion": 1,
+  "stage": "MAP-02",
+  "status": "SOURCE_CHECKSUM_BLOCKED",
+  "accepted": false,
+  "ownerDevelopmentAuthorization": "Explicit current owner instruction to develop against local public OSM data on India-based laptop; no government certification or release approval inferred",
+  "source": {
+    "filename": "india-261130.osm.pbf",
+    "bytes": 1718850537,
+    "localSha256": "b8280909075767c91df50a69e29c4bde28fd0c17d14c4f62c6506b023b91bdbd",
+    "localMd5": "ab9fd3a7e4c50f72cfdd927897d4106b",
+    "publishedMd5": "d9cf1ac0b72770297fa2c2dcbfd51e9a",
+    "publishedChecksumUrl": "https://download.geofabrik.de/asia/india/india-261130.osm.pbf.md5",
+    "checksumMatch": false,
+    "pbfHeaderReadable": true,
+    "replicationTimestamp": "2026-11-30T21:26:17Z",
+    "sourceAndOutputReconciliation": "October GeoPackage and GeoJSON exports are separate snapshots and were not combined with this PBF",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0"
+  },
+  "verification": {
+    "checksumGateExitCode": 2,
+    "focusedTestsPassed": 3,
+    "focusedTestsFailed": 0,
+    "upstreamByteRangesCompared": 5,
+    "upstreamByteRangesMatched": 5,
+    "rangeChecksDoNotOverrideChecksumFailure": true,
+    "fullStructuralInventory": "PENDING"
+  },
+  "policy": {
+    "realDataBuildAllowed": false,
+    "releaseAllowed": false,
+    "territoryReview": "PENDING",
+    "actualNegativeAttributeScreening": "NOT_EXECUTED",
+    "applicableSelfCertificationReview": "PENDING",
+    "references": [
+      "docs/railway/C01_C02_LOCAL_DATA_POLICY.json",
+      "docs/railway/C01_CIVILIAN_MAP_SCOPE.json",
+      "https://www.geospatial.dst.gov.in/Guidelines.aspx",
+      "https://dst.gov.in/news/list-featuresinstallations-and-their-sensitive-attributes-reference-guidelines-acquiring-and"
+    ]
+  },
+  "nextAction": "Resolve the dated source checksum discrepancy and complete the private civilian scope preflight before retaining geographic output; do not advance to MAP-03."
+}
