@@ -10,8 +10,10 @@ import {
 import { RailwayGuestShell } from '../src/ui/railway/GuestShell';
 import { RailwayMapScreen } from '../src/ui/railway/MapScreen';
 import { PrivateArtManifestContext } from '../src/ui/railway/ModelArtwork';
-import { CompanyHeader, CompanySetupScreen, type CompanyDraft, type CompanySetup } from './CompanySetupScreen';
+import { CompanySetupScreen, type CompanyDraft, type CompanySetup } from './CompanySetupScreen';
 import { startupEntry } from './company-setup-model.mjs';
+import { StarterSelectionScreen } from './StarterSelectionScreen';
+import { isStarter } from './starter-selection-model.mjs';
 
 const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
@@ -47,7 +49,6 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   const [entry,setEntry]=useState<Entry|null>(null);
   const [draft,setDraft]=useState<CompanyDraft>({companyName:'',baseStationId:'',difficulty:''});
   const [setup,setSetup]=useState<CompanySetup|null>(null);
-  const [starter,setStarter]=useState<IndianStarterModelId|''>('');
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
   const [pwa,setPwa]=useState({offlineReady:false,updateReady:false});
@@ -107,8 +108,8 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
     return()=>{live=false;};
   },[entry,artManifest,onReady,onError]);
 
-  async function createCompany(){
-    if(!setup||!starter||createLock.current)return;
+  async function createCompany(starter: IndianStarterModelId){
+    if(!setup||!isStarter(starter)||createLock.current)return;
     createLock.current=true;setBusy(true);setError('');
     let sc:Scenario|undefined;
     let choiceWritten=false;
@@ -139,13 +140,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
 
   return <PrivateArtManifestContext.Provider value={artManifest}>
     {entry?.mode==='create'&&!setup&&<CompanySetupScreen draft={draft} onChange={setDraft} onNext={value=>{setSetup(value);setError('');}}/>}
-    {entry?.mode==='create'&&setup&&<main className="rc-create" aria-label="Select locomotive"><CompanyHeader/><section className="rc-starter">
-      <h1>Select locomotive</h1><p>{setup.companyName}</p>
-      {INDIAN_STARTER_CHOICES.map(s=><button key={s.modelId} type="button" disabled={busy} aria-pressed={starter===s.modelId} onClick={()=>setStarter(s.modelId)}><strong>{s.name}</strong><br/>{s.traction} · {s.speedKmh} km/h · {s.seats} seats</button>)}
-      {error&&<p role="alert">{error}</p>}
-      <button className="rc-next" type="button" disabled={busy||!starter} onClick={()=>void createCompany()}>{busy?'Creating company…':'Start guest company'}</button>
-      <button type="button" disabled={busy} onClick={()=>{setSetup(null);setError('');}}>Back</button>
-    </section></main>}
+    {entry?.mode==='create'&&setup&&<StarterSelectionScreen busy={busy} error={error} onBack={()=>{setSetup(null);setError('');}} onSelect={id=>void createCompany(id)}/>}
     {entry&&(entry.mode==='game'||entry.mode==='recovery')&&<RailwayGuestShell session={entry.scenario.session} privatePlay mapComponent={RailwayMapScreen} initialPrivateView={entry.mode==='game'?entry.view:undefined} {...pwa}/>}
   </PrivateArtManifestContext.Provider>;
 }

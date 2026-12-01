@@ -63,3 +63,6 @@ Java/Android SDK discovery uses `JAVA_HOME`, `ANDROID_HOME`, `ANDROID_SDK_ROOT` 
 ## UI-02 private loading artwork
 
 Restore the staged `private-play-assets/` directory from the owner-private `Railway_CEO_UI02_Private_Assets.zip` before building. It retains all 36 existing catalogue WebP variants and existing icon/splash bytes, and adds `branding/loading-scene.webp` and `branding/loading-emblem.webp`. The private Vite build verifies their exact SHA-256 and size via `tools/private-play/loading-assets.mjs`; missing/tampered art stops the build. These files remain private, outside the public Git repository. No production manifests are approved. The original UI-01 wordmark is tracked as an exact owner-reviewed private-only source asset.
+
+## UI-04 starter cutouts
+Use the newer complete private asset package `Railway_CEO_UI04_Private_Assets.zip`, which preserves UI-02 assets and adds the two transparent starter WebPs. Private build validates both exact SHA-256 digests via `starter-assets.mjs`. Do not publish private artwork. See `docs/railway/UI_04_STARTER_SELECTION.md` for pending simulation calibration.
