@@ -46,6 +46,17 @@
       "pbfBlocks": 36618,
       "parserErrors": 0,
       "elapsedSeconds": 100.74
+    },
+    "readOnlyActualCandidateAudit": {
+      "trackWayCandidatesUnreviewed": 106795,
+      "stationNodeCandidatesUnreviewed": 10319,
+      "stationWayCandidatesUnreviewed": 374,
+      "stationRelationCandidatesUnreviewed": 3,
+      "railRelationCandidatesUnreviewed": 1050,
+      "taggedObjectsExamined": 500615,
+      "sourceSha256": "188ecc3c7b02e61ee73310170d9e75eb25711a57c38d73f0ac2b602b7bd8281b",
+      "civilianEligibilityEstablished": false,
+      "geographicOutputCreated": false
     }
   },
   "policy": {
