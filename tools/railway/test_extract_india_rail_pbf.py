@@ -90,3 +90,55 @@ def test_exclusion_wins_duplicate_way_identity(tmp_path: Path) -> None:
         _stage_candidates(xml, CivilianRailPrefilter.from_file(str(policy)), db, counts)
         assert db.execute("SELECT conflicted FROM way_candidates WHERE id=7").fetchone() == (1,)
         assert counts["QUARANTINE_EXCLUSION_WINS_DUPLICATE_IDENTITY"] == 1
+
+
+def test_archive_component_provenance(tmp_path: Path) -> None:
+    import zipfile
+    import pytest
+    from india_rail_archive import verify_archive_members
+
+    base = tmp_path / "boundary"
+    archive = tmp_path / "synthetic.zip"
+    members = {}
+    hashes = {}
+    with zipfile.ZipFile(archive, "w") as out:
+        for suffix in (".shp", ".shx", ".dbf", ".prj"):
+            data = ("synthetic-" + suffix).encode()
+            base.with_suffix(suffix).write_bytes(data)
+            members[suffix] = "layer/boundary" + suffix
+            hashes[suffix] = hashlib.sha256(data).hexdigest()
+            out.writestr(members[suffix], data)
+        out.writestr("other/boundary.prj", b"synthetic-.prj")
+    verify_archive_members(archive, base.with_suffix(".shp"), hashes, members)
+    with pytest.raises(TerritoryError):
+        verify_archive_members(archive, base.with_suffix(".shp"), hashes, None)
+    with pytest.raises(TerritoryError):
+        verify_archive_members(archive, base.with_suffix(".shp"), hashes,
+                               {**members, ".prj": "other/boundary.prj"})
+    with pytest.raises(TerritoryError):
+        verify_archive_members(archive, base.with_suffix(".shp"), hashes,
+                               {**members, ".prj": "../boundary.prj"})
+    base.with_suffix(".dbf").write_bytes(b"synthetic-.xxx")
+    hashes[".dbf"] = hashlib.sha256(b"synthetic-.xxx").hexdigest()
+    with pytest.raises(TerritoryError):
+        verify_archive_members(archive, base.with_suffix(".shp"), hashes, members)
+
+
+def test_archive_duplicate_member_rejected(tmp_path: Path) -> None:
+    import zipfile
+    import pytest
+    from india_rail_archive import verify_archive_members
+
+    archive = tmp_path / "duplicate.zip"
+    base = tmp_path / "boundary"
+    members = {s: "boundary" + s for s in (".shp", ".shx", ".dbf", ".prj")}
+    hashes = {}
+    with zipfile.ZipFile(archive, "w") as out:
+        for suffix, member in members.items():
+            data = suffix.encode()
+            base.with_suffix(suffix).write_bytes(data)
+            hashes[suffix] = hashlib.sha256(data).hexdigest()
+            out.writestr(member, data)
+        out.writestr("BOUNDARY.SHP", b"duplicate")
+    with pytest.raises(TerritoryError):
+        verify_archive_members(archive, base.with_suffix(".shp"), hashes, members)

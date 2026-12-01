@@ -27,6 +27,7 @@ from c02_streaming_pipeline import assert_real_data_intake_allowed, assert_works
 from audit_india_pbf_candidates import candidate_categories  # noqa: E402
 from audit_india_pbf_policy import screen_tags  # noqa: E402
 from india_rail_territory import load_verified_territory, strictly_inside  # noqa: E402
+from india_rail_archive import verify_archive_members  # noqa: E402
 
 
 class Membership:
@@ -261,6 +262,8 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
     assert_workspace_private_and_non_sync(str(archive.parent))
     if not archive.is_file() or sha256(archive) != manifest["archiveSha256"].lower():
         raise ValueError("Official territory download archive missing or changed")
+    verify_archive_members(archive, territory_shp, manifest["componentHashes"],
+                           manifest.get("componentMembers"))
     territory = load_verified_territory(territory_shp, manifest["componentHashes"])
     output_dir.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(output_dir).free < 5 * 1024**3:
@@ -275,6 +278,8 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
         if (prior.get("sourceSha256") != source_sha or
                 prior.get("policySha256") != sha256(policy) or
                 prior.get("territoryComponentHashes") != manifest["componentHashes"] or
+                prior.get("territoryArchiveSha256") != manifest["archiveSha256"].lower() or
+                prior.get("territoryComponentMembers") != manifest["componentMembers"] or
                 prior.get("outputSha256") != sha256(output)):
             raise ValueError("Prior output or manifest changed; refusing overwrite")
         return prior
@@ -299,6 +304,8 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
     result = {
         "schemaVersion": 1, "sourceSha256": source_sha, "policySha256": sha256(policy),
         "territoryComponentHashes": manifest["componentHashes"],
+        "territoryArchiveSha256": manifest["archiveSha256"].lower(),
+        "territoryComponentMembers": manifest["componentMembers"],
         "outputSha256": output_sha, "outputBytes": output_bytes, "outputRecords": output_count,
         "reasonCounts": dict(sorted(counts.items())), "referenceClosurePassed": True,
         "odblAttribution": "© OpenStreetMap contributors (ODbL 1.0)",
