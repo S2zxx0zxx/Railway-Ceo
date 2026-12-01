@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "stage": "MAP-02",
-  "status": "SOURCE_CHECKSUM_BLOCKED",
+  "status": "SOURCE_VERIFIED_SCOPE_AND_EXTRACTION_OPEN",
   "accepted": false,
   "ownerDevelopmentAuthorization": "Explicit current owner instruction to develop against local public OSM data on India-based laptop; no government certification or release approval inferred",
   "source": {
@@ -16,7 +16,15 @@
     "replicationTimestamp": "2026-11-30T21:26:17Z",
     "sourceAndOutputReconciliation": "October GeoPackage and GeoJSON exports are separate snapshots and were not combined with this PBF",
     "attribution": "© OpenStreetMap contributors",
-    "license": "ODbL-1.0"
+    "license": "ODbL-1.0",
+    "verifiedPrivateCopy": {
+      "bytes": 1718850537,
+      "sha256": "188ecc3c7b02e61ee73310170d9e75eb25711a57c38d73f0ac2b602b7bd8281b",
+      "md5": "d9cf1ac0b72770297fa2c2dcbfd51e9a",
+      "publishedChecksumMatch": true,
+      "originalPreserved": true,
+      "repairMethod": "Two bounded upstream byte ranges replaced in a private copy; full upstream MD5 verified afterward"
+    }
   },
   "verification": {
     "checksumGateExitCode": 2,
@@ -30,7 +38,15 @@
     "nodesReadBeforeFailure": 116152000,
     "waysReadBeforeFailure": 0,
     "relationsReadBeforeFailure": 0,
-    "structuralReadSeconds": 460.4
+    "structuralReadSeconds": 460.4,
+    "verifiedCopyFullBlockInventory": {
+      "nodes": 262496597,
+      "ways": 30217750,
+      "relations": 206732,
+      "pbfBlocks": 36618,
+      "parserErrors": 0,
+      "elapsedSeconds": 100.74
+    }
   },
   "policy": {
     "realDataBuildAllowed": false,
@@ -45,5 +61,5 @@
       "https://dst.gov.in/news/list-featuresinstallations-and-their-sensitive-attributes-reference-guidelines-acquiring-and"
     ]
   },
-  "nextAction": "Verify a complete replacement source against the dated upstream checksum, then complete the private civilian scope preflight before retaining geographic output; do not advance to MAP-03."
+  "nextAction": "Complete the private civilian scope preflight and actual screened MAP-02 extraction from the verified source before advancing to MAP-03."
 }
