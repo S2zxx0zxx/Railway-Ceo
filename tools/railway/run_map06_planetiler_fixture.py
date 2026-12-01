@@ -127,7 +127,7 @@ def max_vertex_distance(lines,other):
     if not segments:raise ValueError("empty geometry")
     return max(min(segment_distance(p,a,b) for a,b in segments) for l in lines for p in l)
 
-def make_fixture(path):
+def make_fixture(path, geographic_context=False):
     osm=ET.Element("osm",version="0.6",generator="railway-map06-synthetic")
     coords=[ll(X+.25,Y+.65,ZOOM),ll(X+.5,Y+.38,ZOOM),ll(X+.75,Y+.65,ZOOM)]
     records=[]
@@ -141,16 +141,48 @@ def make_fixture(path):
     for i in range(1,4):ET.SubElement(way,"nd",ref=str(i))
     for k,v in tags.items():ET.SubElement(way,"tag",k=k,v=v)
     records.append({"type":"way","id":100,"node_refs":[1,2,3],"tags":tags})
+    if geographic_context:
+        # Separate fictional MAP-07 context; never add these features to the
+        # authoritative railway graph. Preserve the MAP-06 default fixture bytes.
+        next_node=1000
+        next_way=2000
+        def node_at(x,y,tags=None):
+            nonlocal next_node
+            nid=next_node;next_node+=1
+            lon,lat=ll(X+x,Y+y,ZOOM)
+            node=ET.Element("node",id=str(nid),version="1",lon=str(lon),lat=str(lat),timestamp="2026-01-01T00:00:00Z")
+            for k,v in (tags or {}).items():ET.SubElement(node,"tag",k=k,v=v)
+            # OSM PBF order: nodes precede ways.
+            osm.insert(next(i for i,e in enumerate(osm) if e.tag=="way"),node)
+            return nid
+        def feature(points,tags,closed=False):
+            nonlocal next_way
+            refs=[node_at(x,y) for x,y in points]
+            if closed:refs.append(refs[0])
+            w=ET.SubElement(osm,"way",id=str(next_way),version="1",timestamp="2026-01-01T00:00:00Z");next_way+=1
+            for nid in refs:ET.SubElement(w,"nd",ref=str(nid))
+            for k,v in tags.items():ET.SubElement(w,"tag",k=k,v=v)
+        feature([(.03,.04),(.42,.04),(.39,.32),(.04,.42)],{"landuse":"forest"},True)
+        feature([(.62,.06),(.94,.06),(.93,.35),(.67,.31)],{"leisure":"park"},True)
+        feature([(.08,.49),(.22,.49),(.22,.89),(.08,.89)],{"landuse":"residential"},True)
+        feature([(.58,.76),(.96,.73),(.95,.96),(.60,.95)],{"natural":"water","name":"Fixture Lake"},True)
+        feature([(.04,.32),(.31,.29),(.55,.52),(.91,.69)],{"waterway":"river","name":"Fixture River"})
+        feature([(.48,.06),(.51,.22),(.60,.42)],{"waterway":"stream"})
+        feature([(.04,.52),(.44,.56),(.96,.49)],{"highway":"primary","name":"Fixture Road"})
+        feature([(.21,.08),(.27,.44),(.36,.94)],{"highway":"residential"})
+        node_at(.17,.78,{"place":"town","name":"Fixture Town","population":"2000"})
+        node_at(.83,.21,{"place":"village","name":"Fixture Village","population":"200"})
+        node_at(.47,.16,{"place":"city","name":"Fixture City","population":"10000"})
     ET.ElementTree(osm).write(path,encoding="utf-8",xml_declaration=True)
     # Full containing tile extent, not an actual Indian boundary.
     west,north=ll(X,Y,ZOOM);east,south=ll(X+1,Y+1,ZOOM)
     return records,[west,south,east,north]
 
-def run(jar,java,osmium,export_dir=None):
+def run(jar,java,osmium,export_dir=None,geographic_context=False):
     if sha(jar)!=JAR_SHA:raise ValueError("pinned Planetiler JAR digest mismatch")
     with tempfile.TemporaryDirectory(prefix="map06-synthetic-") as temp:
         d=Path(temp);xml=d/"fixture.osm";pbf=d/"fixture.osm.pbf"
-        records,bounds=make_fixture(xml)
+        records,bounds=make_fixture(xml,geographic_context)
         subprocess.run([osmium,"cat",str(xml),"-o",str(pbf)],check=True,timeout=60)
         bundle=build_c03_topology_from_records(records,region_id=REGION,
             source_sha256=sha(pbf),extra_quality_flags=["SYNTHETIC_NOT_REAL_DATA"],
@@ -180,6 +212,11 @@ def run(jar,java,osmium,export_dir=None):
                 x=X>>(ZOOM-z);y=Y>>(ZOOM-z)
                 raw=read_tile(out,z,x,y)
                 if raw is None:raise ValueError("expected synthetic tile missing")
+                if geographic_context:
+                    required={"landuse","water","waterway","transportation","place","poi_rail"}
+                    counts=inspect_mvt(raw)
+                    if not required.issubset({k for k,v in counts.items() if v>0}):
+                        raise ValueError(f"MAP-07 context missing at zoom {z}: {counts}")
                 extent,lines=rail_lines(raw)
                 expected=[[project(lon,lat,z,x,y,extent) for lon,lat in edge["geometry"]] for edge in graph["edges"]]
                 error=max(max_vertex_distance(expected,lines),max_vertex_distance(lines,expected))
@@ -201,7 +238,7 @@ def run(jar,java,osmium,export_dir=None):
             semantic.append(samples)
         if semantic[0]!=semantic[1]:raise ValueError("sample decoded tile bytes nondeterministic")
         return {"mode":"GENUINE_PLANETILER_SYNTHETIC_ONLY","planetilerSha256":JAR_SHA,
-            "graphSha256":graph_sha,"graphEdges":len(graph["edges"]),"graphStations":len(graph["stations"]),
+            "graphSha256":graph_sha,"graphEdges":len(graph["edges"]),"graphStations":len(graph["stations"]),"geographicContext":geographic_context,
             "sourcePbfSha256":sha(pbf),"schemaSha256":sha(SCHEMA),"sampleZooms":[12,13,14],
             "syntheticSampleGeometryPassed":True,"sampleTileBytesDeterministic":True,
             "archiveBytesDeterministic":reports[0]["archiveSha256"]==reports[1]["archiveSha256"],
@@ -213,5 +250,6 @@ if __name__=="__main__":
     p.add_argument("--java",default="java")
     p.add_argument("--osmium",default="osmium")
     p.add_argument("--export-dir",type=Path,default=None,help="Export audited synthetic archive and matching manifests for local browser QA only")
+    p.add_argument("--geographic-context",action="store_true",help="MAP-07 fictional basemap context only; preserves default MAP-06 fixture")
     a=p.parse_args()
-    print(json.dumps(run(a.jar,a.java,a.osmium,a.export_dir),sort_keys=True))
+    print(json.dumps(run(a.jar,a.java,a.osmium,a.export_dir,a.geographic_context),sort_keys=True))

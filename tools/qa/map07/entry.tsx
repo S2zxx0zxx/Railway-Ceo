@@ -11,7 +11,7 @@ import {decodeC04TileManifest} from '../../../src/rail/map/contracts';
 import {VerifiedInstalledPMTilesSource} from '../../../src/rail/regions/pmtiles-range-source';
 import {PMTILES_INTEGRITY_BLOCK_BYTES,sha256Hex} from '../../../src/rail/regions/contracts';
 
-const lib=(maplibreModule as any).Map?maplibreModule:(maplibreModule as any).default;
+const lib=maplibreModule;
 const w=window as any;
 async function bytes(path:string){const res=await fetch(path);if(!res.ok)throw Error('missing '+path);return new Uint8Array(await res.arrayBuffer());}
 async function boot(){
@@ -46,7 +46,7 @@ async function boot(){
  const pack=graph.snapshot(),edge=pack.edges[0],station=pack.stations[0];
  renderer.setCompanyRoutes([{routeId:'fixture-route',name:'Fixture route',colorHex:'#059669',edgeIds:[edge.id],coordinates:edge.geometry}]);
  renderer.selectRoute('fixture-route');renderer.selectStation(station.id);
- renderer.setLayerGroupVisibility('places',false);
+ renderer.setLayerGroupVisibility('places',true);
  let switchMetrics:unknown=null;
  const root=createRoot(document.querySelector('#selector')!);root.render(React.createElement(BasemapPresetSelector,{renderer,onSwitch:metrics=>{switchMetrics=metrics;}}));
  const idle=()=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('map idle timeout')),15000);map.once('idle',()=>{clearTimeout(timer);resolve();});map.triggerRepaint();});
@@ -59,7 +59,7 @@ async function boot(){
   async zoom(z:number){renderer.resize();map.jumpTo({zoom:z,bearing:12,pitch:15});await idle();},
   snapshot,preset:()=>renderer.basemapPreset,metrics:()=>switchMetrics,async settle(){await idle();},async switchTo(p:'standard'|'railway-focus'){const before=snapshot();const t=performance.now();const m=renderer.setBasemapPreset(p);await idle();const elapsedMs=performance.now()-t;if(snapshot()!==before)throw Error('camera/overlay parity failed');return {...m,settledMs:elapsedMs};},
   async frames(n:number){return frames(n);},telemetry:()=>source.getTelemetry(),
-  rendered:()=>({rail:map.queryRenderedFeatures({layers:['c03-civilian-rail-core']}).length,stations:map.queryRenderedFeatures({layers:['c03-station-markers']}).length,context:map.queryRenderedFeatures({layers:['basemap-rail-pmtiles-context']}).length}),
+  rendered:()=>({rail:map.queryRenderedFeatures({layers:['c03-civilian-rail-core']}).length,stations:map.queryRenderedFeatures({layers:['c03-station-markers']}).length,context:map.queryRenderedFeatures({layers:['basemap-rail-pmtiles-context']}).length,land:map.queryRenderedFeatures({layers:['basemap-landuse-forest','basemap-landuse-park','basemap-landuse-urban']}).length,water:map.queryRenderedFeatures({layers:['basemap-water','basemap-waterway-river','basemap-waterway-stream']}).length,roads:map.queryRenderedFeatures({layers:['basemap-roads-major','basemap-roads-local']}).length,places:map.queryRenderedFeatures({layers:['basemap-place-city','basemap-place-town','basemap-place-village']}).length}),
   memory:()=> (performance as any).memory?.usedJSHeapSize??null,
   attribution:()=>document.querySelector('.maplibregl-ctrl-attrib')?.textContent??''};
 }

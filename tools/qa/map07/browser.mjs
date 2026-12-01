@@ -114,8 +114,9 @@ try{
   const initialHeap=await page.evaluate(()=>window.map07.memory());
   for(let i=0;i<20;i++)samples.push(await switchViaUI(i%2?'railway-focus':'standard'));
   const result=await page.evaluate(async()=>({errors:window.map07.errors,archiveSha256:window.map07.archiveSha256,graphSha256:window.map07.graphSha256,missingDenied:window.map07.missingDenied,telemetry:window.map07.telemetry(),framesMs:await window.map07.frames(36),heap:window.map07.memory(),attribution:window.map07.attribution()}));
+  writeFileSync(path.join(out,view.name+'-partial-report.json'),JSON.stringify({view,samples,counts,initialHeap,external,failed,pageErrors:errors,...result},null,2));
   assert.deepEqual(external,[]);assert.deepEqual(failed,[]);assert.deepEqual(errors,[]);assert.deepEqual(result.errors,[]);assert.ok(result.missingDenied);
-  assert.ok(result.attribution.includes('Synthetic'));assert.ok(counts.some(c=>c.rail>0&&c.stations>0&&c.context>0),'no real rendered rail/stations/context');
+  assert.ok(result.attribution.includes('Synthetic'));assert.ok(counts.some(c=>c.rail>0&&c.stations>0&&c.context>0&&c.land>0&&c.water>0&&c.roads>0&&c.places>0),'no complete rendered geographic context');
   reports.push({view,samples,counts,initialHeap,requests:requests.length,externalRequests:external.length,failedRequests:failed.length,...result});
   await context.close();
  }

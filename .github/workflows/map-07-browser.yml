@@ -34,7 +34,7 @@ jobs:
           curl --fail --location --retry 2 --max-time 180 -o "$RUNNER_TEMP/planetiler.jar" https://github.com/onthegomap/planetiler/releases/download/v0.10.2/planetiler.jar
           echo 'f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d  '"$RUNNER_TEMP/planetiler.jar" | sha256sum -c -
           mkdir -p "$MAP07_OUT"
-          python tools/railway/run_map06_planetiler_fixture.py --jar "$RUNNER_TEMP/planetiler.jar" --export-dir "$MAP07_OUT" | tee "$MAP07_OUT/planetiler-report.jsonl"
+          python tools/railway/run_map06_planetiler_fixture.py --jar "$RUNNER_TEMP/planetiler.jar" --export-dir "$MAP07_OUT" --geographic-context | tee "$MAP07_OUT/planetiler-report.jsonl"
       - run: |
           mkdir -p "$C04_RENDERER_PKG"
           npm install --prefix "$C04_RENDERER_PKG" --no-audit --no-fund --save-exact maplibre-gl@6.18.0 pmtiles@4.5.0 @fontsource/inter@5.1.1 pbf@5.0.0 @mapbox/tiny-sdf@2.0.7 playwright@1.56.1
@@ -55,3 +55,5 @@ jobs:
             ${{ runner.temp }}/map07-output/fixture.pmtiles
             ${{ runner.temp }}/map07-output/licenses/
             ${{ runner.temp }}/map07-output/assets/
+            ${{ runner.temp }}/map07-output/app.js
+            ${{ runner.temp }}/map07-output/worker.js
