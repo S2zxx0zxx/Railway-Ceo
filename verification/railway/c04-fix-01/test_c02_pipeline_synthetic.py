@@ -391,8 +391,12 @@ def test_e2e_synthetic_osmium_file_smoke(pipe: StreamingC02Pipeline) -> dict:
         raise RuntimeError("Pinned osmium executable not found.")
 
     with tempfile.TemporaryDirectory() as tmp1, tempfile.TemporaryDirectory() as tmp2:
-        res1 = pipe.run_synthetic_osm_file_smoke(osmium_exe, SMOKE_FIXTURE_PATH, SMOKE_FIXTURE_SHA256, tmp1)
-        res2 = pipe.run_synthetic_osm_file_smoke(osmium_exe, SMOKE_FIXTURE_PATH, SMOKE_FIXTURE_SHA256, tmp2)
+        # The smoke runner intentionally rejects any fixture under Git. Copy the
+        # known synthetic input to private temporary storage before both runs.
+        fixture = os.path.join(tmp1, "synthetic_smoke.osm")
+        shutil.copyfile(SMOKE_FIXTURE_PATH, fixture)
+        res1 = pipe.run_synthetic_osm_file_smoke(osmium_exe, fixture, SMOKE_FIXTURE_SHA256, tmp1)
+        res2 = pipe.run_synthetic_osm_file_smoke(osmium_exe, fixture, SMOKE_FIXTURE_SHA256, tmp2)
         pack, manifest = build_graph_pack_from_jsonl(res1["outputJsonlPath"])
         bundle_path = os.path.join(tmp1, "smoke_bundle.json")
         with open(bundle_path, "w", encoding="utf-8") as f:
@@ -535,8 +539,10 @@ def test_fixture_provenance_guards(pipe: StreamingC02Pipeline) -> dict:
     """Verify synthetic smoke rejects bad SHA-256, real-dataset filenames, and non-synthetic generators."""
     osmium_exe = resolve_osmium_exe() or "osmium"
     with tempfile.TemporaryDirectory() as tmpdir:
+        fixture = os.path.join(tmpdir, "synthetic_smoke.osm")
+        shutil.copyfile(SMOKE_FIXTURE_PATH, fixture)
         bad_sha = _expect_gate_error(
-            pipe.run_synthetic_osm_file_smoke, osmium_exe, SMOKE_FIXTURE_PATH, "0" * 64, tmpdir
+            pipe.run_synthetic_osm_file_smoke, osmium_exe, fixture, "0" * 64, tmpdir
         )
         fake_real = os.path.join(tmpdir, "eastern-zone-261101.osm")
         shutil.copyfile(SMOKE_FIXTURE_PATH, fake_real)
