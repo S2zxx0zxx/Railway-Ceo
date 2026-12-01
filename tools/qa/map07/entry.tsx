@@ -49,7 +49,7 @@ async function boot(){
  renderer.setLayerGroupVisibility('places',false);
  const root=createRoot(document.querySelector('#selector')!);root.render(React.createElement(BasemapPresetSelector,{renderer}));
  const idle=()=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('map idle timeout')),15000);map.once('idle',()=>{clearTimeout(timer);resolve();});map.triggerRepaint();});
- const snapshot=()=>JSON.stringify({center:map.getCenter().toArray(),zoom:map.getZoom(),bearing:map.getBearing(),pitch:map.getPitch(),
+ const snapshot=()=>JSON.stringify({follow:renderer.followingTrainId,center:map.getCenter().toArray(),zoom:map.getZoom(),bearing:map.getBearing(),pitch:map.getPitch(),
   graph:graph.graphSha256,station:renderer.selectedStationId,route:renderer.selectedRouteId,train:renderer.selectedTrainId,
   overlays:Object.fromEntries(Object.entries(map.getStyle().sources).filter(([k])=>k.startsWith('c03-'))),
   layouts:map.getStyle().layers.filter((l:any)=>l.id.startsWith('c03-')||l.id.startsWith('basemap-')).map((l:any)=>[l.id,l.layout?.visibility??'visible'])});

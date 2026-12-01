@@ -13,7 +13,7 @@ permissions:
   contents: read
 jobs:
   browser:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 18
     steps:
       - uses: actions/checkout@v4
@@ -38,6 +38,7 @@ jobs:
       - run: |
           mkdir -p "$C04_RENDERER_PKG"
           npm install --prefix "$C04_RENDERER_PKG" --no-audit --no-fund --save-exact maplibre-gl@6.18.0 pmtiles@4.5.0 @fontsource/inter@5.1.1 pbf@5.0.0 @mapbox/tiny-sdf@2.0.7 playwright@1.56.1
+          cp "$C04_RENDERER_PKG/package-lock.json" "$MAP07_OUT/qa-package-lock.json"
           npx playwright install --with-deps chromium
           export RAILWAY_BROWSER_EXE="$(node --input-type=module -e "import {chromium} from 'playwright';console.log(chromium.executablePath())")"
           node verification/railway/c04-fix-01/c04_asset_generator.mjs
@@ -51,4 +52,5 @@ jobs:
             ${{ runner.temp }}/map07-output/*.json
             ${{ runner.temp }}/map07-output/*.jsonl
             ${{ runner.temp }}/map07-output/*.png
+            ${{ runner.temp }}/map07-output/fixture.pmtiles
             ${{ runner.temp }}/map07-output/licenses/

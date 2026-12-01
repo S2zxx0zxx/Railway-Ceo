@@ -20,6 +20,7 @@ import {
 } from './contracts';
 import { verifyGraphTilesBundleMatch } from './pmtiles-adapter';
 import { switchBasemapPaint, type BasemapPreset, type BasemapPresetOptions, type BasemapSwitchMetrics } from './basemap-presets';
+import type {GameplayDisplayTrain} from './gameplay-overlays';
 import { visibleJunctionFeatures } from './viewport-junctions';
 import { LAYER_GROUP_MAP, RAILWAY_CEO_STYLE_VERSION, buildOfflineMapStyle, validateOfflineStyleNoExternalUrls } from './style';
 
@@ -119,7 +120,7 @@ export class RailwayMapRenderer {
   #previewRoute: RouteGeometryProfile | null = null;
   #companyRoutes: readonly CompanyRouteOverlay[] = [];
   #companyYards: readonly CompanyYardOverlay[] = [];
-  #lastTrains: readonly ProjectedTrainState[] = [];
+  #lastTrains: readonly GameplayDisplayTrain[] = [];
   #lastViewportKey = '';
   #basemapPreset: BasemapPreset = 'standard';
   #basemapOptions: BasemapPresetOptions | null = null;
@@ -339,6 +340,8 @@ export class RailwayMapRenderer {
     return this.#selectedRouteId;
   }
 
+  get followingTrainId(): string | null { return this.#followingTrainId; }
+
   get selectedTrainId(): string | null {
     return this.#selectedTrainId;
   }
@@ -528,6 +531,15 @@ export class RailwayMapRenderer {
       }
     }
     return Object.freeze(visualStates);
+  }
+
+  /** Copy authenticated management projections into renderer only; no simulation writes. */
+  setGameplayTrains(trains: readonly GameplayDisplayTrain[]): void {
+    if(this.#state!=='READY')throw new Error('MAP_NOT_READY');
+    this.#lastTrains=trains.map(t=>({...t,coordinates:[t.coordinates[0],t.coordinates[1]]}));
+    this.syncTrainLayers();
+    const tracked=this.#lastTrains.find(t=>t.trainId===this.#followingTrainId);
+    if(tracked)this.#map?.jumpTo({center:tracked.coordinates});
   }
 
   private syncTrainLayers(): void {
