@@ -12,7 +12,11 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: node --test tools/private-play/studio-startup.node.mjs tools/private-play/company-setup.node.mjs tools/private-play/starter-selection.node.mjs
+      - run: node --test tools/private-play/studio-startup.node.mjs tools/private-play/company-setup.node.mjs tools/private-play/starter-selection.node.mjs tools/private-play/gameplay-model.node.mjs
+      - run: python -m unittest discover -s tools/railway -p test_verify_india_rail_input.py
+      - run: python -m unittest discover -s tools/railway -p test_india_rail_screening_contract.py
+      - run: python -m unittest discover -s tools/railway -p test_india_rail_attribute_intake.py
+      - run: python -m unittest discover -s tools/railway -p test_india_rail_reviewed_stations.py
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npx tsc --noEmit -p tsconfig.private-play.json

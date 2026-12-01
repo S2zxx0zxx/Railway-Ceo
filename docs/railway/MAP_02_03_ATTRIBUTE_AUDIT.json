@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "date": "2026-12-01",
+  "pr": 9,
+  "sourceCommit": "affcce896b81944c969a1c2f9b950117f2a091bc",
+  "mode": "ACTUAL_NON_SPATIAL_ATTRIBUTE_AUDIT",
+  "source": {
+    "archive": "hotosm_ind_railways_osm_gpkg.zip",
+    "archiveSha256": "87e3ee8a5d4ccdc9ea7bc8afa12ecb463d2bcf21148a044f37788f87a1f85e9a",
+    "member": "railways.gpkg",
+    "memberSha256": "17b73dfd513fb2c775924e4631555fa72ad08b5ee04b8f7f22c4b3c64b043a62",
+    "snapshot": "2026-10-09",
+    "license": "ODbL-1.0",
+    "attribution": "© OpenStreetMap contributors",
+    "licenseUrl": "https://www.openstreetmap.org/copyright"
+  },
+  "verification": {
+    "archiveHash": "PASS",
+    "extractedMemberHashMatchesArchiveMember": "PASS",
+    "moduleGitBlob": "e60f4acdffad47fa45e5d8ead40a7273097cf2ce",
+    "testGitBlob": "44bc3da9ebee7c5722ec2bf3896a277616e20a0d",
+    "localFocusedTestsPassed": 8,
+    "localFocusedTestsFailed": 0,
+    "aggregateResultSha256": "2957a89e3edc4f80839f9d59907c265733356df1b83bf8e501396e9eaf302433"
+  },
+  "results": {
+    "ambiguousAliasKeys": 210,
+    "counts": {
+      "duplicate_projection_rows": 3340,
+      "named_station_candidates_unreviewed": 8902,
+      "rail_identity_candidates_unreviewed": 96030,
+      "unnamed_station_candidates_unreviewed": 101
+    },
+    "geometryRead": false,
+    "inputRows": 108373,
+    "mode": "NON_SPATIAL_CANDIDATE_AUDIT",
+    "namedSourceStationCandidates": 8902,
+    "normalizedAliasKeys": 10504,
+    "playableStationsApproved": 0,
+    "realGraphBuildAllowed": false,
+    "trackAnchorsVerified": 0
+  },
+  "semantics": {
+    "duplicates": "identical selected attribute projections within the same source ID, not a new geometry equivalence test",
+    "rail": "rail-tagged source identities, not validated edges",
+    "stations": "station-tagged source identities, not physical station deduplication or confirmed civilian eligibility",
+    "aliases": "NFKC casefold normalized exact-match alias keys in transient index; ambiguous keys preserved; no name-based merges",
+    "privacy": "no geometry, address, boundary, actual IDs or name strings exported; aggregate report only",
+    "retainedOutput": "none; no deployable map, graph or station database created"
+  },
+  "approval": {
+    "ownerDevelopmentAuthorization": "RECORDED_FOR_SUPPLIED_PUBLIC_OSM_EXPORTS",
+    "priorLocalOnlyProjectPreference": "OWNER_REQUESTED_REVISION; non-spatial read-only audit permitted for this work; no legal certification implied",
+    "licenseBypass": "NOT_APPLIED",
+    "spatialAccuracyAndApplicableProcessingLocation": "UNRESOLVED",
+    "civilianTerritoryAndAttributeScreening": "NOT_EXECUTED",
+    "realGraphBuildAllowed": false,
+    "releaseAllowed": false
+  },
+  "next": {
+    "map02": "ACTUAL_ATTRIBUTE_AUDIT_VERIFIED_SPATIAL_ACCEPTANCE_OPEN",
+    "map03": "PARTIAL_STABLE_ID_AND_ALIAS_INDEX_VERIFIED_ANCHORING_OPEN",
+    "map04": "NOT_STARTED"
+  }
+}

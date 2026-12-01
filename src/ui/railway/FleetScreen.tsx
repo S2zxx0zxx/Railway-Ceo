@@ -74,8 +74,8 @@ function TerminalCard({t}:{t:M['trips'][number]}){
  {t.postings.length>0&&<details open><summary>Actual accounting postings</summary>{t.postings.map((p,i)=><Pair key={i} label={p.accountId}>{p.debitMinor!=='0'?'Dr '+money(p.debitMinor):'Cr '+money(p.creditMinor)}</Pair>)}</details>}
  </article>;
 }
-export function RailwayFleetScreen({store,runner,onExit}:{store:Store;runner?:Runner;onExit?:()=>void}){
- const [data,setData]=useState<Data>(),[tab,setTab]=useState<'fleet'|'routes'|'yard'|'receipts'|'catalog'>('fleet'),[train,setTrain]=useState(''),[template,setTemplate]=useState(''),[yard,setYard]=useState(''),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[checked,setChecked]=useState<Checked>(),[retry,setRetry]=useState<Checked>(),[feedback,setFeedback]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
+export function RailwayFleetScreen({store,runner,onExit,initialSection='fleet'}:{store:Store;runner?:Runner;onExit?:()=>void;initialSection?:'fleet'|'routes'|'yard'|'receipts'|'catalog'}){
+ const [data,setData]=useState<Data>(),[tab,setTab]=useState<'fleet'|'routes'|'yard'|'receipts'|'catalog'>(initialSection),[train,setTrain]=useState(''),[template,setTemplate]=useState(''),[yard,setYard]=useState(''),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[checked,setChecked]=useState<Checked>(),[retry,setRetry]=useState<Checked>(),[feedback,setFeedback]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [routeNameInput,setRouteNameInput]=useState(''),[routeColor,setRouteColor]=useState('#295e99');
  const [fareBaseMinor,setFareBaseMinor]=useState('2500'),[fareRateMinorPerKm,setFareRateMinorPerKm]=useState('130'),[fareDiscountBps,setFareDiscountBps]=useState('0'),[fareCapMinor,setFareCapMinor]=useState('240000');
  const [buyYard,setBuyYard]=useState('');

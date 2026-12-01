@@ -14,6 +14,7 @@ import { CompanySetupScreen, type CompanyDraft, type CompanySetup } from './Comp
 import { startupEntry } from './company-setup-model.mjs';
 import { StarterSelectionScreen } from './StarterSelectionScreen';
 import { isStarter } from './starter-selection-model.mjs';
+import { PrivateGameplay } from './PrivateGameplay';
 
 const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
@@ -56,6 +57,8 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   const sessionRef=useRef<GuestSession|null>(null);
   const createLock=useRef(false);
   const startupFinished=useRef(false);
+  const [mapReady,setMapReady]=useState(false);
+  const [recoveryOpen,setRecoveryOpen]=useState(false);
 
   useEffect(()=>{
     let live=true;
@@ -97,7 +100,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   },[onStage,onError]);
 
   useEffect(()=>{
-    if(!entry||!artManifest||startupFinished.current)return;
+    if(!entry||!artManifest||startupFinished.current||(entry.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&!mapReady))return;
     let live=true;
     void(async()=>{
       const emblem=document.querySelector<HTMLImageElement>('#root .rc-create-brand img');
@@ -106,7 +109,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       startupFinished.current=true;onReady();
     })().catch(e=>{if(live)onError(e);});
     return()=>{live=false;};
-  },[entry,artManifest,onReady,onError]);
+  },[entry,artManifest,mapReady,recoveryOpen,onReady,onError]);
 
   async function createCompany(starter: IndianStarterModelId){
     if(!setup||!isStarter(starter)||createLock.current)return;
@@ -141,7 +144,8 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   return <PrivateArtManifestContext.Provider value={artManifest}>
     {entry?.mode==='create'&&!setup&&<CompanySetupScreen draft={draft} onChange={setDraft} onNext={value=>{setSetup(value);setError('');}}/>}
     {entry?.mode==='create'&&setup&&<StarterSelectionScreen busy={busy} error={error} onBack={()=>{setSetup(null);setError('');}} onSelect={id=>void createCompany(id)}/>}
-    {entry&&(entry.mode==='game'||entry.mode==='recovery')&&<RailwayGuestShell session={entry.scenario.session} privatePlay mapComponent={RailwayMapScreen} initialPrivateView={entry.mode==='game'?entry.view:undefined} {...pwa}/>}
+    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&<PrivateGameplay session={entry.scenario.session} companyName={loadChoice()?.companyName??entry.scenario.session.companyId} baseStationId={loadChoice()?.baseStationId} onReady={()=>setMapReady(true)} onError={onError} onRecovery={()=>setRecoveryOpen(true)}/>}
+    {entry&&(entry.mode==='recovery'||entry.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen))&&<><button type="button" onClick={()=>location.reload()}>Return to game</button><RailwayGuestShell session={entry.scenario.session} privatePlay mapComponent={RailwayMapScreen} initialPrivateView={entry.mode==='game'&&!recoveryOpen?entry.view:undefined} {...pwa}/></>}
   </PrivateArtManifestContext.Provider>;
 }
 
