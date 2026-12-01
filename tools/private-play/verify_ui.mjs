@@ -67,6 +67,10 @@ const assertNoOverflow = async label => {
 
 try {
   // UI-01: verify the studio wordmark can paint before any game script executes.
+  let releaseManifest;
+  const manifestReleased = new Promise(resolve => { releaseManifest = resolve; });
+  const holdManifest = async route => { await manifestReleased; await route.continue(); };
+  await page.route('**/private-art-manifest.json', holdManifest);
   let releaseScripts;
   const scriptsReleased = new Promise(resolve => { releaseScripts = resolve; });
   const holdScript = async route => {
@@ -88,6 +92,21 @@ try {
     await page.unroute('**/*.js', holdScript);
   }
   await page.locator('#studio-intro').waitFor({ state: 'detached', timeout: 30000 });
+  // Hold an actual required resource only in QA to capture the loader before completion.
+  try {
+    await page.locator('#game-loader').waitFor({ state: 'visible', timeout: 30000 });
+    await page.locator('#game-loader .loading-scene').evaluate(img => img.decode());
+    await page.locator('#game-loader .loading-emblem').evaluate(img => img.decode());
+    assert.equal(await page.locator('#game-loader .loading-scene').evaluate(img => img.naturalWidth), 600);
+    assert.equal(await page.locator('#game-loader .loading-emblem').evaluate(img => img.naturalWidth), 192);
+    assert.equal(await page.locator('#root').evaluate(el => el.inert), true);
+    assert.ok(Number(await page.locator('#loading-progress').getAttribute('aria-valuenow')) < 100);
+    await page.screenshot({ path: `${outDir}/00_game_loading_390.png` });
+  } finally {
+    releaseManifest();
+    await page.unroute('**/private-art-manifest.json', holdManifest);
+  }
+  await page.locator('#game-loader').waitFor({ state: 'detached', timeout: 30000 });
   assert.equal(await page.locator('#root').evaluate(el => el.inert), false);
 
   // 1. Onboarding screen + splash key art + starter 3D WebP preview

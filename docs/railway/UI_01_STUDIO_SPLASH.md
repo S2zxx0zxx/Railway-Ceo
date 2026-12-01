@@ -13,3 +13,5 @@ Next screen: wait for owner reference; do not redesign onboarding or loading her
 CI remediation: register the exact owner-approved original wordmark; rename standalone Node test so Vitest does not discover it. No quarantine bypass or general release approval.
 
 Follow-up: distinguish owner-approved repository/private-play use from pending production asset clearance. The exact studio-wordmark path is registered in a narrow private-only category and production bundle digest-exclusion checks remain unchanged. A separate npm full (development dependency) audit reported one critical advisory; not waived or claimed fixed in UI work.
+
+UI-02 follow-up: the studio phase now hands off to the separate real-progress loader before game module import. The older concurrent mounting design is superseded by UI_02_REAL_LOADING.md; the 900 ms brand display and exact wordmark are preserved.

@@ -17,22 +17,25 @@ import {readRecoveryFile,encodeRecoveryFile} from '../../rail/persistence/import
 type View=Awaited<ReturnType<GuestSession['store']['open']>>;
 type Tab='home'|'fleet'|'finance'|'progression'|'map';
 type MapProps={session:GuestSession;revision:number;pending:boolean;onExit:()=>void;isPrivatePlay?:boolean;onNavigate?:(tab:'fleet'|'finance'|'progression')=>void;onTimeStep?:(simSeconds:number)=>Promise<void>};
-export function RailwayGuestShell({session,qa=false,privatePlay=false,updateReady=false,offlineReady=false,mapComponent:MapComponent,approvedInfo,regionControls,heroImageUrl,privateSetupPanel,onPreparePrivateStart}:{session?:GuestSession;approvedInfo?:ApprovedGuestInfo;regionControls?:{host:RegionHost;graph:RailGraph};qa?:boolean;privatePlay?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>;heroImageUrl?:string;privateSetupPanel?:ReactNode;onPreparePrivateStart?:()=>Promise<GuestSession>}){
+export function RailwayGuestShell({session,qa=false,privatePlay=false,updateReady=false,offlineReady=false,mapComponent:MapComponent,approvedInfo,regionControls,heroImageUrl,privateSetupPanel,onPreparePrivateStart,onPrivateEntryReady}:{session?:GuestSession;approvedInfo?:ApprovedGuestInfo;regionControls?:{host:RegionHost;graph:RailGraph};qa?:boolean;privatePlay?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>;heroImageUrl?:string;privateSetupPanel?:ReactNode;onPreparePrivateStart?:()=>Promise<GuestSession>;onPrivateEntryReady?:(status:'absent'|'present'|'incomplete')=>void}){
  const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>('loading'),[view,setView]=useState<View>(),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [onboardingConfirmed,setOnboardingConfirmed]=useState(false),[confirmReset,setConfirmReset]=useState(false);
  const [licenses,setLicenses]=useState(''),[licenseError,setLicenseError]=useState('');
  const ffOffsetMs=useRef(0);
+ const [checkedSession,setCheckedSession]=useState<GuestSession>();
  async function showLicenses(){setLicenseError('');try{const response=await fetch('./licenses/RUNTIME_LICENSES.txt');if(!response.ok)throw Error('Local license notices unavailable');setLicenses(await response.text());}catch(e){setLicenseError(String(e));}}
  const wakeRef=useRef<(()=>void)|undefined>(undefined);const [lifecycleReady,setLifecycleReady]=useState(false);const lock=useRef(false);
  const tabRef=useRef(tab);tabRef.current=tab;
  const homeRef=useRef<()=>void>(()=>{});
  const acceptView=(v:View)=>setView(old=>!old||v.revision>=old.revision?v:old);
  const report=(e:unknown)=>setError(e instanceof Error?e.message:String(e));
- useEffect(()=>{let live=true;if(!session){setStatus('unconfigured');return;}
+ useEffect(()=>{let live=true;setCheckedSession(undefined);if(!session){setStatus('unconfigured');return;}
   setStatus('loading');
-  session.store.presence().then(s=>{if(live)setStatus(s);},e=>{if(live){setStatus('incomplete');report(e);}});
+  session.store.presence().then(s=>{if(live){setStatus(s);setCheckedSession(session);}},e=>{if(live){setStatus('incomplete');setCheckedSession(session);report(e);}});
   return()=>{live=false;};
  },[session]);
+ // Optional private startup observer; no change to save creation, recovery, or QA/production behavior.
+ useEffect(()=>{if(privatePlay&&session&&checkedSession===session&&(status==='absent'||status==='present'||status==='incomplete'))onPrivateEntryReady?.(status);},[privatePlay,session,checkedSession,status,onPrivateEntryReady]);
  const entered=!!view;
  useEffect(()=>{if(!session||!entered||view?.recoveryRequired)return;let gone=false;let stop:(()=>Promise<void>)|undefined;
   setLifecycleReady(false);
