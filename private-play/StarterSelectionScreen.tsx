@@ -21,7 +21,8 @@ export function StarterSelectionScreen({busy,error,onBack,onSelect}:{busy:boolea
   const train=INDIAN_STARTER_CHOICES.find(s=>s.modelId===id)!;
   const target=STARTER_TARGETS[id];
   const art=ART[id];
-  const spec=FICTIONAL_INDIAN_SPECS.find(s=>s.modelId===id)!.specification;
+  const spec=FICTIONAL_INDIAN_SPECS.find(s=>s.modelId===id)?.specification;
+  if(!spec||!('energyPerKm' in spec)||!('rangeM' in spec))throw Error('Starter catalogue requires a powered train specification');
   const energy=spec.energyPerKm[0]!;
   const move=(direction:-1|1)=>{if(!busy)setIndex(i=>nextStarter(i,direction));};
   // Preload only the alternate small cutout, not the entire catalogue.
