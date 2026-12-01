@@ -16,6 +16,7 @@ jobs:
       - run: python -m unittest discover -s tools/railway -p test_verify_india_rail_input.py
       - run: python -m unittest discover -s tools/railway -p test_india_rail_screening_contract.py
       - run: python -m unittest discover -s tools/railway -p test_india_rail_attribute_intake.py
+      - run: python -m unittest discover -s tools/railway -p test_india_rail_reviewed_stations.py
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npx tsc --noEmit -p tsconfig.private-play.json

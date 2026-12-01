@@ -53,19 +53,40 @@
       "duplicateProjections": 3340,
       "railCandidates": 96030,
       "stationCandidates": 9003,
-      "localTestsPassed": 8
+      "localTestsPassed": 8,
+      "ci": {
+        "runId": 46627678576,
+        "conclusion": "success",
+        "focusedTestsPassed": 8
+      }
     }
   },
   "next": {
     "id": "MAP-03",
-    "status": "PARTIAL_NON_SPATIAL_CANDIDATE_IDENTITY_AND_ALIAS_INDEX_VERIFIED; TRACK_ANCHORING_PENDING"
+    "status": "PARTIAL_REFERENCE_BACKED_IMPLEMENTATION_ADDED",
+    "module": "tools/railway/india_rail_reviewed_stations.py",
+    "tests": "tools/railway/test_india_rail_reviewed_stations.py",
+    "testCount": 16,
+    "ci": "PENDING",
+    "actualVerifiedAnchors": 0,
+    "actualNormalizedStations": 0,
+    "sourceRequirement": "Same-snapshot authoritative node/way membership and individually reviewed station links/groups. Supplied export does not carry them.",
+    "scopeRequirement": "Document spatial accuracy and eligible processing environment; no owner approval or certification inferred."
   },
   "otherOpenGates": {
     "releaseDependencyAudit": {
-      "runId": 46625148787,
+      "runId": 46627678663,
       "conclusion": "failure"
     },
     "C40": "not closed",
-    "lifetimePersistence": "not closed"
+    "lifetimePersistence": "not closed",
+    "androidGuest": {
+      "runId": 46627678562,
+      "conclusion": "failure"
+    },
+    "qaArtifacts": {
+      "runId": 46627678435,
+      "conclusion": "failure"
+    }
   }
 }
