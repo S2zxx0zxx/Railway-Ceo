@@ -147,31 +147,31 @@ try {
   await nextButton.click();
   await loco.getByRole('heading',{name:'RIVER FINCH',exact:true}).waitFor();
   await loco.getByRole('button',{name:'Select locomotive',exact:true}).click();
-  await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 30000 });
-  await assertNoOverflow('home-ready-390');
-  await page.screenshot({ path: `${outDir}/02_home_ready_390.png`, fullPage: true });
-
-  // 2. Interactive Railway Map: zoom, locate, quick dispatch, +2h Sim advance & arrival
-  await page.getByRole('button', { name: 'Railway map', exact: true }).click();
-  await page.getByRole('img', { name: 'Synthetic railway diagram' }).waitFor();
-  await assertNoOverflow('map-390');
-  await page.getByRole('button', { name: 'Locate train', exact: true }).click();
-  await page.getByRole('button', { name: 'Quick dispatch', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: /departed on/i }).waitFor({ timeout: 20000 });
-  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
-  await page.getByRole('status').filter({ hasText: /Advanced simulation/i }).waitFor({ timeout: 20000 });
-  await page.screenshot({ path: `${outDir}/03_map_running_390.png`, fullPage: true });
-
-  // Finish trip with extra time jumps cleanly
-  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
-  await page.waitForTimeout(500);
-  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
-  await page.waitForTimeout(500);
-  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
-  await page.waitForTimeout(800);
-
+  const game=page.getByRole('main',{name:'Railway CEO gameplay'});
+  await game.waitFor({timeout:30000});
+  await assertNoOverflow('gameplay-390');
+  await game.getByRole('button',{name:'CREATE NEW ROUTE'}).waitFor();
+  await page.screenshot({path:`${outDir}/02_gameplay_tutorial_390.png`});
+  await game.getByRole('button',{name:'CREATE NEW ROUTE'}).click({timeout:90000});
+  await game.getByRole('button',{name:'SUGGEST ROUTE'}).click();
+  await game.getByRole('button',{name:'PREPARE DEPARTURE'}).click({timeout:90000});
+  const licence=game.getByRole('button',{name:'CONFIRM LICENCE'});
+  const depart=game.getByRole('button',{name:'DEPART',exact:true});
+  await Promise.race([licence.waitFor({timeout:90000}),depart.waitFor({timeout:90000})]);
+  if(await licence.isVisible())await licence.click();
+  await depart.click({timeout:90000});
+  const receipt=game.getByRole('region',{name:'Departure summary'});
+  await receipt.waitFor({timeout:90000});
+  await page.screenshot({path:`${outDir}/03_departure_390.png`});
+  await game.getByRole('button',{name:'Close departure summary'}).click();
+  const marker=game.getByTestId('ui05-marker-trn-01');
+  const before=await marker.getAttribute('data-x');
+  await page.waitForFunction(x=>document.querySelector('[data-testid="ui05-marker-trn-01"]')?.getAttribute('data-x')!==x,before,{timeout:120000});
+  await game.getByRole('button',{name:'Zoom in',exact:true}).click();
+  await game.getByRole('button',{name:'Zoom out',exact:true}).click();
+  await page.screenshot({path:`${outDir}/03_map_running_390.png`});
+  await game.getByRole('button',{name:'YARD',exact:true}).click();
   // 3. Operations: Fleet, Yard expand, Catalogue buy 2nd train (with 3D WebP!), Receipts
-  await page.getByRole('button', { name: 'Operations', exact: true }).click();
   await page.getByRole('heading', { name: 'Operations control' }).waitFor();
   await page.getByRole('navigation').getByRole('button', { name: 'Yard', exact: true }).click();
   await page.getByRole('button', { name: /Expand yard-ndls-main/ }).click();
@@ -206,7 +206,7 @@ try {
 
   // 4. Finance & Virtual IPO issue
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.getByText('Guest company ready', { exact: true }).waitFor();
+  await game.waitFor();
   await page.getByRole('button', { name: 'Finance', exact: true }).click();
   await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
   await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
@@ -225,7 +225,7 @@ try {
 
   // 5. Progression & high-density portrait (702x1536) + landscape (800x366) check
   await page.getByRole('button', { name: 'Back', exact: true }).click();
-  await page.getByRole('button', { name: 'Progression', exact: true }).click();
+  await page.getByRole('button', { name: 'CHECKLIST', exact: true }).click();
   await page.getByRole('heading', { name: 'Company progression' }).waitFor();
   await page.screenshot({ path: `${outDir}/07_progression_390.png`, fullPage: true });
 
@@ -237,10 +237,10 @@ try {
   // 6. Reload & Resume verification
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 30000 });
+  await game.waitFor({timeout:30000});
   assert.equal(await page.getByRole('heading',{name:'CREATE COMPANY',exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:'Resume guest company',exact:true}).count(),0);
-  await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 20000 });
+  await game.waitFor({timeout:30000});
 
   assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
   assert.deepEqual(externalRequests, [], 'Unexpected external requests: ' + externalRequests.join('; '));
