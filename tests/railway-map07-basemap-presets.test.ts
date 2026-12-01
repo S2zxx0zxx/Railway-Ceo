@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { buildBasemapPreset, switchBasemapPaint, visibleBasemapLayerIds, type BasemapPresetOptions } from '../src/rail/map/basemap-presets';
+import {registerOfflineProtocols} from '../src/rail/map/pmtiles-adapter';
 import { buildOfflineMapStyle, validateOfflineStyleNoExternalUrls } from '../src/rail/map/style';
 
 const options: BasemapPresetOptions={
@@ -110,5 +111,29 @@ describe('MAP-07 presentation transition contract', () => {
   });
   it('rejects incorrect glyph path prefix without relaxing C04', () => {
     expect(() => buildBasemapPreset('standard',{...options,glyphsUrl:'offlinefont://fonts/{fontstack}/{range}.pbf'},policy)).toThrow('BASEMAP_OFFLINE_RESOURCE_REJECTED');
+  });
+});
+
+describe('MAP-07 strict glyph protocol',()=>{
+  const setup=(strictMissingRanges:boolean)=>{
+    const registrar={addProtocol(){},removeProtocol(){}};
+    class Protocol {add(){} async tile(){return {data:new Uint8Array()};}}
+    class Archive {constructor(_source:unknown){}}
+    return registerOfflineProtocols(registrar,Protocol,Archive,new Map(),{
+      ranges:new Map([['Inter Regular/0-255.pbf',new Uint8Array([1,2,3])],['Inter Regular/256-511.pbf',new Uint8Array()]]),
+      fallbackEmptyRange:new Uint8Array([4]),strictMissingRanges,
+    });
+  };
+  it('strict mode returns copied known range and rejects missing or empty bytes',async()=>{
+    const p=setup(true),url='offlinefont://Inter%20Regular/0-255.pbf';
+    const first=new Uint8Array((await p.loadOfflineFont({url})).data);first[0]=9;
+    expect([...new Uint8Array((await p.loadOfflineFont({url})).data)]).toEqual([1,2,3]);
+    for(const range of ['256-511','512-767'])await expect(p.loadOfflineFont({url:'offlinefont://Inter%20Regular/'+range+'.pbf'})).rejects.toThrow('OFFLINE_FONT_RANGE_MISSING');
+    p.dispose();
+  });
+  it('legacy caller retains explicit fallback and strict mode still rejects traversal',async()=>{
+    const p=setup(false);expect([...new Uint8Array((await p.loadOfflineFont({url:'offlinefont://Inter%20Regular/512-767.pbf'})).data)]).toEqual([4]);
+    const strict=setup(true);await expect(strict.loadOfflineFont({url:'offlinefont://../0-255.pbf'})).rejects.toThrow('FORBIDDEN_OFFLINE_FONT_URL');
+    p.dispose();strict.dispose();
   });
 });

@@ -4,6 +4,7 @@ on:
     paths:
       - 'src/rail/map/**'
       - 'src/ui/railway/BasemapPresetSelector.tsx'
+      - 'src/ui/railway/InstalledBasemapView.tsx'
       - 'tools/qa/map07/**'
       - 'tools/railway/run_map06_planetiler_fixture.py'
       - '.github/workflows/map-07-browser.yml'
@@ -14,9 +15,6 @@ jobs:
   browser:
     runs-on: ubuntu-latest
     timeout-minutes: 18
-    env:
-      C04_RENDERER_PKG: ${{ runner.temp }}/map07-renderer
-      MAP07_OUT: ${{ runner.temp }}/map07-output
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -26,6 +24,9 @@ jobs:
         with:
           distribution: temurin
           java-version: '25'
+      - run: |
+          echo "C04_RENDERER_PKG=$RUNNER_TEMP/map07-renderer" >> "$GITHUB_ENV"
+          echo "MAP07_OUT=$RUNNER_TEMP/map07-output" >> "$GITHUB_ENV"
       - run: npm ci --no-audit --no-fund
       - run: |
           sudo apt-get update -qq

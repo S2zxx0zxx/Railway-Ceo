@@ -52,10 +52,12 @@ try{
   await page.goto(origin);await page.waitForFunction(()=>window.map07?.ready||window.map07?.error,{},{timeout:30000});
   assert.equal(await page.evaluate(()=>window.map07.error),undefined);
   await page.getByRole('combobox',{name:'Map style'}).waitFor();
+  await page.evaluate(()=>window.map07.settle());
   const before=await page.evaluate(()=>window.map07.snapshot());
   await page.getByRole('combobox',{name:'Map style'}).selectOption('railway-focus');
   await page.evaluate(()=>window.map07.settle());
   assert.equal(await page.evaluate(()=>window.map07.snapshot()),before);
+  assert.equal(await page.getByRole('combobox',{name:'Map style'}).inputValue(),'railway-focus');
   await page.getByRole('combobox',{name:'Map style'}).selectOption('standard');
   await page.evaluate(()=>window.map07.settle());
   const samples=[],counts=[];
