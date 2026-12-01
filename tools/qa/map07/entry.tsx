@@ -47,7 +47,8 @@ async function boot(){
  renderer.setCompanyRoutes([{routeId:'fixture-route',name:'Fixture route',colorHex:'#059669',edgeIds:[edge.id],coordinates:edge.geometry}]);
  renderer.selectRoute('fixture-route');renderer.selectStation(station.id);
  renderer.setLayerGroupVisibility('places',false);
- const root=createRoot(document.querySelector('#selector')!);root.render(React.createElement(BasemapPresetSelector,{renderer}));
+ let switchMetrics:unknown=null;
+ const root=createRoot(document.querySelector('#selector')!);root.render(React.createElement(BasemapPresetSelector,{renderer,onSwitch:metrics=>{switchMetrics=metrics;}}));
  const idle=()=>new Promise<void>((resolve,reject)=>{const timer=setTimeout(()=>reject(Error('map idle timeout')),15000);map.once('idle',()=>{clearTimeout(timer);resolve();});map.triggerRepaint();});
  const snapshot=()=>JSON.stringify({follow:renderer.followingTrainId,center:map.getCenter().toArray(),zoom:map.getZoom(),bearing:map.getBearing(),pitch:map.getPitch(),
   graph:graph.graphSha256,station:renderer.selectedStationId,route:renderer.selectedRouteId,train:renderer.selectedTrainId,
@@ -56,7 +57,7 @@ async function boot(){
  const frames=async(n:number)=>{const values:number[]=[];let last=performance.now();for(let i=0;i<n;i++){const now=await new Promise<number>(r=>requestAnimationFrame(r));values.push(now-last);last=now;}return values;};
  w.map07={ready:true,errors,events,missingDenied,archiveSha256:tile.pmtilesSha256,graphSha256:graph.graphSha256,
   async zoom(z:number){renderer.resize();map.jumpTo({zoom:z,bearing:12,pitch:15});await idle();},
-  snapshot,async settle(){await idle();},async switchTo(p:'standard'|'railway-focus'){const before=snapshot();const t=performance.now();const m=renderer.setBasemapPreset(p);await idle();const elapsedMs=performance.now()-t;if(snapshot()!==before)throw Error('camera/overlay parity failed');return {...m,settledMs:elapsedMs};},
+  snapshot,preset:()=>renderer.basemapPreset,metrics:()=>switchMetrics,async settle(){await idle();},async switchTo(p:'standard'|'railway-focus'){const before=snapshot();const t=performance.now();const m=renderer.setBasemapPreset(p);await idle();const elapsedMs=performance.now()-t;if(snapshot()!==before)throw Error('camera/overlay parity failed');return {...m,settledMs:elapsedMs};},
   async frames(n:number){return frames(n);},telemetry:()=>source.getTelemetry(),
   rendered:()=>({rail:map.queryRenderedFeatures({layers:['c03-civilian-rail-core']}).length,stations:map.queryRenderedFeatures({layers:['c03-station-markers']}).length,context:map.queryRenderedFeatures({layers:['basemap-rail-pmtiles-context']}).length}),
   memory:()=> (performance as any).memory?.usedJSHeapSize??null,

@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
 import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
+import {execFileSync} from 'node:child_process';
 import {cpSync,readFileSync,writeFileSync,mkdirSync,readdirSync,statSync} from 'node:fs';
 import path from 'node:path';
 import assert from 'node:assert/strict';
@@ -12,12 +13,39 @@ const nodes=path.join(pkg,'node_modules'),assets=path.join(root,'verification/ra
 mkdirSync(out,{recursive:true});cpSync(assets,path.join(out,'assets'),{recursive:true});
 const sha=b=>createHash('sha256').update(b).digest('hex');
 const licenses=path.join(out,'licenses');mkdirSync(licenses,{recursive:true});
-for(const name of ['maplibre-gl','pmtiles','@fontsource/inter','pbf','@mapbox/tiny-sdf']){
- const dir=path.join(nodes,name),file=readdirSync(dir).find(x=>/^licen[cs]e(?:\.|$)/i.test(x));
- assert.ok(file,'missing license '+name);
- const text=readFileSync(path.join(dir,file));assert.ok(text.length>100,'empty license '+name);
- writeFileSync(path.join(licenses,name.replaceAll('/','_')+'.txt'),text);
+const qaLock=JSON.parse(readFileSync(path.join(pkg,'package-lock.json'),'utf8')),licenseEvidence=[];
+async function upstreamPmtilesLicense(installed,locked){
+ // npm package omits monorepo LICENSE. Resolve only the published exact version's source commit.
+ const meta=JSON.parse(execFileSync('npm',['view','pmtiles@4.5.0','--json'],{encoding:'utf8',timeout:30000}));
+ assert.equal(installed.version,'4.5.0');assert.equal(meta.version,installed.version);
+ assert.equal(installed.license,'BSD-3-Clause');assert.equal(meta.license,installed.license);
+ assert.equal(meta.dist.integrity,locked.integrity,'registry tarball integrity mismatch');
+ assert.match(meta.gitHead??'',/^[a-f0-9]{40}$/,'missing immutable npm source commit');
+ const base='https://raw.githubusercontent.com/protomaps/PMTiles/'+meta.gitHead+'/';
+ async function get(file){
+  const r=await fetch(base+file,{redirect:'error',signal:AbortSignal.timeout(30000)});
+  assert.ok(r.ok,'upstream '+file+' HTTP '+r.status);return Buffer.from(await r.arrayBuffer());
+ }
+ const sourceManifest=JSON.parse((await get('js/package.json')).toString('utf8'));
+ assert.equal(sourceManifest.name,'pmtiles');assert.equal(sourceManifest.version,installed.version);assert.equal(sourceManifest.license,installed.license);
+ const text=await get('LICENSE'),str=text.toString('utf8');
+ for(const marker of ['Protomaps','Redistributions of source code','Redistributions in binary form','Neither the name','THIS SOFTWARE IS PROVIDED'])assert.ok(str.includes(marker),'invalid upstream license: '+marker);
+ return {text,source:base+'LICENSE',gitHead:meta.gitHead,sourceManifestSha256:sha(JSON.stringify(sourceManifest))};
 }
+for(const name of ['maplibre-gl','pmtiles','@fontsource/inter','pbf','@mapbox/tiny-sdf','fflate']){
+ const dir=path.join(nodes,name),file=readdirSync(dir).find(x=>/^(licen[cs]e|copying|ofl)(?:\.|$)/i.test(x));
+ const installed=JSON.parse(readFileSync(path.join(dir,'package.json'),'utf8')),locked=qaLock.packages['node_modules/'+name];
+ assert.equal(installed.version,locked.version);assert.equal(installed.license,locked.license);
+ let evidence;
+ if(file)evidence={text:readFileSync(path.join(dir,file)),source:'npm:'+name+'@'+installed.version+'/'+file};
+ else if(name==='pmtiles')evidence=await upstreamPmtilesLicense(installed,locked);
+ else throw Error('missing license '+name);
+ const {text,...provenance}=evidence;assert.ok(text.length>100,'empty license '+name);
+ const filename=name.replaceAll('/','_')+'.txt';
+ writeFileSync(path.join(licenses,filename),text);
+ licenseEvidence.push({name,version:installed.version,license:installed.license,integrity:locked.integrity,file:'licenses/'+filename,bytes:text.length,sha256:sha(text),...provenance});
+}
+writeFileSync(path.join(out,'license-evidence.json'),JSON.stringify(licenseEvidence,null,2));
 const manifest=JSON.parse(readFileSync('verification/railway/c04-fix-01/C04_ASSET_LICENSE_MANIFEST.json','utf8'));
 for(const entry of [...manifest.fonts,...manifest.sprites]){
  const data=readFileSync(path.join(out,entry.file));
@@ -61,16 +89,30 @@ try{
   await page.getByRole('combobox',{name:'Map style'}).selectOption('standard');
   await page.evaluate(()=>window.map07.settle());
   const samples=[],counts=[];
+  const select=page.getByRole('combobox',{name:'Map style'});
+  async function switchViaUI(preset){
+   const before=await page.evaluate(()=>window.map07.snapshot()),start=performance.now();
+   await select.selectOption(preset);
+   await page.evaluate(()=>window.map07.settle());
+   assert.equal(await page.evaluate(()=>window.map07.preset()),preset);
+   assert.equal(await select.inputValue(),preset);
+   assert.equal(await page.evaluate(()=>window.map07.snapshot()),before);
+   const m=await page.evaluate(()=>window.map07.metrics());
+   assert.ok(m&&m.changedProperties>0,'no actual paint change');
+   return {...m,uiSettledMs:performance.now()-start};
+  }
+  // Start focus so that all twelve screenshot transitions are genuine changes.
+  await select.selectOption('railway-focus');await page.evaluate(()=>window.map07.settle());
   for(const z of [12,13,14]){
    await page.evaluate(z=>window.map07.zoom(z),z);
    for(const preset of ['standard','railway-focus']){
-    samples.push(await page.evaluate(p=>window.map07.switchTo(p),preset));
+    samples.push(await switchViaUI(preset));
     const f=path.join(out,view.name+'-z'+z+'-'+preset+'.png');await page.screenshot({path:f});screenshots.push({file:path.basename(f),sha256:sha(readFileSync(f))});
    }
    counts.push({zoom:z,...await page.evaluate(()=>window.map07.rendered())});
   }
   const initialHeap=await page.evaluate(()=>window.map07.memory());
-  for(let i=0;i<20;i++)samples.push(await page.evaluate(p=>window.map07.switchTo(p),i%2?'railway-focus':'standard'));
+  for(let i=0;i<20;i++)samples.push(await switchViaUI(i%2?'railway-focus':'standard'));
   const result=await page.evaluate(async()=>({errors:window.map07.errors,archiveSha256:window.map07.archiveSha256,graphSha256:window.map07.graphSha256,missingDenied:window.map07.missingDenied,telemetry:window.map07.telemetry(),framesMs:await window.map07.frames(36),heap:window.map07.memory(),attribution:window.map07.attribution()}));
   assert.deepEqual(external,[]);assert.deepEqual(failed,[]);assert.deepEqual(errors,[]);assert.deepEqual(result.errors,[]);assert.ok(result.missingDenied);
   assert.ok(result.attribution.includes('Synthetic'));assert.ok(counts.some(c=>c.rail>0&&c.stations>0&&c.context>0),'no real rendered rail/stations/context');

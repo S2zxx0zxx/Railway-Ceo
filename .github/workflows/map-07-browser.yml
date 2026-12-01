@@ -54,3 +54,4 @@ jobs:
             ${{ runner.temp }}/map07-output/*.png
             ${{ runner.temp }}/map07-output/fixture.pmtiles
             ${{ runner.temp }}/map07-output/licenses/
+            ${{ runner.temp }}/map07-output/assets/
