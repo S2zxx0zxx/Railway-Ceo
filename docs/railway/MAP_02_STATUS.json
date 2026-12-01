@@ -1,0 +1,31 @@
+{
+  "schemaVersion": 1,
+  "task": "MAP-02",
+  "status": "SYNTHETIC_IMPLEMENTED_REAL_BLOCKED",
+  "base": "a26548969b3e3b7f1c3056099926ae3a137942b9",
+  "sourceRegistry": "docs/railway/INDIA_RAIL_SOURCE_REGISTRY.json",
+  "priorAcceptance": "docs/railway/MAP_01_ACCEPTANCE.json",
+  "synthetic": {
+    "module": "tools/railway/india_rail_screening_contract.py",
+    "tests": "tools/railway/test_india_rail_screening_contract.py",
+    "verification": "CI_PENDING",
+    "fixtureLimit": 10000,
+    "realInputSupported": false
+  },
+  "actual": {
+    "started": false,
+    "outputCreated": false,
+    "realDataBuildAllowed": false,
+    "releaseAllowed": false,
+    "blockers": [
+      "private India-only execution environment and current local preflight evidence",
+      "reviewed territory and civilian eligibility",
+      "applicable self-certification determination",
+      "actual source adapter and reference reconciliation after clearance"
+    ]
+  },
+  "next": {
+    "id": "MAP-03",
+    "status": "NOT_STARTED_DEPENDENCY_BLOCKED"
+  }
+}
