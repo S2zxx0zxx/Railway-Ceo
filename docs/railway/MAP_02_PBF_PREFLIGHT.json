@@ -25,7 +25,12 @@
     "upstreamByteRangesCompared": 5,
     "upstreamByteRangesMatched": 5,
     "rangeChecksDoNotOverrideChecksumFailure": true,
-    "fullStructuralInventory": "PENDING"
+    "fullStructuralInventory": "FAIL",
+    "structuralReadError": "failed to uncompress data: buffer error",
+    "nodesReadBeforeFailure": 116152000,
+    "waysReadBeforeFailure": 0,
+    "relationsReadBeforeFailure": 0,
+    "structuralReadSeconds": 460.4
   },
   "policy": {
     "realDataBuildAllowed": false,
@@ -40,5 +45,5 @@
       "https://dst.gov.in/news/list-featuresinstallations-and-their-sensitive-attributes-reference-guidelines-acquiring-and"
     ]
   },
-  "nextAction": "Resolve the dated source checksum discrepancy and complete the private civilian scope preflight before retaining geographic output; do not advance to MAP-03."
+  "nextAction": "Verify a complete replacement source against the dated upstream checksum, then complete the private civilian scope preflight before retaining geographic output; do not advance to MAP-03."
 }
