@@ -241,24 +241,35 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
     if shutil.disk_usage(output_dir).free < 5 * 1024**3:
         raise OSError("At least 5 GiB free private workspace required")
     pf = CivilianRailPrefilter.from_file(str(policy))
+    output = output_dir / "railway_only.jsonl"
+    report = output_dir / "map02_private_manifest.json"
+    if output.exists() or report.exists():
+        if not (output.is_file() and report.is_file()):
+            raise ValueError("Incomplete prior output preserved for manual recovery")
+        prior = json.loads(report.read_text(encoding="utf-8"))
+        if (prior.get("sourceSha256") != source_sha or
+                prior.get("policySha256") != sha256(policy) or
+                prior.get("territoryComponentHashes") != manifest["componentHashes"] or
+                prior.get("outputSha256") != sha256(output)):
+            raise ValueError("Prior output or manifest changed; refusing overwrite")
+        return prior
     db_path = output_dir / "map02_stage.sqlite"
-    if db_path.exists():
-        # Deterministic restart: discard only this reproducible scratch database.
-        db_path.unlink()
     counts: Counter[str] = Counter()
     with closing(sqlite3.connect(db_path)) as db:
         db.execute("PRAGMA journal_mode=WAL")
         db.execute("PRAGMA synchronous=FULL")
         for table in ("station_candidates", "way_candidates", "relation_candidates", "approved_nodes", "approved_ways", "approved_relations"):
+            db.execute(f"DROP TABLE IF EXISTS {table}")
             db.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY,payload TEXT NOT NULL,conflicted INTEGER NOT NULL)")
         for table in ("needed_nodes", "output_nodes"):
+            db.execute(f"DROP TABLE IF EXISTS {table}")
             db.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY)")
+        db.commit()
         _stage_candidates(source, pf, db, counts)
         _resolve_nodes(source, territory, pf, db, counts)
         _resolve_ways(territory, pf, db, counts)
         _resolve_relations(pf, db, counts)
         _verify_output_closure(db)
-        output = output_dir / "railway_only.jsonl"
         output_sha, output_bytes, output_count = _write_output(db, output)
     result = {
         "schemaVersion": 1, "sourceSha256": source_sha, "policySha256": sha256(policy),
@@ -268,7 +279,6 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
         "odblAttribution": "© OpenStreetMap contributors (ODbL 1.0)",
         "civilianEligibilityIndependentlyVerified": False, "map02Accepted": False,
     }
-    report = output_dir / "map02_private_manifest.json"
     fd, temp = tempfile.mkstemp(dir=output_dir, prefix="manifest-", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as stream:
         json.dump(result, stream, indent=2); stream.write("\n"); stream.flush(); os.fsync(stream.fileno())
