@@ -47,6 +47,8 @@ function offline(): Plugin {
     async closeBundle() {
       const { writeRailwayNotices } = await import('./scripts/railway-r51-notices.mjs');
       if (privatePlay) {
+        const { verifyLoadingAssets } = await import('./tools/private-play/loading-assets.mjs');
+        await verifyLoadingAssets(privateAssetsDir);
         const artSrc = resolve(privateAssetsDir, 'art');
         const brandSrc = resolve(privateAssetsDir, 'branding');
         const artDest = resolve(out, 'railway-art');

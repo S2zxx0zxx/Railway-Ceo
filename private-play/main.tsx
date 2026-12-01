@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GuestSession } from '../src/rail/guest';
 import { initRailwayPwa } from '../src/rail/guest/pwa';
+import { decodeArtManifest } from '../src/rail/catalog/artwork';
 import {
   createIndianPlayableScenario,
   INDIAN_HUB_CHOICES,
@@ -52,7 +53,15 @@ function loadChoice(): SavedChoice {
   };
 }
 
-function PrivatePlayApp({ onMounted }: { onMounted: () => void }) {
+type StartupStage = 'session' | 'save-check';
+type EntryStatus = 'absent' | 'present' | 'incomplete';
+interface PrivateStartupProps {
+  onStage: (stage: StartupStage) => void;
+  onReady: () => void;
+  onError: (error: unknown) => void;
+}
+
+function PrivatePlayApp({ onStage, onReady, onError }: PrivateStartupProps) {
   const [choice, setChoice] = useState<SavedChoice>(() => loadChoice());
   const [scenario, setScenario] = useState<Awaited<ReturnType<typeof createIndianPlayableScenario>> | null>(null);
   const [builtKey, setBuiltKey] = useState('');
@@ -60,18 +69,43 @@ function PrivatePlayApp({ onMounted }: { onMounted: () => void }) {
   const [artManifest, setArtManifest] = useState<unknown>(null);
   const [bootError, setBootError] = useState('');
   const sessionRef = useRef<GuestSession | null>(null);
+  const [entryStatus, setEntryStatus] = useState<EntryStatus | null>(null);
+  const [starterVisualReady, setStarterVisualReady] = useState(false);
+  const startupFinished = useRef(false);
+  const onEntryReady = useCallback((status: EntryStatus) => {
+    onStage('save-check');
+    setEntryStatus(status);
+  }, [onStage]);
+  const onStarterVisualReady = useCallback(() => setStarterVisualReady(true), []);
 
   const keyFor = (c: SavedChoice) => JSON.stringify([c.companyName, c.difficulty, c.baseStationId, c.starterModelId, c.seed]);
 
-  useEffect(() => { onMounted(); }, [onMounted]);
-
   useEffect(() => {
-    void initRailwayPwa(setPwa).catch(e => setBootError(String(e)));
+    let alive = true;
+    // Offline cache registration remains background work; it is not fabricated into the percentage.
+    void initRailwayPwa(setPwa).catch(e => { if (alive) setBootError(String(e)); });
     void fetch('./private-art-manifest.json')
-      .then(r => (r.ok ? r.json() : null))
-      .then(m => { if (m) setArtManifest(m); })
-      .catch(() => {});
-  }, []);
+      .then(r => { if (!r.ok) throw Error('Private art manifest unavailable'); return r.json(); })
+      .then(m => { const checked = decodeArtManifest(m); if (alive) setArtManifest(checked); })
+      .catch(e => { if (alive) onError(e); });
+    return () => { alive = false; };
+  }, [onError]);
+
+  // The first shell is committed only after the real save check. Wait for its visible
+  // hero and selected starter visual (verified image or honest fallback), not all 18 models.
+  useEffect(() => {
+    if (startupFinished.current || !scenario || !artManifest || !entryStatus ||
+        (entryStatus === 'absent' && !starterVisualReady)) return;
+    let live = true;
+    void (async () => {
+      const hero = document.querySelector<HTMLImageElement>('#root .rf-hero img');
+      if (hero) await hero.decode();
+      if (!live || startupFinished.current) return;
+      startupFinished.current = true;
+      onReady();
+    })().catch(e => { if (live) onError(e); });
+    return () => { live = false; };
+  }, [scenario, artManifest, entryStatus, starterVisualReady, onReady, onError]);
 
   useEffect(() => {
     let alive = true;
@@ -88,8 +122,9 @@ function PrivatePlayApp({ onMounted }: { onMounted: () => void }) {
         sessionRef.current = sc.session;
         setScenario(sc);
         setBuiltKey(keyFor(choice));
+        onStage('session');
       } catch (e) {
-        if (alive) setBootError(e instanceof Error ? e.message : String(e));
+        if (alive) onError(e);
       }
     };
     void init();
@@ -186,7 +221,7 @@ function PrivatePlayApp({ onMounted }: { onMounted: () => void }) {
 
       {starterRef && (
         <div style={{ marginTop: 10 }}>
-          <ModelArtwork key={choice.starterModelId} reference={starterRef} name={choice.starterModelId} />
+          <ModelArtwork key={choice.starterModelId} reference={starterRef} name={choice.starterModelId} onVisualReady={artManifest ? onStarterVisualReady : undefined} />
         </div>
       )}
     </section>
@@ -208,17 +243,18 @@ function PrivatePlayApp({ onMounted }: { onMounted: () => void }) {
         heroImageUrl="./branding/splash.webp"
         privateSetupPanel={setupPanel}
         onPreparePrivateStart={prepareStart}
+        onPrivateEntryReady={onEntryReady}
         {...pwa}
       />
     </PrivateArtManifestContext.Provider>
   );
 }
 
-export function mountPrivatePlay(onMounted: () => void, onError: (error: unknown) => void) {
+export function mountPrivatePlay(onStage: PrivateStartupProps['onStage'], onReady: PrivateStartupProps['onReady'], onError: PrivateStartupProps['onError']) {
   createRoot(document.getElementById('root')!, {
     onUncaughtError(error, info) {
       console.error(error, info);
       onError(error);
     },
-  }).render(<PrivatePlayApp onMounted={onMounted} />);
+  }).render(<PrivatePlayApp onStage={onStage} onReady={onReady} onError={onError} />);
 }
