@@ -72,3 +72,21 @@ def test_real_intake_gate_precedes_source_read(tmp_path: Path) -> None:
         pass
     else:
         raise AssertionError("Unverified C01 and certification gate was bypassed")
+
+
+def test_exclusion_wins_duplicate_way_identity(tmp_path: Path) -> None:
+    xml = tmp_path / "synthetic_duplicate.osm"
+    xml.write_text("""<osm version="0.6" generator="synthetic-duplicate">
+      <node id="1" lat="22" lon="88"/><node id="2" lat="23" lon="88"/>
+      <way id="7"><nd ref="1"/><nd ref="2"/><tag k="railway" v="rail"/></way>
+      <way id="7"><nd ref="1"/><nd ref="2"/><tag k="railway" v="rail"/><tag k="access" v="private"/></way>
+    </osm>""")
+    policy = ROOT / "verification" / "railway" / "c04-fix-01" / "C02_CIVILIAN_RAIL_EXTRACTION_POLICY.json"
+    with closing(sqlite3.connect(tmp_path / "stage.sqlite")) as db:
+        for table in ("station_candidates", "way_candidates", "relation_candidates"):
+            db.execute(f"CREATE TABLE {table}(id INTEGER PRIMARY KEY,payload TEXT NOT NULL,conflicted INTEGER NOT NULL)")
+        db.execute("CREATE TABLE needed_nodes(id INTEGER PRIMARY KEY)")
+        counts = Counter()
+        _stage_candidates(xml, CivilianRailPrefilter.from_file(str(policy)), db, counts)
+        assert db.execute("SELECT conflicted FROM way_candidates WHERE id=7").fetchone() == (1,)
+        assert counts["QUARANTINE_EXCLUSION_WINS_DUPLICATE_IDENTITY"] == 1

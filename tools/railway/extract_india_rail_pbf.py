@@ -36,7 +36,8 @@ class Membership:
         self.db, self.table = db, table
 
     def __contains__(self, value: int) -> bool:
-        return self.db.execute(f"SELECT 1 FROM {self.table} WHERE id=?", (value,)).fetchone() is not None
+        condition = "" if self.table in ("output_nodes", "needed_nodes") else " AND conflicted=0"
+        return self.db.execute(f"SELECT 1 FROM {self.table} WHERE id=?{condition}", (value,)).fetchone() is not None
 
 
 def sha256(path: Path) -> str:
@@ -74,6 +75,7 @@ def _stage_candidates(path: Path, pf: CivilianRailPrefilter, db: sqlite3.Connect
     processor = osmium.FileProcessor(str(path), entities=osmium.osm.NODE | osmium.osm.WAY | osmium.osm.RELATION)
     processor.with_filter(osmium.filter.KeyFilter("railway", "public_transport").enable_for(osmium.osm.NODE | osmium.osm.WAY))
     processor.with_filter(osmium.filter.KeyFilter("type", "railway", "public_transport").enable_for(osmium.osm.RELATION))
+    excluded_identities: set[tuple[str, int]] = set()
     for obj in processor:
         kind = "node" if isinstance(obj, osmium.osm.Node) else ("way" if isinstance(obj, osmium.osm.Way) else "relation")
         cats = candidate_categories(kind, obj.tags)
@@ -82,7 +84,14 @@ def _stage_candidates(path: Path, pf: CivilianRailPrefilter, db: sqlite3.Connect
         counts[f"candidate_{kind}"] += 1
         reason = screen_tags(pf, kind, obj.tags)
         if reason != "TAG_SCREEN_ONLY_REFERENCE_AND_TERRITORY_UNVERIFIED":
+            excluded_identities.add((kind, int(obj.id)))
+            table = {"node": "station_candidates", "way": "way_candidates", "relation": "relation_candidates"}[kind]
+            if db.execute(f"UPDATE {table} SET conflicted=1 WHERE id=?", (obj.id,)).rowcount:
+                counts["QUARANTINE_EXCLUSION_WINS_DUPLICATE_IDENTITY"] += 1
             counts[reason] += 1
+            continue
+        if (kind, int(obj.id)) in excluded_identities:
+            counts["QUARANTINE_EXCLUSION_WINS_DUPLICATE_IDENTITY"] += 1
             continue
         # Only minimum-necessary, tag-screened candidate references enter private staging.
         retained_keys = set(pf._track_cfg["retainedTags"]) | set(pf._station_cfg["retainedTags"]) | set(pf._rel_cfg["retainedTags"])
@@ -111,12 +120,17 @@ def _resolve_nodes(path: Path, territory, pf: CivilianRailPrefilter, db: sqlite3
     ids = (row[0] for row in db.execute("SELECT id FROM needed_nodes UNION SELECT id FROM station_candidates ORDER BY id"))
     processor = osmium.FileProcessor(str(path), entities=osmium.osm.NODE)
     processor.with_filter(osmium.filter.IdFilter(ids).enable_for(osmium.osm.NODE))
+    excluded_nodes: set[int] = set()
     for obj in processor:
+        if obj.id in excluded_nodes:
+            continue
         candidate = db.execute("SELECT payload,conflicted FROM station_candidates WHERE id=?", (obj.id,)).fetchone()
         if candidate and candidate[1]:
             counts["QUARANTINE_CONFLICTING_STATION_IDENTITY"] += 1
             continue
         if not obj.location.valid():
+            excluded_nodes.add(int(obj.id))
+            db.execute("UPDATE approved_nodes SET conflicted=1 WHERE id=?", (obj.id,))
             counts["REJECT_INVALID_COORDINATE"] += 1
             continue
         # Geometry nodes carry no source tags into output. Existing C02 policy
@@ -125,9 +139,13 @@ def _resolve_nodes(path: Path, territory, pf: CivilianRailPrefilter, db: sqlite3
                   "lon": float(obj.location.lon), "tags": {tag.k: tag.v for tag in obj.tags}}
         reason, cleaned = pf.evaluate_record(record)
         if cleaned is None:
+            excluded_nodes.add(int(obj.id))
+            db.execute("UPDATE approved_nodes SET conflicted=1 WHERE id=?", (obj.id,))
             counts[reason] += 1
             continue
         if not strictly_inside(territory, [(cleaned["lon"], cleaned["lat"])]):
+            excluded_nodes.add(int(obj.id))
+            db.execute("UPDATE approved_nodes SET conflicted=1 WHERE id=?", (obj.id,))
             counts["QUARANTINE_OUTSIDE_REVIEWED_TERRITORY"] += 1
             continue
         if reason == "ALLOW_CIVILIAN_STATION":
@@ -151,7 +169,7 @@ def _resolve_ways(territory, pf: CivilianRailPrefilter, db: sqlite3.Connection, 
         refs = cleaned["node_refs"]
         points = []
         for nid in refs:
-            node = json.loads(db.execute("SELECT payload FROM approved_nodes WHERE id=?", (nid,)).fetchone()[0])
+            node = json.loads(db.execute("SELECT payload FROM approved_nodes WHERE id=? AND conflicted=0", (nid,)).fetchone()[0])
             points.append((node["lon"], node["lat"]))
         if not strictly_inside(territory, points):
             counts["QUARANTINE_OUTSIDE_REVIEWED_TERRITORY"] += 1
@@ -205,7 +223,7 @@ def _write_output(db: sqlite3.Connection, output: Path) -> tuple[str, int, int]:
     tmp = output.with_suffix(output.suffix + ".tmp")
     count = 0
     with tmp.open("w", encoding="utf-8", newline="\n") as stream:
-        for (payload,) in db.execute("SELECT payload FROM approved_nodes WHERE id IN (SELECT id FROM output_nodes) OR id IN (SELECT id FROM station_candidates) ORDER BY id"):
+        for (payload,) in db.execute("SELECT payload FROM approved_nodes WHERE conflicted=0 AND (id IN (SELECT id FROM output_nodes) OR id IN (SELECT id FROM station_candidates WHERE conflicted=0)) ORDER BY id"):
             stream.write(payload + "\n"); count += 1
         for table in ("approved_ways", "approved_relations"):
             for (payload,) in db.execute(f"SELECT payload FROM {table} ORDER BY id"):
