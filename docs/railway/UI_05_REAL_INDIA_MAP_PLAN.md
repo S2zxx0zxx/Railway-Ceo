@@ -10,7 +10,7 @@ Use GeoPackage as immutable master; GeoJSON is independent format parity check, 
 
 | ID | Deliverable | State | Gate |
 |---|---|---|---|
-| MAP-01 | Source registry, exact immutable archive verifier | IMPLEMENTED_UNVERIFIED | Run both archive identities and synthetic rejection tests |
+| MAP-01 | Source registry, exact immutable archive verifier | IDENTITY_VERIFIED | Both archive identities PASS; 4/4 focused local tests PASS; real-data approval unchanged |
 | MAP-02 | Local policy screening, deduplication, exclusion accounting | BLOCKED | C01/C02 local-only policy, territory and civilian scope evidence |
 | MAP-03 | Normalized station index, aliases, stable IDs, anchors | BLOCKED | MAP-02; no guessed station or metro mapping |
 | MAP-04 | Verified topology and turn rules | BLOCKED | MAP-02; authoritative way/node references and grade separation |
@@ -39,3 +39,8 @@ C01_C02_LOCAL_DATA_POLICY.json retains realPbfProcessingAllowed=false and releas
 ## Recovery
 
 Continue PR #9 feat/ui-05-map-first-gameplay from verified HEAD; read this plan, source registry, UI_05_MAP_FIRST_GAMEPLAY.md and existing F03 policy. Reconcile actual CI and source verification; use this ledger, not unsupported memory assertions. Remaining UI-01–04 deferred station, language, starter calibration and security items remain open.
+
+## Verified MAP-01 checkpoint
+Both owner archives passed streaming SHA-256, exact member inventory, member sizes and metadata/config hash checks. Four synthetic Python unittest cases passed (identity, changed archive, unexpected member, changed metadata). Local Python verifier, tests and registry Git blob identities match the committed files. This is metadata-only verification, not a topology or production gate. New viewport junction parity tests compare indexed endpoints with full graph scan on synthetic graphs; CI evidence pending. No raw geographic files are tracked.
+
+Field adoption: preserve original feature ID and source/snapshot for versioning and attribution; use name/name_en/name_latin for searchable station aliases; railway selects reviewed rail/station candidates; layer only flags potential grade separation (not proof of topology); operator_type, address fields and source only retain where necessary, reviewed and permitted, not blanket display or routing authority. Empty elevation stays unknown. Administrative tags from export do not establish legal boundary authority. Deduplicate exact records, then resolve station groups separately. Additional actual node references and compatibility data must be reconciled before route admission; reuse historical C03 topology and station attachment implementations after verification, not coordinate snapping.

@@ -19,6 +19,7 @@ import {
   type MapLayerGroup,
 } from './contracts';
 import { verifyGraphTilesBundleMatch } from './pmtiles-adapter';
+import { visibleJunctionFeatures } from './viewport-junctions';
 import { LAYER_GROUP_MAP, RAILWAY_CEO_STYLE_VERSION, buildOfflineMapStyle, validateOfflineStyleNoExternalUrls } from './style';
 
 export interface MapLibreGeoJsonSourceLike {
@@ -337,33 +338,7 @@ export class RailwayMapRenderer {
     this.#map.getSource('c03-rail-network')?.setData(bundle.edges);
     this.#map.getSource('c03-stations')?.setData(bundle.stations);
 
-    // Emit junction node indicators in viewport (degree in+out >= 3)
-    const jFeatures: unknown[] = [];
-    // Every incident edge of a visible junction intersects this viewport.
-    // Use the already indexed visible edge endpoints instead of scanning the national graph.
-    const endpointIds = new Set<string>();
-    for (const feature of bundle.edges.features) {
-      endpointIds.add(feature.properties.from);
-      endpointIds.add(feature.properties.to);
-    }
-    for (const id of [...endpointIds].sort()) {
-      const node = this.#graph.node(id);
-      const [lon, lat] = node.coordinates;
-      if (lon >= bbox[0] && lon <= bbox[2] && lat >= bbox[1] && lat <= bbox[3]) {
-        const deg = new Set([
-          ...this.#graph.outgoing(node.id).map((e) => e.to),
-          ...this.#graph.incoming(node.id).map((e) => e.from),
-        ]).size;
-        if (deg >= 3) {
-          jFeatures.push({
-            type: 'Feature',
-            id: node.id,
-            geometry: { type: 'Point', coordinates: node.coordinates },
-            properties: { id: node.id, degree: deg },
-          });
-        }
-      }
-    }
+    const jFeatures = visibleJunctionFeatures(this.#graph, bbox, bundle.edges.features);
     this.#map.getSource('c03-junctions')?.setData({ type: 'FeatureCollection', features: jFeatures });
     return { edgeCount: bundle.edges.features.length, stationCount: bundle.stations.features.length, zoom };
   }
