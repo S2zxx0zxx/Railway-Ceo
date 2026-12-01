@@ -252,8 +252,15 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
         raise ValueError("Source checksum mismatch")
     manifest = json.loads(territory_manifest.read_text(encoding="utf-8"))
     if not (manifest.get("reviewed") is True and manifest.get("rightsVerified") is True
-            and manifest.get("source") == "Survey of India"):
+            and manifest.get("source") == "Survey of India"
+            and manifest.get("sourceUrl")
+            and manifest.get("archivePath")
+            and manifest.get("archiveSha256")):
         raise ValueError("Reviewed SoI territory and rights manifest required")
+    archive = Path(manifest["archivePath"])
+    assert_workspace_private_and_non_sync(str(archive.parent))
+    if not archive.is_file() or sha256(archive) != manifest["archiveSha256"].lower():
+        raise ValueError("Official territory download archive missing or changed")
     territory = load_verified_territory(territory_shp, manifest["componentHashes"])
     output_dir.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(output_dir).free < 5 * 1024**3:
