@@ -23,7 +23,7 @@ import osmium
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "verification" / "railway" / "c04-fix-01"))
 from c02_rail_prefilter import CivilianRailPrefilter  # noqa: E402
-from c02_streaming_pipeline import assert_workspace_private_and_non_sync  # noqa: E402
+from c02_streaming_pipeline import assert_real_data_intake_allowed, assert_workspace_private_and_non_sync  # noqa: E402
 from audit_india_pbf_candidates import candidate_categories  # noqa: E402
 from audit_india_pbf_policy import screen_tags  # noqa: E402
 from india_rail_territory import load_verified_territory, strictly_inside  # noqa: E402
@@ -216,7 +216,16 @@ def _write_output(db: sqlite3.Connection, output: Path) -> tuple[str, int, int]:
 
 
 def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
-            territory_manifest: Path, output_dir: Path) -> dict:
+            territory_manifest: Path, compliance_manifest: Path, output_dir: Path) -> dict:
+    assert_workspace_private_and_non_sync(str(compliance_manifest.parent))
+    compliance = json.loads(compliance_manifest.read_text(encoding="utf-8"))
+    assert_real_data_intake_allowed(
+        str(source), str(output_dir),
+        compliance_gate_cleared=compliance.get("complianceGateCleared") is True,
+        coordinator_c01_accepted=compliance.get("coordinatorC01Accepted") is True,
+        self_certification_verified=compliance.get("selfCertificationVerified") is True,
+        safe_civilian_scope_approved=compliance.get("safeCivilianScopeApproved") is True,
+    )
     assert_workspace_private_and_non_sync(str(output_dir))
     assert_workspace_private_and_non_sync(str(source.parent))
     assert_workspace_private_and_non_sync(str(territory_shp.parent))
@@ -273,10 +282,11 @@ def main() -> None:
     p.add_argument("--policy", type=Path, required=True)
     p.add_argument("--territory-shp", type=Path, required=True)
     p.add_argument("--territory-manifest", type=Path, required=True)
+    p.add_argument("--compliance-manifest", type=Path, required=True)
     p.add_argument("--output-dir", type=Path, required=True)
     a = p.parse_args()
     print(json.dumps(extract(a.source, a.sha256, a.policy, a.territory_shp,
-                             a.territory_manifest, a.output_dir), indent=2))
+                             a.territory_manifest, a.compliance_manifest, a.output_dir), indent=2))
 
 
 if __name__ == "__main__":

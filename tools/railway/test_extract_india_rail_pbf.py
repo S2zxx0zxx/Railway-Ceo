@@ -10,9 +10,10 @@ import shapefile
 
 from extract_india_rail_pbf import (
     CivilianRailPrefilter, ROOT, _resolve_nodes, _resolve_relations,
-    _resolve_ways, _stage_candidates, _verify_output_closure, _write_output,
+    _resolve_ways, _stage_candidates, _verify_output_closure, _write_output, extract,
 )
 from india_rail_territory import TerritoryError, load_verified_territory, strictly_inside
+from c02_streaming_pipeline import ComplianceGateError
 
 
 def test_verified_synthetic_territory(tmp_path: Path) -> None:
@@ -58,3 +59,16 @@ def test_synthetic_reference_closed_extract(tmp_path: Path) -> None:
         rows = [json.loads(line) for line in (tmp_path / "railway.jsonl").read_text().splitlines()]
         assert {r["id"] for r in rows} == {1001, 1002, 1003, 2001, 3001}
         assert counts["QUARANTINE_MISSING_OR_UNAPPROVED_RELATION_MEMBER"] == 1
+
+
+def test_real_intake_gate_precedes_source_read(tmp_path: Path) -> None:
+    compliance = tmp_path / "compliance.json"
+    compliance.write_text(json.dumps({"complianceGateCleared": False}))
+    try:
+        extract(tmp_path / "absent.osm.pbf", "0" * 64, tmp_path / "policy.json",
+                tmp_path / "absent.shp", tmp_path / "territory.json", compliance,
+                tmp_path / "output")
+    except ComplianceGateError:
+        pass
+    else:
+        raise AssertionError("Unverified C01 and certification gate was bypassed")
