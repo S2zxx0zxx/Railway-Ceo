@@ -2,6 +2,9 @@ import { isValidArchiveKey, type PMTilesSourceLike } from '../map/pmtiles-adapte
 import { PMTILES_INTEGRITY_BLOCK_BYTES, sha256Hex } from './contracts';
 import type { RegionStorageBackend } from './storage';
 
+const RANGE_BATCH_BYTES = 1024 * 1024;
+const MAX_LOGICAL_RANGE_BYTES = 16 * 1024 * 1024;
+
 export class CorruptedArchiveError extends Error {
   constructor(message: string) {
     super(message);
@@ -21,7 +24,9 @@ export interface RangeSourceTelemetry {
   readonly rangeReadCount: number;
   readonly totalBytesRead: number;
   readonly maxSingleReadBytes: number;
+  /** Whether this source has received all archive bytes in a single buffer. Not backend RSS. */
   readonly fullArchiveLoadedInMemory: boolean;
+  readonly maxBackingRangeReadBytes: number;
   readonly corrupted: boolean;
   readonly corruptionReason: string | null;
 }
@@ -30,7 +35,9 @@ export interface RangeSourceTelemetry {
  * Bounded PMTiles v3 Source backed by durable local RegionStorageBackend range reads.
  *
  * Integrity Guarantees (C05-FIX-01-D):
- * 1. Never loads the full PMTiles archive into heap RAM on getBytes().
+ * 1. getBytes() uses bounded backing ranges and a single logical response buffer.
+ *    Storage backends may have their own memory costs. verifyIntegrity() still reads
+ *    the full file for the WebCrypto full SHA-256 check.
  * 2. Verifies touched 16 KiB aligned storage blocks against immutable install-time SHA-256 block
  *    digests before returning a single slice byte (detecting same-size byte corruption immediately).
  * 3. Permanently invalidates itself (and triggers persistent registry corruption callback) once
@@ -53,6 +60,8 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
   #totalBytesRead = 0;
   #maxSingleReadBytes = 0;
   #verifiedBlocksRead = 0;
+  #fullArchiveLoadedInMemory = false;
+  #maxBackingRangeReadBytes = 0;
   #corrupted = false;
   #corruptionReason: string | null = null;
 
@@ -81,8 +90,16 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
       throw new TypeError(`Invalid expectedSha256 for ${options.archiveId}`);
     }
     const blockSize = options.blockSizeBytes ?? PMTILES_INTEGRITY_BLOCK_BYTES;
+    if (!Number.isSafeInteger(blockSize) || blockSize < 1 || blockSize > RANGE_BATCH_BYTES) {
+      throw new TypeError('Invalid PMTiles block size');
+    }
+    const maxRange = options.maxSingleRangeBytes ?? MAX_LOGICAL_RANGE_BYTES;
+    if (!Number.isSafeInteger(maxRange) || maxRange < 1 || maxRange > MAX_LOGICAL_RANGE_BYTES) {
+      throw new TypeError('Invalid PMTiles logical range cap');
+    }
     const expectedBlocks = Math.ceil(options.expectedByteLength / blockSize);
-    if (!Array.isArray(options.blockSha256s) || options.blockSha256s.length !== expectedBlocks) {
+    if (expectedBlocks > 65536 || !Array.isArray(options.blockSha256s) || options.blockSha256s.length !== expectedBlocks ||
+        Array.from(options.blockSha256s).some((hash) => typeof hash !== 'string' || !/^[a-f0-9]{64}$/.test(hash))) {
       throw new TypeError(`Invalid blockSha256s length: expected=${expectedBlocks}, got=${options.blockSha256s?.length}`);
     }
     this.#versionKey = options.versionKey;
@@ -93,7 +110,7 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
     this.#expectedSha256 = options.expectedSha256;
     this.#blockSizeBytes = blockSize;
     this.#blockSha256s = [...options.blockSha256s];
-    this.#maxSingleRangeBytes = options.maxSingleRangeBytes ?? 16 * 1024 * 1024;
+    this.#maxSingleRangeBytes = maxRange;
     this.#corrupted = Boolean(options.initialCorrupted);
     this.#corruptionReason = options.initialCorruptionReason ?? null;
     this.#onCorruptionDetected = options.onCorruptionDetected;
@@ -117,7 +134,8 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
       rangeReadCount: this.#rangeReadCount,
       totalBytesRead: this.#totalBytesRead,
       maxSingleReadBytes: this.#maxSingleReadBytes,
-      fullArchiveLoadedInMemory: false,
+      fullArchiveLoadedInMemory: this.#fullArchiveLoadedInMemory,
+      maxBackingRangeReadBytes: this.#maxBackingRangeReadBytes,
       corrupted: this.#corrupted,
       corruptionReason: this.#corruptionReason,
     };
@@ -170,13 +188,34 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
       return { ok: false, reason };
     }
     const allBytes = await this.#backend.readCommittedAll(this.#committedKey);
+    this.#fullArchiveLoadedInMemory = true;
+    if (allBytes.byteLength !== this.#expectedByteLength) {
+      const reason = 'INSTALLED_PMTILES_FULL_READ_SIZE_MISMATCH';
+      await this.#markCorrupted(reason);
+      return { ok: false, reason };
+    }
     const actualSha = await sha256Hex(allBytes);
     if (actualSha !== this.#expectedSha256) {
       const reason = `INSTALLED_PMTILES_SHA256_MISMATCH: expected=${this.#expectedSha256} actual=${actualSha}`;
       await this.#markCorrupted(reason);
       return { ok: false, reason };
     }
-    return { ok: true };
+    // Validate the immutable block table as well as the full-file digest.
+    for (let block = 0; block < this.#blockSha256s.length; block++) {
+      const start = block * this.#blockSizeBytes;
+      const end = Math.min(allBytes.byteLength, start + this.#blockSizeBytes);
+      if (await sha256Hex(allBytes.subarray(start, end)) !== this.#blockSha256s[block]) {
+        const reason = `INSTALLED_PMTILES_BLOCK_TABLE_MISMATCH: block=${block}`;
+        await this.#markCorrupted(reason);
+        return { ok: false, reason };
+      }
+    }
+    const finalExt = await this.#isExternallyInvalidated?.();
+    if (finalExt) {
+      this.#corrupted = true;
+      this.#corruptionReason = finalExt;
+    }
+    return this.#corrupted ? { ok: false, reason: this.#corruptionReason ?? 'INSTALLED_PMTILES_CORRUPTED_INVALIDATED' } : { ok: true };
   }
 
   async getBytes(offset: number, length: number, signal?: AbortSignal): Promise<{ readonly data: ArrayBuffer }> {
@@ -215,41 +254,51 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
       return { data: new ArrayBuffer(0) };
     }
 
-    // Bounded block-aligned read & cryptographic verification: reads ONLY touched 16 KiB block(s)
+    // Only the response buffer scales with the requested logical length.
+    // Backing reads are aligned and batched at <= 1 MiB.
     const firstBlock = Math.floor(offset / this.#blockSizeBytes);
     const lastBlock = Math.floor((requestedEnd - 1) / this.#blockSizeBytes);
-    const alignedStart = firstBlock * this.#blockSizeBytes;
-    const alignedEnd = Math.min(stat.byteLength, (lastBlock + 1) * this.#blockSizeBytes);
-    const alignedLen = alignedEnd - alignedStart;
-
-    const alignedBuf = await this.#backend.readCommittedRange(this.#committedKey, alignedStart, alignedLen, signal);
-    if (signal?.aborted) {
-      throw new DOMException('Aborted', 'AbortError');
-    }
-    if (alignedBuf.byteLength !== alignedLen) {
-      const reason = `SHORT_RANGE_READ: expected=${alignedLen} actual=${alignedBuf.byteLength}`;
-      await this.#markCorrupted(reason);
-      throw new CorruptedArchiveError(reason);
-    }
-
-    const alignedBytes = new Uint8Array(alignedBuf);
-    for (let blk = firstBlock; blk <= lastBlock; blk++) {
-      const blkOffsetInBuf = (blk - firstBlock) * this.#blockSizeBytes;
-      const blkExpectedEnd = Math.min(stat.byteLength, (blk + 1) * this.#blockSizeBytes);
-      const blkLen = blkExpectedEnd - blk * this.#blockSizeBytes;
-      const blkSlice = alignedBytes.subarray(blkOffsetInBuf, blkOffsetInBuf + blkLen);
-      const actualBlkSha = await sha256Hex(blkSlice);
-      if (actualBlkSha !== this.#blockSha256s[blk]) {
-        const reason = `CORRUPTED_PMTILES_BLOCK_SHA256_MISMATCH: key=${this.#committedKey} block=${blk}`;
+    const blocksPerBatch = Math.max(1, Math.floor(RANGE_BATCH_BYTES / this.#blockSizeBytes));
+    const slice = new Uint8Array(outLength);
+    if (outLength === stat.byteLength) this.#fullArchiveLoadedInMemory = true;
+    const abortIfNeeded = () => {
+      if (signal?.aborted) throw new DOMException('Aborted', 'AbortError');
+    };
+    for (let first = firstBlock; first <= lastBlock; first += blocksPerBatch) {
+      abortIfNeeded();
+      const last = Math.min(lastBlock, first + blocksPerBatch - 1);
+      const alignedStart = first * this.#blockSizeBytes;
+      const alignedEnd = Math.min(stat.byteLength, (last + 1) * this.#blockSizeBytes);
+      const alignedLen = alignedEnd - alignedStart;
+      const alignedBuf = await this.#backend.readCommittedRange(this.#committedKey, alignedStart, alignedLen, signal);
+      this.#maxBackingRangeReadBytes = Math.max(this.#maxBackingRangeReadBytes, alignedBuf.byteLength);
+      if (alignedBuf.byteLength === stat.byteLength) this.#fullArchiveLoadedInMemory = true;
+      abortIfNeeded();
+      if (alignedBuf.byteLength !== alignedLen) {
+        const reason = `SHORT_RANGE_READ: expected=${alignedLen} actual=${alignedBuf.byteLength}`;
         await this.#markCorrupted(reason);
         throw new CorruptedArchiveError(reason);
       }
-      this.#verifiedBlocksRead += 1;
+      const alignedBytes = new Uint8Array(alignedBuf);
+      for (let block = first; block <= last; block++) {
+        abortIfNeeded();
+        const blockStart = (block - first) * this.#blockSizeBytes;
+        const blockEnd = Math.min(alignedLen, blockStart + this.#blockSizeBytes);
+        const actual = await sha256Hex(alignedBytes.subarray(blockStart, blockEnd));
+        abortIfNeeded();
+        if (actual !== this.#blockSha256s[block]) {
+          const reason = `CORRUPTED_PMTILES_BLOCK_SHA256_MISMATCH: key=${this.#committedKey} block=${block}`;
+          await this.#markCorrupted(reason);
+          throw new CorruptedArchiveError(reason);
+        }
+        this.#verifiedBlocksRead += 1;
+      }
+      const copyStart = Math.max(offset, alignedStart);
+      const copyEnd = Math.min(requestedEnd, alignedEnd);
+      slice.set(alignedBytes.subarray(copyStart - alignedStart, copyEnd - alignedStart), copyStart - offset);
     }
-
-    const relStart = offset - alignedStart;
-    const relEnd = relStart + outLength;
-    const slice = alignedBytes.subarray(relStart, relEnd);
+    await this.#assertNotInvalidated();
+    abortIfNeeded();
 
     if (offset === 0 && slice.byteLength >= 7) {
       const magic = new TextDecoder().decode(slice.subarray(0, 7));
@@ -267,7 +316,7 @@ export class VerifiedInstalledPMTilesSource implements PMTilesSourceLike {
     }
 
     return {
-      data: slice.buffer.slice(slice.byteOffset, slice.byteOffset + slice.byteLength) as ArrayBuffer,
+      data: slice.buffer as ArrayBuffer,
     };
   }
 }
