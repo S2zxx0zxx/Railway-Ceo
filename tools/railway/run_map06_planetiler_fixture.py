@@ -10,6 +10,7 @@ import json
 import math
 from pathlib import Path
 import struct
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -145,15 +146,16 @@ def make_fixture(path):
     west,north=ll(X,Y,ZOOM);east,south=ll(X+1,Y+1,ZOOM)
     return records,[west,south,east,north]
 
-def run(jar,java,osmium):
+def run(jar,java,osmium,export_dir=None):
     if sha(jar)!=JAR_SHA:raise ValueError("pinned Planetiler JAR digest mismatch")
     with tempfile.TemporaryDirectory(prefix="map06-synthetic-") as temp:
         d=Path(temp);xml=d/"fixture.osm";pbf=d/"fixture.osm.pbf"
         records,bounds=make_fixture(xml)
         subprocess.run([osmium,"cat",str(xml),"-o",str(pbf)],check=True,timeout=60)
-        graph=build_c03_topology_from_records(records,region_id=REGION,
+        bundle=build_c03_topology_from_records(records,region_id=REGION,
             source_sha256=sha(pbf),extra_quality_flags=["SYNTHETIC_NOT_REAL_DATA"],
-            allow_spatial_ranking=False)["graphPack"]
+            allow_spatial_ranking=False)
+        graph=bundle["graphPack"]
         graph_sha=compute_canonical_graph_sha256(graph)
         if graph_sha!=graph["graphSha256"] or not graph["edges"]:raise ValueError("invalid fixture graph")
         reports=[];semantic=[]
@@ -185,6 +187,14 @@ def run(jar,java,osmium):
                 if error>4:raise ValueError(f"fixture geometry mismatch at zoom {z}: {error}")
                 max_error=max(max_error,error)
                 samples.append((z,hashlib.sha256(raw).hexdigest()))
+            if n==0 and export_dir is not None:
+                export_dir.mkdir(parents=True,exist_ok=True)
+                shutil.copyfile(out,export_dir/"fixture.pmtiles")
+                region_manifest={**bundle["regionManifest"],"tilesSha256":manifest["pmtilesSha256"],"attribution":"Synthetic fixture — not real geography"}
+                tile_manifest={**manifest,"sourceUrl":"urn:railway:map06:synthetic-fixture","sourcePbfBytes":pbf.stat().st_size,
+                    "sourcePbfSha256":sha(pbf),"planetilerVersion":"v0.10.2","schemaYamlSha256":sha(SCHEMA),
+                    "pmtilesFile":"fixture.pmtiles","buildDurationSeconds":None}
+                (export_dir/"bundle.json").write_text(json.dumps({"graphPack":graph,"regionManifest":region_manifest,"tileBuildManifest":tile_manifest},sort_keys=True),encoding="utf-8")
             reports.append({"archiveSha256":report["sha256"],"bytes":report["bytes"],
                 "addressedTiles":report["addressedTiles"],"uniqueTileBlobs":report["uniqueTileBlobs"],
                 "maxSampleVertexErrorTileUnits":round(max_error,4)})
@@ -202,5 +212,6 @@ if __name__=="__main__":
     p.add_argument("--jar",required=True,type=Path)
     p.add_argument("--java",default="java")
     p.add_argument("--osmium",default="osmium")
+    p.add_argument("--export-dir",type=Path,default=None,help="Export audited synthetic archive and matching manifests for local browser QA only")
     a=p.parse_args()
-    print(json.dumps(run(a.jar,a.java,a.osmium),sort_keys=True))
+    print(json.dumps(run(a.jar,a.java,a.osmium,a.export_dir),sort_keys=True))

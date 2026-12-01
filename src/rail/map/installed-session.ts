@@ -12,7 +12,7 @@ import {RailSpatialIndex} from '../spatial';
 import type {RailGraph} from '../graph';
 import {requireRegionRights} from '../compliance/rights';
 type ProtocolDependencies=Parameters<typeof registerOfflineProtocols>;
-type Libraries={maplibregl:ProtocolDependencies[0]&RendererOptions['maplibregl'];Protocol:ProtocolDependencies[1];PMTiles:ProtocolDependencies[2];fonts:NonNullable<ProtocolDependencies[4]>};
+export type InstalledMapLibraries={maplibregl:ProtocolDependencies[0]&RendererOptions['maplibregl'];Protocol:ProtocolDependencies[1];PMTiles:ProtocolDependencies[2];fonts:NonNullable<ProtocolDependencies[4]>};
 const fail=(s:string):never=>{throw Error('C32 region: '+s);};
 export async function createInstalledMapHost(backend:RegionStorageBackend,authorityInput:unknown,packages:readonly PackageArchiveSource[]){
  const authority=decodeTrustedRegionAuthority(authorityInput);
@@ -38,7 +38,7 @@ export async function createInstalledMapHost(backend:RegionStorageBackend,author
  const installForGraph=(hash:string,graph:RailGraph)=>exclusive(async()=>{const p=approved.get(hash)??fail('unapproved manifest');const m=p.envelope.manifest;if(m.syntheticOnly||m.regionId!==graph.regionId||m.graphSha256!==graph.graphSha256)fail('package does not match current production graph');const active=(await manager.inspectActiveVersions()).get(graph.regionId);if(active&&active.packageManifestSha256!==hash)fail('active region replacement requires approved save migration');return manager.installPackage(p.source,{activateImmediately:true,allowUnknownQuota:false});});
  const remove=(key:string)=>exclusive(()=>manager.removeUnusedVersion(key));
  const recover=()=>exclusive(()=>manager.recoverInstallations());
- async function open(graph:RailGraph,container:HTMLElement,libraries:Libraries,onInteraction?:RendererOptions['onInteraction']){
+ async function open(graph:RailGraph,container:HTMLElement,libraries:InstalledMapLibraries,onInteraction?:RendererOptions['onInteraction']){
   guard();if(leased||operations)fail('region operation in progress');
   leased=true;let renderer:RailwayMapRenderer|undefined,protocol:OfflineProtocolRegistrar|undefined,key:string|undefined;
   const ref='c32-map:'+crypto.randomUUID();
@@ -55,7 +55,11 @@ export async function createInstalledMapHost(backend:RegionStorageBackend,author
    renderer=new RailwayMapRenderer({container,maplibregl:libraries.maplibregl,graph,spatialIndex:new RailSpatialIndex(graph),regionManifest:stored.regionManifest,tileManifest:tile,pmtilesSourceUrl:manifest.styleUrls.pmtilesSourceUrl,spriteUrl:manifest.styleUrls.spriteUrl,glyphsUrl:manifest.styleUrls.glyphsUrl,allowedArchiveIds:[active.pmtilesArchiveId],boundaryContract:DEFAULT_UNACQUIRED_BOUNDARY_CONTRACT,expectedGraphSha256:manifest.graphSha256,expectedPmtilesSha256:manifest.tilesSha256,onInteraction});
    if(await renderer.waitUntilReady()!=='READY')fail(renderer.statusReason);
    const instance=renderer;let disposed=false;
-   return Object.freeze({renderer:instance,versionKey:key,syntheticOnly:active.syntheticOnly,async dispose(){if(disposed)return;disposed=true;try{instance.dispose();}finally{try{protocol?.dispose();}finally{try{await manager.unpinVersionReference(key!,'activeRoutes',ref);}finally{leased=false;}}}}});
+   return Object.freeze({renderer:instance,versionKey:key,syntheticOnly:active.syntheticOnly,
+    setBasemapPreset(preset:Parameters<RailwayMapRenderer['setBasemapPreset']>[0]){
+      if(disposed)fail('map session disposed');
+      return instance.setBasemapPreset(preset);
+    },async dispose(){if(disposed)return;disposed=true;try{instance.dispose();}finally{try{protocol?.dispose();}finally{try{await manager.unpinVersionReference(key!,'activeRoutes',ref);}finally{leased=false;}}}}});
   }catch(e){try{renderer?.dispose();}finally{try{protocol?.dispose();}finally{try{if(key)await manager.unpinVersionReference(key,'activeRoutes',ref);}finally{leased=false;}}}throw e;}
  }
  return Object.freeze({list,install,installForGraph,remove,recover,open,async close(){guard();if(leased||operations)fail('dispose map or region operation first');closed=true;await backend.close();}});

@@ -146,7 +146,7 @@ export class RailwayMapRenderer {
       (opts.tileManifest.bounds[0] + opts.tileManifest.bounds[2]) / 2,
       (opts.tileManifest.bounds[1] + opts.tileManifest.bounds[3]) / 2,
     ];
-    this.#initialZoom = opts.initialZoom ?? 10;
+    this.#initialZoom = opts.initialZoom ?? Math.max(opts.tileManifest.minZoom, Math.min(10, opts.tileManifest.maxZoom));
 
     // 1. Verify WebGL support cleanly
     const gl = detectWebGLSupport();
@@ -301,6 +301,7 @@ export class RailwayMapRenderer {
     const map = this.#map;
     if (this.#state !== 'READY' || !map || !this.#basemapOptions ||
         !map.getPaintProperty || !map.setPaintProperty) throw new Error('BASEMAP_SWITCH_UNAVAILABLE');
+    try {
     const metrics = switchBasemapPaint({
       getLayer: id => map.getLayer(id),
       getPaintProperty: (id, property) => map.getPaintProperty!(id, property),
@@ -308,6 +309,14 @@ export class RailwayMapRenderer {
     }, this.#basemapPreset, preset, this.#basemapOptions, this.#basemapPolicy);
     this.#basemapPreset = preset;
     return metrics;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'BASEMAP_PAINT_ROLLBACK_FAILED') {
+        this.#state = 'TILE_ERROR';
+        this.#statusReason = error.message;
+        this.#onInteraction?.({type:'tile_error',reason:error.message});
+      }
+      throw error;
+    }
   }
 
   get state(): MapAvailabilityState {
