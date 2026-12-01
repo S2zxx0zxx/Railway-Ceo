@@ -49,6 +49,8 @@ function offline(): Plugin {
       if (privatePlay) {
         const { verifyLoadingAssets } = await import('./tools/private-play/loading-assets.mjs');
         await verifyLoadingAssets(privateAssetsDir);
+        const {verifyStarterAssets}=await import('./tools/private-play/starter-assets.mjs');
+        await verifyStarterAssets(privateAssetsDir);
         const artSrc = resolve(privateAssetsDir, 'art');
         const brandSrc = resolve(privateAssetsDir, 'branding');
         const artDest = resolve(out, 'railway-art');

@@ -46,9 +46,4 @@
 .rc-station-list button[aria-pressed=true] .rc-radio { border:5px solid #254e75; background:#d8e6f2; }
 .rc-create button:focus-visible,.rc-create input:focus-visible,.rc-create select:focus-visible { outline:2px solid #2b65a2; outline-offset:2px; }
 .rc-sr { position:absolute; width:1px; height:1px; padding:0; margin:-1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap; }
-.rc-starter { width:min(100%,630px); margin:0 auto; padding:25px 8%; display:grid; gap:14px; text-align:center; }
-.rc-starter button { background:white; border:1px solid #b9bdc0; padding:12px; border-radius:6px; }
-.rc-starter button[aria-pressed=true] { border:2px solid #254e75; }
-.rc-starter .rc-next { margin:10px auto; background:#287949; color:white; }
-.rc-starter .rc-next:disabled { background:#b5d6b8; }
 @media (orientation:landscape) and (max-height:500px){.rc-create-brand{height:80px}.rc-create-form{padding-top:14px}.rc-create-intro{margin:8px 0 14px}.rc-next{margin-top:20px}.rc-station-dialog{max-height:85dvh}.rc-create-brand strong{font-size:48px}.rc-create-brand span{font-size:20px}}
