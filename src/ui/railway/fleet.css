@@ -100,21 +100,6 @@
   overflow-wrap: anywhere;
   box-shadow: 0 6px 18px rgba(0, 0, 0, 0.24);
 }
-.rf-hero {
-  position: relative;
-  border-radius: 16px;
-  overflow: hidden;
-  border: 1px solid var(--rf-line);
-  margin-bottom: 14px;
-  background: #101b2b;
-  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
-}
-.rf-hero img { display: block; width: 100%; max-height: 220px; object-fit: cover; object-position: center 35%; }
-.rf-hero-overlay {
-  padding: 14px;
-  background: linear-gradient(180deg, rgba(16, 27, 43, 0.72) 0%, #17263b 100%);
-}
-.rf-hero-title { font-size: 22px; font-weight: 800; color: var(--rf-gold); letter-spacing: 0.03em; margin: 0 0 4px; }
 .rf-grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
 .rf-chip-btn {
   display: flex;
