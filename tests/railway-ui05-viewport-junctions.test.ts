@@ -15,7 +15,8 @@ describe('UI-05 viewport junctions', () => {
       .map(n=>({id:n.id,degree:new Set([...g.outgoing(n.id).map(e=>e.to),...g.incoming(n.id).map(e=>e.from)]).size}))
       .filter(n=>n.degree>=3);
   }
-  it.each<BBox>([[-0.1,-0.1,0.1,0.1],[19.9,19.9,20.1,20.1],[-30,-30,30,30],[5,5,10,10],[0,0,0.5,0.5]])('matches full graph scan for viewport %j', b => {
+  const bounds: BBox[]=[[-0.1,-0.1,0.1,0.1],[19.9,19.9,20.1,20.1],[-30,-30,30,30],[5,5,10,10],[0,0,0.5,0.5]];
+  for(const b of bounds) it('matches full graph scan for viewport '+JSON.stringify(b), () => {
     expect(visibleJunctionFeatures(g,b,index.queryMapLibreFeatures(b,10).edges.features).map(f=>f.properties)).toEqual(reference(b));
   });
   it('does not duplicate junctions for directed or parallel tracks',()=>{
