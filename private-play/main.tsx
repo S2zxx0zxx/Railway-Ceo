@@ -52,7 +52,7 @@ function loadChoice(): SavedChoice {
   };
 }
 
-function PrivatePlayApp() {
+function PrivatePlayApp({ onMounted }: { onMounted: () => void }) {
   const [choice, setChoice] = useState<SavedChoice>(() => loadChoice());
   const [scenario, setScenario] = useState<Awaited<ReturnType<typeof createIndianPlayableScenario>> | null>(null);
   const [builtKey, setBuiltKey] = useState('');
@@ -62,6 +62,8 @@ function PrivatePlayApp() {
   const sessionRef = useRef<GuestSession | null>(null);
 
   const keyFor = (c: SavedChoice) => JSON.stringify([c.companyName, c.difficulty, c.baseStationId, c.starterModelId, c.seed]);
+
+  useEffect(() => { onMounted(); }, [onMounted]);
 
   useEffect(() => {
     void initRailwayPwa(setPwa).catch(e => setBootError(String(e)));
@@ -212,4 +214,11 @@ function PrivatePlayApp() {
   );
 }
 
-createRoot(document.getElementById('root')!).render(<PrivatePlayApp />);
+export function mountPrivatePlay(onMounted: () => void, onError: (error: unknown) => void) {
+  createRoot(document.getElementById('root')!, {
+    onUncaughtError(error, info) {
+      console.error(error, info);
+      onError(error);
+    },
+  }).render(<PrivatePlayApp onMounted={onMounted} />);
+}

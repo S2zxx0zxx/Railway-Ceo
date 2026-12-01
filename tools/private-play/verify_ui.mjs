@@ -66,8 +66,31 @@ const assertNoOverflow = async label => {
 };
 
 try {
+  // UI-01: verify the studio wordmark can paint before any game script executes.
+  let releaseScripts;
+  const scriptsReleased = new Promise(resolve => { releaseScripts = resolve; });
+  const holdScript = async route => {
+    await scriptsReleased;
+    await route.continue();
+  };
+  await page.route('**/*.js', holdScript);
+  try {
+    await page.goto(origin, { waitUntil: 'commit' });
+    const intro = page.locator('#studio-intro');
+    await intro.waitFor({ state: 'visible' });
+    await intro.locator('img').evaluate(img => img.decode());
+    assert.equal(await intro.locator('img').evaluate(img => img.naturalWidth), 500);
+    assert.equal(await intro.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)');
+    assert.equal(await page.locator('#root').evaluate(el => el.inert), true);
+    await page.screenshot({ path: `${outDir}/00_studio_intro_390.png` });
+  } finally {
+    releaseScripts();
+    await page.unroute('**/*.js', holdScript);
+  }
+  await page.locator('#studio-intro').waitFor({ state: 'detached', timeout: 30000 });
+  assert.equal(await page.locator('#root').evaluate(el => el.inert), false);
+
   // 1. Onboarding screen + splash key art + starter 3D WebP preview
-  await page.goto(origin);
   await page.getByRole('button', { name: 'Start guest company', exact: true }).waitFor({ timeout: 30000 });
   await page.waitForTimeout(800);
   await assertNoOverflow('onboarding-390');
