@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "task": "MAP-02",
-  "status": "SYNTHETIC_VERIFIED_REAL_BLOCKED",
+  "status": "SYNTHETIC_VERIFIED_ACTUAL_ATTRIBUTE_AUDIT_VERIFIED_SPATIAL_BLOCKED",
   "base": "a26548969b3e3b7f1c3056099926ae3a137942b9",
   "sourceRegistry": "docs/railway/INDIA_RAIL_SOURCE_REGISTRY.json",
   "priorAcceptance": "docs/railway/MAP_01_ACCEPTANCE.json",
@@ -31,10 +31,10 @@
     "realDataBuildAllowed": false,
     "releaseAllowed": false,
     "blockers": [
-      "private India-only execution environment and current local preflight evidence",
-      "reviewed territory and civilian eligibility",
-      "applicable self-certification determination",
-      "actual source adapter and reference reconciliation after clearance"
+      "review applicable spatial accuracy and processing-location conditions; owner preference revised, legal eligibility not certified",
+      "reviewed civilian territory and negative-attribute screening",
+      "authoritative connectivity references absent from export",
+      "actual spatial extraction and private graph output not produced"
     ],
     "evidenceReview": {
       "date": "2026-12-01",
@@ -42,12 +42,23 @@
       "policyRealPbfProcessingAllowed": false,
       "scopeTerritory": "NOT_VALIDATED",
       "actualNegativeAttributeScreening": "NOT_EXECUTED",
-      "priorPreflight": "Historical technical preflight is not authorization for real extraction or the new national source."
+      "priorPreflight": "Historical technical preflight is not authorization for real extraction or the new national source.",
+      "ownerDevelopmentAuthorization": "OWNER_EXPLICITLY_AUTHORIZED_NEW_PUBLIC_OSM_SOURCE_AND_REQUESTED_REVISION_OF_LOCAL_PC_PREFERENCE",
+      "scope": "Non-spatial source audit performed. Does not establish accurate territorial or restricted-attribute screening or spatial processing jurisdiction."
+    },
+    "attributeAudit": {
+      "state": "PASS",
+      "evidence": "docs/railway/MAP_02_03_ATTRIBUTE_AUDIT.json",
+      "processedRows": 108373,
+      "duplicateProjections": 3340,
+      "railCandidates": 96030,
+      "stationCandidates": 9003,
+      "localTestsPassed": 8
     }
   },
   "next": {
     "id": "MAP-03",
-    "status": "NOT_STARTED_DEPENDENCY_BLOCKED"
+    "status": "PARTIAL_NON_SPATIAL_CANDIDATE_IDENTITY_AND_ALIAS_INDEX_VERIFIED; TRACK_ANCHORING_PENDING"
   },
   "otherOpenGates": {
     "releaseDependencyAudit": {
