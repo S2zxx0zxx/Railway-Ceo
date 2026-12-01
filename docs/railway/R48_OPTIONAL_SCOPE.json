@@ -33,6 +33,11 @@
       "license": "ISC"
     },
     {
+      "path": "node_modules/@noble/hashes",
+      "version": "1.8.0",
+      "license": "MIT"
+    },
+    {
       "path": "node_modules/dexie",
       "version": "4.4.7",
       "license": "Apache-2.0"
@@ -85,5 +90,16 @@
     "buildGuard": "scripts/railway-c38-scope.mjs",
     "releaseAcceptance": "PENDING",
     "futureEnablement": "Separate explicit owner authorization, implementation and review required"
+  },
+  "map06DependencyReview": {
+    "package": "@noble/hashes",
+    "version": "1.8.0",
+    "license": "MIT",
+    "licenseSource": "https://github.com/paulmillr/noble-hashes/blob/1.8.0/LICENSE",
+    "integrity": "sha512-jCs9ldd7NwzpgXDIf6P3+NrHh9/sD6CQdxHyjQI+h/6rDNo88ypBxxz45UDuZHz9r3tNz7N/VInSVoVdtXEI4A==",
+    "purpose": "Offline committed-asset incremental standard SHA-256 only",
+    "review": "Source license and package manifest inspected, no runtime dependency declared by upstream; npm ci and digest parity tests passed at 6a03bffe09ea913754e5acc2d6ef809f9a486e5d. Build-time installed license notice verification remains required.",
+    "optionalServicesChanged": false,
+    "productionApproval": false
   }
 }
