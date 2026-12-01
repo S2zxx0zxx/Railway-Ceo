@@ -28,7 +28,7 @@
   },
   "verification": {
     "checksumGateExitCode": 2,
-    "focusedTestsPassed": 3,
+    "focusedTestsPassed": 12,
     "focusedTestsFailed": 0,
     "upstreamByteRangesCompared": 5,
     "upstreamByteRangesMatched": 5,
@@ -57,13 +57,24 @@
       "sourceSha256": "188ecc3c7b02e61ee73310170d9e75eb25711a57c38d73f0ac2b602b7bd8281b",
       "civilianEligibilityEstablished": false,
       "geographicOutputCreated": false
+    },
+    "readOnlyPolicyTagAudit": {
+      "exitCode": 0,
+      "policySha256": "3929be9cd5ae29054f732bc2c5e7304a8b3899a89666de893bbd2cb6a4b93e70",
+      "candidateCategoryOccurrences": 118541,
+      "preliminaryTagOnlyOccurrences": 74439,
+      "deniedOrQuarantinedTagOccurrences": 44102,
+      "sourceIdentitiesOrGeographyWritten": false,
+      "referenceClosureVerified": false,
+      "territoryVerified": false,
+      "civilianEligibilityEstablished": false
     }
   },
   "policy": {
     "realDataBuildAllowed": false,
     "releaseAllowed": false,
     "territoryReview": "PENDING",
-    "actualNegativeAttributeScreening": "NOT_EXECUTED",
+    "actualNegativeAttributeScreening": "PRELIMINARY_TAG_ONLY_AUDIT_COMPLETE__FULL_SPATIAL_AND_REFERENCE_SCREEN_OPEN",
     "applicableSelfCertificationReview": "PENDING",
     "references": [
       "docs/railway/C01_C02_LOCAL_DATA_POLICY.json",
