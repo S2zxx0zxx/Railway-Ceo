@@ -109,22 +109,26 @@ try {
   await page.locator('#game-loader').waitFor({ state: 'detached', timeout: 30000 });
   assert.equal(await page.locator('#root').evaluate(el => el.inert), false);
 
-  // 1. Onboarding screen + splash key art + starter 3D WebP preview
-  await page.getByRole('button', { name: 'Start guest company', exact: true }).waitFor({ timeout: 30000 });
-  await page.waitForTimeout(800);
-  await assertNoOverflow('onboarding-390');
-  const heroLoaded = await page.locator('.rf-hero img').evaluate(img => img.complete && img.naturalWidth > 0);
-  assert.equal(heroLoaded, true, 'Splash hero artwork failed to load');
-  const starterImg = await page.locator('img[alt*="approved model artwork"]').first().evaluate(img => img.complete && img.naturalWidth > 0);
-  assert.equal(starterImg, true, 'Starter model WebP artwork failed to load');
-
-  await page.getByLabel('Company Name').fill('Deccan Express Rail');
-  await page.getByRole('button', { name: /New Delhi/i }).click();
-  await page.getByRole('button', { name: /River Finch/i }).click();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${outDir}/01_onboarding_390.png`, fullPage: true });
-
-  await page.getByRole('button', { name: 'Start guest company', exact: true }).click();
+  // UI-03: reference form, modal, actual next step and durable creation.
+  await page.getByRole('heading',{name:'CREATE COMPANY',exact:true}).waitFor({timeout:30000});
+  await assertNoOverflow('company-create-390');
+  const nextButton=page.getByRole('button',{name:'Select locomotive',exact:true});
+  assert.equal(await nextButton.isDisabled(),true);
+  assert.equal(await page.getByLabel('Company name').inputValue(),'');
+  await page.getByLabel('Company name').fill('Deccan Express Rail');
+  await page.getByRole('button',{name:'Select station',exact:true}).click();
+  const stations=page.getByRole('dialog',{name:'Select station'});
+  await stations.waitFor();
+  assert.equal(await stations.getByRole('button').count(),10);
+  assert.equal(await stations.getByRole('button',{name:/Chennai/}).isDisabled(),true);
+  await page.screenshot({path:`${outDir}/01_station_modal_390.png`});
+  await stations.getByRole('button',{name:'New Delhi',exact:true}).click();
+  await page.getByRole('button',{name:'Easy',exact:true}).click();
+  assert.equal(await nextButton.isEnabled(),true);
+  await page.screenshot({path:`${outDir}/01_onboarding_390.png`});
+  await nextButton.click();
+  await page.getByRole('button',{name:/River Finch/i}).click();
+  await page.getByRole('button',{name:'Start guest company',exact:true}).click();
   await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 30000 });
   await assertNoOverflow('home-ready-390');
   await page.screenshot({ path: `${outDir}/02_home_ready_390.png`, fullPage: true });
@@ -215,8 +219,9 @@ try {
   // 6. Reload & Resume verification
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
-  await page.getByRole('button', { name: 'Resume guest company', exact: true }).waitFor({ timeout: 20000 });
-  await page.getByRole('button', { name: 'Resume guest company', exact: true }).click();
+  await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 30000 });
+  assert.equal(await page.getByRole('heading',{name:'CREATE COMPANY',exact:true}).count(),0);
+  assert.equal(await page.getByRole('button',{name:'Resume guest company',exact:true}).count(),0);
   await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 20000 });
 
   assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
