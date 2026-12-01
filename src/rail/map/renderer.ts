@@ -19,6 +19,7 @@ import {
   type MapLayerGroup,
 } from './contracts';
 import { verifyGraphTilesBundleMatch } from './pmtiles-adapter';
+import { switchBasemapPaint, type BasemapPreset, type BasemapPresetOptions, type BasemapSwitchMetrics } from './basemap-presets';
 import { visibleJunctionFeatures } from './viewport-junctions';
 import { LAYER_GROUP_MAP, RAILWAY_CEO_STYLE_VERSION, buildOfflineMapStyle, validateOfflineStyleNoExternalUrls } from './style';
 
@@ -32,6 +33,8 @@ export interface MapLibreMapLike {
   once(type: string, listener: (ev: unknown) => void): void;
   getSource(id: string): MapLibreGeoJsonSourceLike | undefined;
   getLayer(id: string): unknown;
+  getPaintProperty?(id: string, property: string): unknown;
+  setPaintProperty?(id: string, property: string, value: unknown): void;
   setLayoutProperty(layerId: string, name: string, value: unknown): void;
   getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
   getZoom(): number;
@@ -118,6 +121,9 @@ export class RailwayMapRenderer {
   #companyYards: readonly CompanyYardOverlay[] = [];
   #lastTrains: readonly ProjectedTrainState[] = [];
   #lastViewportKey = '';
+  #basemapPreset: BasemapPreset = 'standard';
+  #basemapOptions: BasemapPresetOptions | null = null;
+  #basemapPolicy: { allowedOrigin?: string; allowedArchiveIds?: readonly string[] } = {};
   #layerVisibility: Record<MapLayerGroup, boolean> = {
     basemap: true,
     railNetwork: true,
@@ -169,7 +175,7 @@ export class RailwayMapRenderer {
     }
 
     // 3. Build offline style and reject any external CDN references
-    const style = buildOfflineMapStyle({
+    const styleOptions: BasemapPresetOptions = {
       pmtilesSourceUrl: opts.pmtilesSourceUrl,
       spriteUrl: opts.spriteUrl,
       glyphsUrl: opts.glyphsUrl,
@@ -180,7 +186,8 @@ export class RailwayMapRenderer {
       maxZoom: opts.tileManifest.maxZoom,
       bounds: [opts.tileManifest.bounds[0],opts.tileManifest.bounds[1],opts.tileManifest.bounds[2],opts.tileManifest.bounds[3]],
       boundaryContract: this.#boundary,
-    });
+    };
+    const style = buildOfflineMapStyle(styleOptions);
     const offlineCheck = validateOfflineStyleNoExternalUrls(style, {
       allowedOrigin: opts.allowedOrigin,
       allowedArchiveIds: opts.allowedArchiveIds,
@@ -191,6 +198,8 @@ export class RailwayMapRenderer {
       return;
     }
 
+    this.#basemapOptions = styleOptions;
+    this.#basemapPolicy = { allowedOrigin: opts.allowedOrigin, allowedArchiveIds: opts.allowedArchiveIds ? [...opts.allowedArchiveIds] : undefined };
     this.#layerVisibility.boundary = Boolean(this.#boundary.assetAcquired && this.#boundary.approvedForPoliticalView);
 
     // 4. Initialize MapLibre GL JS Map with portrait-friendly touch defaults
@@ -283,6 +292,22 @@ export class RailwayMapRenderer {
         coordinates: lngLat ? [lngLat.lng, lngLat.lat] : [0, 0],
       });
     });
+  }
+
+  get basemapPreset(): BasemapPreset { return this.#basemapPreset; }
+
+  /** Paint-only switch: retains map instance, camera, source data, selections and visibility. */
+  setBasemapPreset(preset: BasemapPreset): BasemapSwitchMetrics {
+    const map = this.#map;
+    if (this.#state !== 'READY' || !map || !this.#basemapOptions ||
+        !map.getPaintProperty || !map.setPaintProperty) throw new Error('BASEMAP_SWITCH_UNAVAILABLE');
+    const metrics = switchBasemapPaint({
+      getLayer: id => map.getLayer(id),
+      getPaintProperty: (id, property) => map.getPaintProperty!(id, property),
+      setPaintProperty: (id, property, value) => map.setPaintProperty!(id, property, value),
+    }, this.#basemapPreset, preset, this.#basemapOptions, this.#basemapPolicy);
+    this.#basemapPreset = preset;
+    return metrics;
   }
 
   get state(): MapAvailabilityState {

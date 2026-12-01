@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { buildBasemapPreset, type BasemapPresetOptions } from '../src/rail/map/basemap-presets';
+import { buildBasemapPreset, switchBasemapPaint, visibleBasemapLayerIds, type BasemapPresetOptions } from '../src/rail/map/basemap-presets';
 import { buildOfflineMapStyle, validateOfflineStyleNoExternalUrls } from '../src/rail/map/style';
 
 const options: BasemapPresetOptions={
-  pmtilesSourceUrl:'pmtiles://fixture-map07',spriteUrl:'localasset://sprites/map',glyphsUrl:'offlinefont://fonts/{fontstack}/{range}.pbf',
+  pmtilesSourceUrl:'pmtiles://fixture-map07',spriteUrl:'localasset://sprites/map',glyphsUrl:'offlinefont://{fontstack}/{range}.pbf',
   attribution:'Synthetic fixture', center:[0.5,0.5],bounds:[0,0,1,1],zoom:10,minZoom:0,maxZoom:14,
 };
 const policy={allowedArchiveIds:['fixture-map07']};
@@ -48,5 +48,67 @@ describe('MAP-07 offline basemap presentation',()=>{
   it('requires an explicit valid camera and attribution',()=>{
     for(const changed of [{center:[2,2] as const},{zoom:15},{bounds:[1,0,0,1] as const},{center:[NaN,0] as const},{attribution:' '}])
       expect(()=>buildBasemapPreset('standard',{...options,...changed},policy)).toThrow();
+  });
+});
+
+describe('MAP-07 presentation transition contract', () => {
+  function target() {
+    const standard = buildBasemapPreset('standard', options, policy);
+    const state = new Map<string, unknown>();
+    for (const layer of layers(standard)) {
+      for (const [key, value] of Object.entries(layer.paint as Record<string, unknown> ?? {}))
+        state.set(String(layer.id) + ':' + key, value);
+    }
+    const ids = new Set(layers(standard).map(l => String(l.id)));
+    const calls: string[] = [];
+    const map = {
+      getLayer: (id: string) => ids.has(id),
+      getPaintProperty: (id: string, key: string) => state.get(id + ':' + key),
+      setPaintProperty: (id: string, key: string, value: unknown) => {
+        calls.push(id);
+        if (value == null) state.delete(id + ':' + key);
+        else state.set(id + ':' + key, value);
+      },
+    };
+    return {map, state, ids, calls};
+  }
+  it('round trips exact geographic paint without touching any overlay', () => {
+    const t = target(), original = [...t.state.entries()].sort();
+    const m = switchBasemapPaint(t.map,'standard','railway-focus',options,policy);
+    expect(m.changedProperties).toBeGreaterThan(0);
+    expect(m.elapsedMs).toBeGreaterThanOrEqual(0);
+    expect(t.calls.every(id => id === 'background' || id.startsWith('basemap-'))).toBe(true);
+    expect(switchBasemapPaint(t.map,'railway-focus','railway-focus',options,policy).changedProperties).toBe(0);
+    switchBasemapPaint(t.map,'railway-focus','standard',options,policy);
+    expect([...t.state.entries()].sort()).toEqual(original);
+  });
+  it('preflights all affected layers before writes', () => {
+    const t = target(); t.ids.delete('basemap-water');
+    expect(() => switchBasemapPaint(t.map,'standard','railway-focus',options,policy)).toThrow('BASEMAP_LAYER_UNAVAILABLE');
+    expect(t.calls).toHaveLength(0);
+  });
+  it('rolls back partial paint changes when a write fails', () => {
+    const t = target(), original = [...t.state.entries()].sort();
+    let calls=0;
+    const map = {...t.map,setPaintProperty(id:string,key:string,value:unknown) {
+      t.map.setPaintProperty(id,key,value);
+      if (++calls === 3) throw new Error('fixture failure');
+    }};
+    expect(() => switchBasemapPaint(map,'standard','railway-focus',options,policy)).toThrow('BASEMAP_PAINT_SWITCH_FAILED');
+    expect([...t.state.entries()].sort()).toEqual(original);
+  });
+  it('uses the existing deterministic zoom thresholds in both presets', () => {
+    const a = buildBasemapPreset('standard',options,policy);
+    const b = buildBasemapPreset('railway-focus',options,policy);
+    for (const z of [0,2.99,3,4,5,6,7,8,9,9.99,10,14,16])
+      expect(visibleBasemapLayerIds(a,z)).toEqual(visibleBasemapLayerIds(b,z));
+    expect(visibleBasemapLayerIds(a,2.99)).not.toContain('basemap-place-city');
+    expect(visibleBasemapLayerIds(a,3)).toContain('basemap-place-city');
+    expect(visibleBasemapLayerIds(a,9.99)).not.toContain('basemap-place-village');
+    expect(visibleBasemapLayerIds(a,10)).toContain('basemap-place-village');
+    expect(() => visibleBasemapLayerIds(a,NaN)).toThrow();
+  });
+  it('rejects incorrect glyph path prefix without relaxing C04', () => {
+    expect(() => buildBasemapPreset('standard',{...options,glyphsUrl:'offlinefont://fonts/{fontstack}/{range}.pbf'},policy)).toThrow('BASEMAP_OFFLINE_RESOURCE_REJECTED');
   });
 });

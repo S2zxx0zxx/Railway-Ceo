@@ -60,3 +60,72 @@ export function buildBasemapPreset(
     metadata:{...(style.metadata as Record<string,unknown>),preset,presetVersion:BASEMAP_PRESET_VERSION},
     layers};
 }
+
+/** Presentation eligibility only; actual rendering also depends on tile coverage and collision. */
+export function visibleBasemapLayerIds(style: Record<string, unknown>, zoom: number): readonly string[] {
+  if (!Number.isFinite(zoom) || zoom < 0 || zoom > 16) throw new TypeError('INVALID_BASEMAP_ZOOM');
+  return (style.layers as Record<string, unknown>[]).filter(l =>
+    String(l.id).startsWith('basemap-') && zoom >= Number(l.minzoom ?? 0) &&
+    zoom < Number(l.maxzoom ?? Infinity) &&
+    (l.layout as Record<string, unknown> | undefined)?.visibility !== 'none'
+  ).map(l => String(l.id));
+}
+
+export interface BasemapPaintTarget {
+  getLayer(id: string): unknown;
+  getPaintProperty(id: string, property: string): unknown;
+  setPaintProperty(id: string, property: string, value: unknown): void;
+}
+export interface BasemapSwitchMetrics {
+  readonly changedProperties: number;
+  readonly elapsedMs: number;
+}
+/** Mutate only the known geographic paint properties, without replacing sources or the style. */
+export function switchBasemapPaint(
+  map: BasemapPaintTarget, from: BasemapPreset, to: BasemapPreset,
+  opts: BasemapPresetOptions, policy: OfflineUrlValidationOptions,
+): BasemapSwitchMetrics {
+  const start = performance.now();
+  const before = buildBasemapPreset(from, opts, policy);
+  const after = buildBasemapPreset(to, opts, policy);
+  const a = before.layers as Record<string, unknown>[];
+  const b = after.layers as Record<string, unknown>[];
+  const changes: {id: string; property: string; previous: unknown; next: unknown}[] = [];
+  for (const [index, layer] of a.entries()) {
+    const id = String(layer.id);
+    const other = b[index];
+    if (id !== other.id) throw new Error('BASEMAP_LAYER_IDENTITY_MISMATCH');
+    const ap = layer.paint as Record<string, unknown> | undefined;
+    const bp = other.paint as Record<string, unknown> | undefined;
+    for (const property of Object.keys(bp ?? {})) {
+      const next = bp![property];
+      if (JSON.stringify(ap?.[property]) === JSON.stringify(next)) continue;
+      if (id !== 'background' && !id.startsWith('basemap-')) throw new Error('BASEMAP_OVERLAY_MUTATION');
+      if (!map.getLayer(id)) throw new Error('BASEMAP_LAYER_UNAVAILABLE:' + id);
+      changes.push({id, property, previous: map.getPaintProperty(id, property), next});
+    }
+    // A focus-only property must be reset to its style-spec default on return to Standard.
+    for (const property of Object.keys(ap ?? {})) {
+      if (Object.prototype.hasOwnProperty.call(bp ?? {}, property)) continue;
+      if (id !== 'background' && !id.startsWith('basemap-')) throw new Error('BASEMAP_OVERLAY_MUTATION');
+      if (!map.getLayer(id)) throw new Error('BASEMAP_LAYER_UNAVAILABLE:' + id);
+      changes.push({id, property, previous: map.getPaintProperty(id, property), next: null});
+    }
+  }
+  const attempted: typeof changes = [];
+  try {
+    for (const change of changes) {
+      attempted.push(change);
+      map.setPaintProperty(change.id, change.property, change.next);
+    }
+  } catch (cause) {
+    let rollbackFailed = false;
+    for (const change of attempted.reverse()) {
+      try { map.setPaintProperty(change.id, change.property, change.previous ?? null); }
+      catch { rollbackFailed = true; }
+    }
+    if (rollbackFailed) throw new Error('BASEMAP_PAINT_ROLLBACK_FAILED', {cause});
+    throw new Error('BASEMAP_PAINT_SWITCH_FAILED', {cause});
+  }
+  return Object.freeze({changedProperties: changes.length, elapsedMs: performance.now() - start});
+}
