@@ -1,6 +1,6 @@
 // R45: recognition only. Monetary rewards and event effects require approved policies.
-import {integer} from '../../domain/units';
-import {object,id,enumeration,list,distinct,refine,sha256} from '../../domain/validation';
+import {integer,MAX_INTEGER} from '../../domain/units';
+import {object,id,enumeration,list,distinct,refine,sha256,text,version1} from '../../domain/validation';
 import {decodeMission} from '../../domain/models';
 const fail=(s:string):never=>{throw Error('R45: '+s);};
 export const achievementInput=object({missionId:id});
@@ -39,4 +39,32 @@ export const decodeEventWindows=(input:unknown)=>distinct(list(event,0,1000),x=>
 export function projectEventWindows(input:unknown,now:unknown,station?:unknown){
  const at=integer(now),sid=station===undefined?null:id(station);
  return decodeEventWindows(input).map(x=>({...x,status:at<x.startSimS?'upcoming' as const:at>=x.endSimS?'expired' as const:'active' as const,applies:at>=x.startSimS&&at<x.endSimS&&(x.kind==='speed-boost'||(sid!==null&&x.stationIds.includes(sid))),effectEnabled:false as const}));
+}
+
+// C35: explicitly configured local simulated competitors, never real players.
+const rival=object({id,name:text(80),openingTrips:integer,tripsPerPeriod:integer,maxTrips:integer});
+const rivalPolicy=refine(object({schemaVersion:version1,startSimS:integer,periodS:(v,p)=>integer(v,p,1),rivals:distinct(list(rival,1,100),x=>x.id)}),p=>p.rivals.every(r=>r.openingTrips<=r.maxTrips),'rival opening exceeds cap');
+export function decodeRivalPolicy(input:unknown){const p=rivalPolicy(input);return {...p,rivals:p.rivals.sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0)};}
+export function projectRivalRankings(input:unknown,companyId:unknown,completedTrips:unknown,now:unknown){
+ const p=decodeRivalPolicy(input),at=integer(now),player=id(companyId),actual=integer(completedTrips);
+ if(p.rivals.some(r=>r.id===player))fail('rival collides with company identity');
+ const ticks=BigInt(Math.floor(Math.max(0,at-p.startSimS)/p.periodS));
+ const rows=[{id:player,name:'Your company',completedTrips:actual,simulated:false},...p.rivals.map(r=>{const n=BigInt(r.openingTrips)+ticks*BigInt(r.tripsPerPeriod);return {id:r.id,name:r.name,completedTrips:Number(n>BigInt(r.maxTrips)?BigInt(r.maxTrips):n),simulated:true};})].sort((a,b)=>b.completedTrips-a.completedTrips||(a.id<b.id?-1:a.id>b.id?1:0));
+ return {asOfSimS:at,metric:'completed-trips' as const,online:false as const,rows:rows.map((r,i)=>({...r,rank:i>0&&rows[i-1].completedTrips===r.completedTrips?rows.findIndex(x=>x.completedTrips===r.completedTrips)+1:i+1}))};
+}
+
+// Candidate for C12 recurring demand. Explicit factors only; old buckets are
+// never edited, and windows which straddle an event boundary are not boosted.
+const seasonalFactor=object({eventId:id,multiplierBps:(v,p)=>integer(v,p,10000,100000)});
+export function prepareSeasonalDemandTransform(windows:unknown,factors:unknown){
+ const events=decodeEventWindows(windows),rules=distinct(list(seasonalFactor,0,1000),x=>x.eventId)(factors);
+ for(const rule of rules)if(!events.some(e=>e.id===rule.eventId&&e.kind==='seasonal-demand'))fail('unknown seasonal effect event');
+ return (window:Readonly<{kind:string;origin:string;destination:string;intervalStartS:number;intervalEndS:number;baseDemand:number}>)=>{
+  const start=integer(window.intervalStartS),end=integer(window.intervalEndS),base=integer(window.baseDemand),origin=id(window.origin),destination=id(window.destination);
+  if(end<=start)fail('invalid demand window');if(window.kind!=='passenger')return base;
+  const applicable=events.filter(e=>e.kind==='seasonal-demand'&&e.startSimS<=start&&end<=e.endSimS&&(e.stationIds.includes(origin)||e.stationIds.includes(destination))).flatMap(e=>rules.filter(r=>r.eventId===e.id));
+  if(applicable.length>1)fail('overlapping seasonal effect policies');
+  const total=BigInt(base)*BigInt(applicable[0]?.multiplierBps??10000)/10000n;
+  if(total>BigInt(MAX_INTEGER))fail('seasonal demand overflow');return Number(total);
+ };
 }

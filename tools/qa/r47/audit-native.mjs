@@ -8,7 +8,7 @@ const aapt=join(sdk,'build-tools','36.0.0','aapt');
 const permissions=execFileSync(aapt,['dump','permissions',apk],{encoding:'utf8'}),badging=execFileSync(aapt,['dump','badging',apk],{encoding:'utf8'}),native=JSON.parse(await readFile(root+'/src/main/assets/capacitor.config.json','utf8'));
 assert.match(badging,/package: name='app\.railway\.qa\.r47'/);
 assert.doesNotMatch(permissions,/com\.android\.vending\.BILLING|com\.google\.android\.gms\.permission\.AD_ID|ACCESS_ADSERVICES|GET_ACCOUNTS|USE_CREDENTIALS|READ_CONTACTS|ACCESS_FINE_LOCATION|ACCESS_COARSE_LOCATION/i);
-assert.equal(native.server?.hostname,'railway-qa.localhost');assert.equal(native.server?.cleartext,false);assert.equal(native.server?.url,undefined);assert.deepEqual(native.server?.allowNavigation,[]);
+assert.equal(native.server?.hostname,'railway-qa.localhost');assert.equal(native.server?.androidScheme,'https');assert.equal(native.server?.cleartext,false);assert.equal(native.server?.url,undefined);assert.deepEqual(native.server?.allowNavigation,[]);
 assert.equal(native.android?.allowMixedContent,false);
 await mkdir('r47-native-evidence',{recursive:true});
 await writeFile('r47-native-evidence/r48-apk-permissions.txt',permissions);await writeFile('r47-native-evidence/r48-apk-badging.txt',badging);
@@ -18,6 +18,7 @@ console.log('R48_NATIVE_PACKAGE PASS actual QA APK permission denylist and local
 for(const name of ['RUNTIME_LICENSES.txt','DEPENDENCY_INVENTORY.json','idle-game-template.txt','README.txt']){
  const shipped=execFileSync('unzip',['-p',apk,'assets/public/licenses/'+name]);assert.deepEqual(shipped,await readFile('r47-qa-dist/licenses/'+name),'Missing or modified native notice '+name);
 }
+for(const name of ['release-scope.json','release-scope-evidence.json','security-requirements.json'])assert.deepEqual(execFileSync('unzip',['-p',apk,'assets/public/'+name]),await readFile('r47-qa-dist/'+name),'Missing or modified scope evidence '+name);
 console.log('R51_NATIVE_NOTICES PASS four exact notice files in QA APK; native Maven inventory still pending');
 
 // Capture actual resolved native dependencies after the existing QA build. No network fallback.

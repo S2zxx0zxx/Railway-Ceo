@@ -1,0 +1,189 @@
+{
+  "schemaVersion": 1,
+  "sourceImplementationHead": "28a4170bb32e10627e04774d49b3a2ac268d4e3b",
+  "evidenceParent": "85dad5b24977b230718922b99e1b9f658e79d4e4",
+  "testedMerge": "e1940b3d5cd6a8020dac2d1b758e31fe09965702",
+  "run": 46370015517,
+  "r50Run": 46370015586,
+  "sourceManifestRows": 71,
+  "sourceManifestSha256": "519f1ddc5d8e75d7620f1e500d8a8b226b70d9cd2769350e5f37ed136ea949b7",
+  "manifestIdentity": "all three fleet manifests byte-identical; critical overlapping hashes independently checked in F01_DURABLE_READBACK; not all 71 recomputed",
+  "nodeReportedSha256": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
+  "zipChecks": "actual four ZIPs downloaded, all GitHub digest matches and CRC clean",
+  "artifacts": [
+    {
+      "id": 15354113932,
+      "name": "c40-fleet-100",
+      "size": 36425,
+      "sha256": "95d2a1c461c006c0e029e6de475166c23dca0f16b1ce1852ff110f1ceff4303f",
+      "job": 141684432664,
+      "status": "TIMEOUT_900000MS",
+      "profileRows": 385,
+      "progressRows": 4,
+      "elapsedMs": 898709.992036,
+      "lastProgress": {
+        "phase": "quotes",
+        "done": 100,
+        "total": 100,
+        "elapsedMs": 98445.032177
+      },
+      "stages": {
+        "accounting.replay": {
+          "started": 2021,
+          "completed": 2021,
+          "active": 0,
+          "wallTotalMs": 1338907.887952,
+          "wallMinMs": 0.8456959999998617,
+          "wallMaxMs": 1517.2435540000442,
+          "cpuUserTotalUs": 1343091460,
+          "cpuSystemTotalUs": 14930863,
+          "sampledPeakRssBytes": 186683392,
+          "sampledPeakHeapUsedBytes": 87892040
+        },
+        "movement.reservationIndex": {
+          "started": 692,
+          "completed": 692,
+          "active": 0,
+          "wallTotalMs": 17.74416500062216,
+          "wallMinMs": 0.007377000001724809,
+          "wallMaxMs": 0.16160099999979138,
+          "cpuUserTotalUs": 45531,
+          "cpuSystemTotalUs": 3020,
+          "sampledPeakRssBytes": 186683392,
+          "sampledPeakHeapUsedBytes": 86790488
+        },
+        "aggregate.verify": {
+          "started": 72,
+          "completed": 72,
+          "active": 0,
+          "wallTotalMs": 175629.99014899996,
+          "wallMinMs": 1332.9241219999985,
+          "wallMaxMs": 3672.802328999969,
+          "cpuUserTotalUs": 175921279,
+          "cpuSystemTotalUs": 2187019,
+          "sampledPeakRssBytes": 186671104,
+          "sampledPeakHeapUsedBytes": 87305728
+        },
+        "quote.makeOffer": {
+          "started": 100,
+          "completed": 100,
+          "active": 0,
+          "wallTotalMs": 81636.70170399999,
+          "wallMinMs": 782.7012669999967,
+          "wallMaxMs": 887.6818070000008,
+          "cpuUserTotalUs": 81848311,
+          "cpuSystemTotalUs": 1068022,
+          "sampledPeakRssBytes": 173137920,
+          "sampledPeakHeapUsedBytes": 46666264
+        },
+        "dispatch.bulk": {
+          "started": 1,
+          "completed": 0,
+          "active": 1,
+          "wallTotalMs": 0,
+          "wallMinMs": null,
+          "wallMaxMs": 0,
+          "cpuUserTotalUs": null,
+          "cpuSystemTotalUs": null,
+          "sampledPeakRssBytes": 153649152,
+          "sampledPeakHeapUsedBytes": 23001720
+        }
+      }
+    },
+    {
+      "id": 15354762117,
+      "name": "c40-fleet-1000",
+      "size": 18982,
+      "sha256": "ffe3d779426cec266a8e1e7a38814976206c83ea5365b56f3fe6da2227dde29b",
+      "job": 141684432952,
+      "status": "TIMEOUT_900000MS",
+      "profileRows": 255,
+      "progressRows": 15,
+      "elapsedMs": 898271.647528,
+      "lastProgress": {
+        "phase": "opening-assets",
+        "done": 400,
+        "total": 1000,
+        "elapsedMs": 650534.536951
+      },
+      "stages": {
+        "accounting.replay": {
+          "started": 450,
+          "completed": 450,
+          "active": 0,
+          "wallTotalMs": 843747.5903389996,
+          "wallMinMs": 2.4652590000041528,
+          "wallMaxMs": 5644.176192000043,
+          "cpuUserTotalUs": 846515337,
+          "cpuSystemTotalUs": 8944491,
+          "sampledPeakRssBytes": 177184768,
+          "sampledPeakHeapUsedBytes": 77617896
+        }
+      }
+    },
+    {
+      "id": 15355685666,
+      "name": "c40-fleet-10000",
+      "size": 7302,
+      "sha256": "587b047b45ab9823900ffa3030bd08c1ce46003a0f3ac3a9b7a05cd86fe69d02",
+      "job": 141684432964,
+      "status": "CANCELLED",
+      "profileRows": 0,
+      "progressRows": 61,
+      "lastProgress": {
+        "phase": "maintenance-config",
+        "done": 6000,
+        "total": 10000,
+        "elapsedMs": 1492405.355084,
+        "heapUsed": 121551192,
+        "rss": 298885120
+      },
+      "sampledPeakProgressRssBytes": 300036096,
+      "stages": null
+    },
+    {
+      "id": 15353884134,
+      "name": "r50-synthetic-stress-evidence",
+      "size": 6764,
+      "sha256": "c1850e69215ecb83c372cc4185c387dfb158647164c702b326b1e8d21ef45bc9",
+      "job": 141684432894,
+      "status": "SUCCESS",
+      "tests": 5,
+      "scope": "8/16/32 trains and separate scheduler events",
+      "fleet": [
+        {
+          "n": 8,
+          "budget4Ms": 9348.700888000001,
+          "budget256Ms": 8515.490234,
+          "checksum": "7d29b9c8c07af1be820a25f130e7889789d07329e3b6c518b68c04bda28ba0b4"
+        },
+        {
+          "n": 16,
+          "budget4Ms": 51501.081471,
+          "budget256Ms": 46370.303325,
+          "checksum": "6a98b3ba2ff3aaa1c8d7a484b67036a93e67a797aa1a746a6d06829ae8132e35"
+        },
+        {
+          "n": 32,
+          "budget4Ms": 330836.862015,
+          "budget256Ms": 298437.29795,
+          "checksum": "f66232156a6f2b3b44009696a0b6adf6e718a8d10c9bca60b4669086e8c61a63"
+        }
+      ],
+      "scheduler": [
+        {
+          "events": 1000,
+          "elapsedMs": 149.254728000029
+        },
+        {
+          "events": 10000,
+          "elapsedMs": 4984.979661000078
+        }
+      ]
+    }
+  ],
+  "profileSemantics": "last recorded inclusive process CPU/wall and endpoint RSS/heap; nested overlapping measurements not additive; missing stages not measured, not zero; budget256 only for incomplete tiers",
+  "counterIntegrity": "all 640 recorded stage samples rows pass started=completed+active",
+  "gate": "F01_PARTIAL_VERIFIED; F02_BLOCKED; follow-up instrumentation awaiting CI",
+  "productionAccepted": false
+}

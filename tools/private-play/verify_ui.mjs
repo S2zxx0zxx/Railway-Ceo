@@ -1,0 +1,187 @@
+import { chromium } from 'playwright';
+import http from 'node:http';
+import assert from 'node:assert/strict';
+import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { extname, resolve } from 'node:path';
+import { parseCliArgs, resolvePrivatePaths } from './paths.mjs';
+
+const cli = parseCliArgs();
+if (cli.help) {
+  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>]');
+  process.exit(0);
+}
+const { bundleDir: distDir, screenshotsDir: outDir } = resolvePrivatePaths(cli);
+mkdirSync(outDir, { recursive: true });
+
+const MIME = {
+  '.html': 'text/html; charset=utf-8',
+  '.js': 'text/javascript; charset=utf-8',
+  '.mjs': 'text/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.webmanifest': 'application/manifest+json; charset=utf-8',
+  '.webp': 'image/webp',
+  '.png': 'image/png',
+  '.txt': 'text/plain; charset=utf-8',
+};
+
+const server = http.createServer((req, res) => {
+  const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  let filePath = resolve(distDir, urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, ''));
+  if (!filePath.startsWith(distDir)) {
+    res.writeHead(403).end();
+    return;
+  }
+  try {
+    if (statSync(filePath).isDirectory()) filePath = resolve(filePath, 'index.html');
+    const buf = readFileSync(filePath);
+    res.writeHead(200, { 'Content-Type': MIME[extname(filePath)] || 'application/octet-stream' });
+    res.end(buf);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+
+await new Promise(resolveListen => server.listen(0, '127.0.0.1', resolveListen));
+const { port } = server.address();
+const origin = `http://127.0.0.1:${port}/`;
+
+const browser = await chromium.launch({ headless: true });
+const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const page = await context.newPage();
+const pageErrors = [];
+const externalRequests = [];
+
+page.on('pageerror', e => pageErrors.push(String(e)));
+page.on('request', req => {
+  const u = new URL(req.url());
+  if ((u.protocol === 'http:' || u.protocol === 'https:') && u.origin !== `http://127.0.0.1:${port}`) {
+    externalRequests.push(req.url());
+  }
+});
+
+const assertNoOverflow = async label => {
+  const ok = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
+  assert.equal(ok, true, `Horizontal overflow at ${label}`);
+};
+
+try {
+  // 1. Onboarding screen + splash key art + starter 3D WebP preview
+  await page.goto(origin);
+  await page.getByRole('button', { name: 'Start guest company', exact: true }).waitFor({ timeout: 30000 });
+  await page.waitForTimeout(800);
+  await assertNoOverflow('onboarding-390');
+  const heroLoaded = await page.locator('.rf-hero img').evaluate(img => img.complete && img.naturalWidth > 0);
+  assert.equal(heroLoaded, true, 'Splash hero artwork failed to load');
+  const starterImg = await page.locator('img[alt*="approved model artwork"]').first().evaluate(img => img.complete && img.naturalWidth > 0);
+  assert.equal(starterImg, true, 'Starter model WebP artwork failed to load');
+
+  await page.getByLabel('Company Name').fill('Deccan Express Rail');
+  await page.getByRole('button', { name: /New Delhi/i }).click();
+  await page.getByRole('button', { name: /River Finch/i }).click();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${outDir}/01_onboarding_390.png`, fullPage: true });
+
+  await page.getByRole('button', { name: 'Start guest company', exact: true }).click();
+  await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 30000 });
+  await assertNoOverflow('home-ready-390');
+  await page.screenshot({ path: `${outDir}/02_home_ready_390.png`, fullPage: true });
+
+  // 2. Interactive Railway Map: zoom, locate, quick dispatch, +2h Sim advance & arrival
+  await page.getByRole('button', { name: 'Railway map', exact: true }).click();
+  await page.getByRole('img', { name: 'Synthetic railway diagram' }).waitFor();
+  await assertNoOverflow('map-390');
+  await page.getByRole('button', { name: 'Locate train', exact: true }).click();
+  await page.getByRole('button', { name: 'Quick dispatch', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: /departed on/i }).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
+  await page.getByRole('status').filter({ hasText: /Advanced simulation/i }).waitFor({ timeout: 20000 });
+  await page.screenshot({ path: `${outDir}/03_map_running_390.png`, fullPage: true });
+
+  // Finish trip with extra time jumps cleanly
+  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: '+2h Sim', exact: true }).click();
+  await page.waitForTimeout(800);
+
+  // 3. Operations: Fleet, Yard expand, Catalogue buy 2nd train (with 3D WebP!), Receipts
+  await page.getByRole('button', { name: 'Operations', exact: true }).click();
+  await page.getByRole('heading', { name: 'Operations control' }).waitFor();
+  await page.getByRole('navigation').getByRole('button', { name: 'Yard', exact: true }).click();
+  await page.getByRole('button', { name: /Expand yard-ndls-main/ }).click();
+  await page.getByRole('heading', { name: /Confirm Expand/ }).waitFor();
+  await page.screenshot({ path: `${outDir}/03b_pre_confirm.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Confirm commit', exact: true }).click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${outDir}/03c_after_confirm.png`, fullPage: true });
+  {
+    const alertText = await page.getByRole('alert').allInnerTexts();
+    if (alertText.length) console.log('ALERTS after commit:', alertText);
+  }
+  await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
+
+  await page.getByRole('navigation').getByRole('button', { name: 'Catalogue', exact: true }).click();
+  await page.getByLabel('Preview model').selectOption({ index: 1 });
+  await page.waitForTimeout(500);
+  const catImgOk = await page.locator('img[alt*="approved model artwork"]').first().evaluate(img => img.complete && img.naturalWidth > 0);
+  assert.equal(catImgOk, true, 'Catalogue model WebP failed to load');
+  await page.screenshot({ path: `${outDir}/04_catalog_buy_390.png`, fullPage: true });
+  await page.getByRole('button', { name: /Purchase / }).first().click();
+  await page.getByRole('heading', { name: /Confirm Purchase/ }).waitFor();
+  await page.screenshot({ path: `${outDir}/03b_pre_confirm.png`, fullPage: true });
+  await page.getByRole('button', { name: 'Confirm commit', exact: true }).click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${outDir}/03c_after_confirm.png`, fullPage: true });
+  {
+    const alertText = await page.getByRole('alert').allInnerTexts();
+    if (alertText.length) console.log('ALERTS after commit:', alertText);
+  }
+  await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
+
+  // 4. Finance & Virtual IPO issue
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByText('Guest company ready', { exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
+  await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
+  await page.getByRole('navigation').getByRole('button', { name: 'Company', exact: true }).click();
+  await page.getByRole('button', { name: 'Preview IPO share issue', exact: true }).click();
+  await page.getByRole('heading', { name: 'Confirm ipo-issue', exact: true }).waitFor();
+  await page.getByRole('button', { name: 'Confirm financial commit', exact: true }).click();
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${outDir}/05b_after_ipo.png`, fullPage: true });
+  {
+    const ipoAlerts = await page.getByRole('alert').allInnerTexts();
+    if (ipoAlerts.length) console.log('ALERTS after IPO commit:', ipoAlerts);
+  }
+  await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
+  await page.screenshot({ path: `${outDir}/06_finance_ipo_390.png`, fullPage: true });
+
+  // 5. Progression & high-density portrait (702x1536) + landscape (800x366) check
+  await page.getByRole('button', { name: 'Back', exact: true }).click();
+  await page.getByRole('button', { name: 'Progression', exact: true }).click();
+  await page.getByRole('heading', { name: 'Company progression' }).waitFor();
+  await page.screenshot({ path: `${outDir}/07_progression_390.png`, fullPage: true });
+
+  await page.setViewportSize({ width: 702, height: 1536 });
+  await assertNoOverflow('progression-702');
+  await page.setViewportSize({ width: 800, height: 366 });
+  await assertNoOverflow('progression-800');
+
+  // 6. Reload & Resume verification
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.reload();
+  await page.getByRole('button', { name: 'Resume guest company', exact: true }).waitFor({ timeout: 20000 });
+  await page.getByRole('button', { name: 'Resume guest company', exact: true }).click();
+  await page.getByText('Guest company ready', { exact: true }).waitFor({ timeout: 20000 });
+
+  assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
+  assert.deepEqual(externalRequests, [], 'Unexpected external requests: ' + externalRequests.join('; '));
+  console.log('PRIVATE_PLAY_UI_QA PASS (390x844, 702x1536, 800x366, splash+WebPs, dispatch, clock, buy-train, expand-yard, IPO, reload)');
+} finally {
+  await context.close();
+  await browser.close();
+  server.close();
+}

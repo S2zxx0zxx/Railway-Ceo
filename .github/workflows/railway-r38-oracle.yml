@@ -1,10 +1,11 @@
 name: R38 pinned OSRD research oracle
 on:
   push:
-    branches: [feat/railway-manager-v5]
+    branches: [feat/railway-manager-v5, feat/railway-c10-catalog-preparation]
     paths:
       - 'tools/calibration/osrd/**'
       - 'tests/railway-r38.test.ts'
+      - 'tests/railway-c28.test.ts'
       - '.github/workflows/railway-r38-oracle.yml'
   workflow_dispatch:
 permissions:
@@ -52,7 +53,7 @@ jobs:
         run: |
           set -euo pipefail
           npm ci --no-audit --no-fund
-          R38_ORACLE_DIR="$RUNNER_TEMP/r38-evidence" npx vitest run tests/railway-r38.test.ts 2>&1 | tee "$RUNNER_TEMP/r38-evidence/comparison.log"
+          R38_ORACLE_DIR="$RUNNER_TEMP/r38-evidence" npx vitest run tests/railway-r38.test.ts tests/railway-c28.test.ts 2>&1 | tee "$RUNNER_TEMP/r38-evidence/comparison.log"
       - name: Hash evidence
         if: always()
         shell: bash

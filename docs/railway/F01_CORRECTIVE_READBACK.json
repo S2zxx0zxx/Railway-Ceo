@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "head": "939ada03f6cdc82cd1161ceda6ffc893dddb36d3",
+  "testedMerge": "88692a5d8d62d31cf57c8876918452b393fe9126",
+  "classification": "F01_REPRODUCIBLE_BASELINE_VERIFIED_WITH_SCOPE_LIMITS",
+  "sourceManifest": {
+    "rows": 71,
+    "sha256": "76e980819daa5c55e5f83dc04265e490e271d7332734c323c9dfbfe336e74585",
+    "allThreeIdentical": true,
+    "independentCorrectiveCriticalHashes": 8,
+    "all71Recomputed": false
+  },
+  "nodeRunnerReportedSha256": "2f822d544601dfff107f57d945b649d15c5bf6302595735a6bd9cdc7ee9669bd",
+  "verify": {
+    "run": 46374224837,
+    "job": 141697861010,
+    "tests": 1664,
+    "suites": 67,
+    "typecheck": "PASS",
+    "build": "PASS",
+    "occupancy": {
+      "calls": 1,
+      "wallMs": 0.3885140000000433,
+      "cpuUserUs": 392,
+      "cpuSystemUs": 0,
+      "sampledPeakRssBytes": 89870336,
+      "checksum": "3d46d1adeeb303aee45d57b1b61e0d8307113d4abe3774b93c2513531e83fad2"
+    }
+  },
+  "fleet": {
+    "run": 46374225037,
+    "tiers": [
+      {
+        "n": 100,
+        "job": 141697862359,
+        "artifact": 15356128299,
+        "sha256": "5305dc84421b3c8238c21e7d6630f9d9d0151a82ce87e4ae5d1540ec8d1af258",
+        "status": "TIMEOUT",
+        "profileRows": 390,
+        "elapsedMs": 899072.516128,
+        "accounting": {
+          "calls": 2096,
+          "wallMs": 1334747.6998140013,
+          "cpuUserUs": 1333178698,
+          "cpuSystemUs": 9558749,
+          "rss": 194457600
+        },
+        "operations": {
+          "calls": 8667,
+          "wallMs": 13226.872020000272,
+          "cpuUserUs": 13959015,
+          "cpuSystemUs": 271443,
+          "rss": 194355200
+        },
+        "bulk": {
+          "active": 1,
+          "completed": 0
+        }
+      },
+      {
+        "n": 1000,
+        "job": 141697862443,
+        "artifact": 15356891172,
+        "sha256": "e46c34d6be84c7c9fc72dfc72c1ae62ab91d77dd707d3d5649843574f21356b7",
+        "status": "TIMEOUT",
+        "profileRows": 285,
+        "elapsedMs": 896745.859595,
+        "accounting": {
+          "calls": 506,
+          "wallMs": 855598.0857429997,
+          "cpuUserUs": 859559420,
+          "cpuSystemUs": 8567227,
+          "rss": 191217664
+        },
+        "operations": {
+          "calls": 4013,
+          "wallMs": 39364.7693649986,
+          "cpuUserUs": 42169158,
+          "cpuSystemUs": 498231,
+          "rss": 191217664
+        }
+      },
+      {
+        "n": 10000,
+        "job": 141697862091,
+        "artifact": 15355987950,
+        "sha256": "4c31a5317c3fbfe11a1abc5008cdeb98f4bffa0290a033a090b6206df2f5694e",
+        "status": "COOPERATIVE_DEADLINE_FAILURE",
+        "profileRows": 442,
+        "elapsedMs": 900286.855478,
+        "lastProgress": 2900,
+        "operations": {
+          "calls": 8743,
+          "wallMs": 883337.4912239971,
+          "cpuUserUs": 952026163,
+          "cpuSystemUs": 15290612,
+          "rss": 286060544
+        }
+      }
+    ]
+  },
+  "durable": {
+    "run": 46374224960,
+    "artifact": 15355567715,
+    "sha256": "0c98d61b606ca211317dffdff8e15099a30597a26ca30951ae02c16b7384cfd7",
+    "trains": 8,
+    "elapsedMs": 31038.043026,
+    "journalEntries": 32,
+    "staleRejected": 7,
+    "checksum": "7d29b9c8c07af1be820a25f130e7889789d07329e3b6c518b68c04bda28ba0b4",
+    "chromiumRunnerReportedSha256": "c830eefd2dfdadf9904c772d71a472dac36290e5176cf631019b3b19de09bb62",
+    "installedLockSha256": "c93968e9b421c6010509ade8b1c664a4e4564c3e30836e825c021bf4b1a626bf",
+    "profileRows": 51,
+    "occupancyWallMs": 0.29999999998835847,
+    "sampledPeakDescendantRssBytes": 574902272
+  },
+  "synthetic": {
+    "run": 46374225083,
+    "artifact": 15355808812,
+    "sha256": "f0096b376bcd5b92bdf147483185b3b88e1b003490140dff9b10efe25f2a5e9b",
+    "tests": 5
+  },
+  "limitations": [
+    "All five downloaded ZIP digest and CRC match; binaries not locally downloaded/rehashed",
+    "Browser command-level CPU/RSS, not exact inner stage CPU/RSS or worker spans; retained open",
+    "Installed lock captured, not committed reproducible browser dependency lock",
+    "100/1000/10000 not completed and no partition 1024 evidence"
+  ],
+  "decision": "Original F01 reproducible failure baseline sufficient to begin bounded F02 code; not full profiling or production acceptance, no master rows closed."
+}

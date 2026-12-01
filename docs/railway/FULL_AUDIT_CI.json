@@ -1,0 +1,162 @@
+{
+  "auditedHead": "05771c87e9e94a52297ccc337d86c2ecdc9d2528",
+  "counts": {
+    "success": 19,
+    "in_progress": 2
+  },
+  "runs": [
+    {
+      "name": "Release dependency and license audit",
+      "id": 46367958086,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R45 railway progression UI acceptance",
+      "id": 46367958032,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R50 railway durable stress acceptance",
+      "id": 46367958095,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "C11 synthetic routing worker and quote acceptance",
+      "id": 46367958126,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R46 railway catalogue UI acceptance",
+      "id": 46367958363,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R47 railway guest PWA acceptance",
+      "id": 46367958352,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "Verify game",
+      "id": 46367958325,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "C43 unsigned factory contract",
+      "id": 46367958341,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R50 railway synthetic regression and stress",
+      "id": 46367958274,
+      "status": "in_progress",
+      "conclusion": null
+    },
+    {
+      "name": "R44 railway finance UI acceptance",
+      "id": 46367958179,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "C40 actual train fleet tiers",
+      "id": 46367958127,
+      "status": "in_progress",
+      "conclusion": null
+    },
+    {
+      "name": "R51 railway license and bundle audit",
+      "id": 46367958187,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R40 railway offline worker and replay acceptance",
+      "id": 46367958263,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R43 railway fleet UI acceptance",
+      "id": 46367958270,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R39 durable railway IndexedDB acceptance",
+      "id": 46367958265,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R49 integrated cross-browser gameplay QA",
+      "id": 46367958271,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "C31 bound difficulty research campaign",
+      "id": 46367958156,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R40 Android WebView replay acceptance",
+      "id": 46367958238,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R41 seeded economy balance research",
+      "id": 46367958203,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R47 separate Android guest acceptance",
+      "id": 46367958023,
+      "status": "completed",
+      "conclusion": "success"
+    },
+    {
+      "name": "R53 isolated railway QA artifacts",
+      "id": 46367958141,
+      "status": "completed",
+      "conclusion": "success"
+    }
+  ],
+  "verified": {
+    "runId": 46367958325,
+    "jobId": 141677951277,
+    "tests": 1662,
+    "suites": 66
+  },
+  "scale": {
+    "runId": 46365110944,
+    "jobs": [
+      {
+        "trains": 100,
+        "id": 141668901329,
+        "result": "timeout"
+      },
+      {
+        "trains": 1000,
+        "id": 141668901417,
+        "result": "timeout"
+      },
+      {
+        "trains": 10000,
+        "id": 141668900999,
+        "result": "cancelled"
+      }
+    ]
+  },
+  "productionAccepted": false
+}

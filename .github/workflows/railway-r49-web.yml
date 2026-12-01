@@ -22,7 +22,6 @@ jobs:
           node-version: '22'
       - run: npm ci --no-audit --no-fund
       - run: R47_QA=1 VITE_R49_QA=1 R47_BUILD_ID=r49 npm exec vite -- build --config vite.railway.config.ts
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium firefox
       - run: |
           set -euo pipefail

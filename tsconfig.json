@@ -17,7 +17,6 @@
   "include": [
     "src",
     "tests",
-    "vite.config.ts",
-    "capacitor.config.ts"
+    "vite.config.ts"
   ]
 }

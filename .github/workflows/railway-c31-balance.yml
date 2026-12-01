@@ -1,0 +1,40 @@
+name: C31 bound difficulty research campaign
+on:
+  pull_request:
+    paths:
+      - 'tools/balance/profile-campaign.ts'
+      - 'tests/railway-c31.test.ts'
+      - '.github/workflows/railway-c31-balance.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  campaign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Execute two explicit synthetic profiles, 100 seeds per horizon
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p c31-evidence
+          { git rev-parse HEAD; node --version; npm --version; } > c31-evidence/environment.txt
+          C31_BALANCE_EVIDENCE=c31-evidence npx vitest run tests/railway-c31.test.ts 2>&1 | tee c31-evidence/run.log
+      - name: Hash evidence
+        if: always()
+        run: |
+          mkdir -p c31-evidence
+          cd c31-evidence
+          find . -type f ! -name MANIFEST.sha256 -print0 | sort -z | xargs -0 -r sha256sum > MANIFEST.sha256
+          cat MANIFEST.sha256
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: c31-bound-research-evidence
+          path: c31-evidence
+          retention-days: 30

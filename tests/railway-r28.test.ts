@@ -1,5 +1,5 @@
 import {describe,it,expect} from 'vitest';
-import {createLiquidityBook,decodeLiquidityBook,inspectLiquidityBook,applyLiquidityEvent,type LiquidityBook} from '../src/rail/economy/liquidity';
+import {createLiquidityBook,decodeLiquidityBook,inspectLiquidityBook,applyLiquidityEvent,createLiquidityReplay,type LiquidityBook} from '../src/rail/economy/liquidity';
 const policy=(x:Record<string,unknown>={})=>({creditLimitMinor:'100000',maxInterestBps:1000,interestPeriodS:100,maxTermS:1000,...x});
 const make=(cash='10000',p=policy())=>createLiquidityBook(cash,0,p);
 const apply=(b:LiquidityBook,event:unknown,commandId='cmd'+b.revision,expectedRevision=b.revision)=>applyLiquidityEvent(b,{expectedRevision,commandId,event});
@@ -46,4 +46,51 @@ describe('R28 E21 operating cash and receipts',()=>{
  it('canonical restore and corrupt history rejection',()=>{let a=apply(make(),borrow());a=apply(a,reserve());a=apply(a,close());a=apply(a,repay('100'));expect(decodeLiquidityBook(copy(a))).toEqual(a);expect(v(copy(a))).toEqual(v(a));const b=copy(a);b.revision--;expect(()=>decodeLiquidityBook(b)).toThrow('revision');b.revision++;b.entries.push(b.entries[0]);b.revision++;expect(()=>decodeLiquidityBook(b)).toThrow('duplicate command');});
  for(const [name,e] of [['unaffordable reserve',reserve('10001')],['negative reserve',reserve('-1')],['release charges',close('1','r1',0,'released')],['unknown reservation',close()],['invalid receipt type',{...receipt(),category:'loan'}],['numeric expense',{...expense(),amountMinor:1}],['unknown event',{type:'mint',atSimS:0}]] as [string,unknown][])it('rejects '+name,()=>expect(()=>apply(make(),e)).toThrow());
  for(const [name,p] of [['zero period',policy({interestPeriodS:0})],['negative credit',policy({creditLimitMinor:'-1'})],['rate overflow',policy({maxInterestBps:10001})],['zero term',policy({maxTermS:0})]] as [string,ReturnType<typeof policy>][])it('rejects policy '+name,()=>expect(()=>make('100',p)).toThrow());
+});
+
+describe('F02 incremental R29 liquidity replay',()=>{
+ it('same book, view and receipt delta at every prefix including fractional interest, locks and repayment',()=>{
+  let b=make();const p=createLiquidityReplay('10000',0,policy());
+  for(const event of [borrow(),advance(99),advance(100),reserve('500','r1',100),receipt('500','earned1',100),close('300','r1',100),repay('5100',100),advance(200),expense('10','fee1',200),advance(300)]){
+   const prior=v(b).receipts.length,commandId='cmd'+b.revision;
+   const delta=p.append({expectedRevision:b.revision,commandId,event});b=apply(b,event,commandId);
+   expect(p.snapshot()).toEqual(b);expect(p.inspect()).toEqual(v(b));expect(delta).toEqual(v(b).receipts.slice(prior));
+   expect(p.totals()).toMatchObject({cashMinor:v(b).cashMinor,principalOutstandingMinor:v(b).principalOutstandingMinor,interestOutstandingMinor:v(b).interestOutstandingMinor});
+  }
+ });
+ it('failed candidate is poisoned; no mutable or partially applied state escapes',()=>{
+  const p=createLiquidityReplay('10000',0,policy());p.append({expectedRevision:0,commandId:'r',event:reserve('10000')});const before=p.snapshot();
+  expect(()=>p.append({expectedRevision:1,commandId:'bad',event:close('10001')})).toThrow('insufficient');
+  expect(()=>p.inspect()).toThrow('invalidated');expect(()=>p.snapshot()).toThrow('invalidated');expect(v(before).reservedCashMinor).toBe('10000');
+ });
+ it('duplicate identity and stale cursor reject, including already applied command',()=>{
+  for(const q of [{expectedRevision:1,commandId:'x',event:advance(1)},{expectedRevision:0,commandId:'y',event:advance(1)}]){
+   const p=createLiquidityReplay('10000',0,policy());p.append({expectedRevision:0,commandId:'x',event:advance(0)});expect(()=>p.append(q)).toThrow();expect(()=>p.totals()).toThrow('invalidated');
+  }
+ });
+});
+
+it('F02 scalar liquidity summary equals the full replay view at every transition',()=>{
+ const initial=make(),r=createLiquidityReplay(initial.openingCashMinor,initial.startSimS,initial.policy);
+ let b=initial;
+ const events=[borrow('10000'),reserve('500','first'),reserve('0','zero'),advance(75),close('100','first',75),close('0','zero',75,'released'),repay('50',100),advance(300),repay('10237',300)];
+ for(const [i,event] of events.entries()){
+  const commandId='summary-'+i;
+  b=apply(b,event,commandId);r.append({expectedRevision:r.revision(),commandId,event});
+  const full=inspectLiquidityBook(b),summary=r.summary();
+  expect(summary).toEqual({simTimeS:full.simTimeS,availableCashMinor:full.availableCashMinor,reservedCashMinor:full.reservedCashMinor,activeReservations:full.reservations.filter(x=>!x.closed).length,totalDebtMinor:full.totalDebtMinor,totalPayoffMinor:full.totalPayoffMinor,overdueLoans:full.loans.filter(x=>x.status==='matured-unpaid'||x.schedule?.overdue).length});
+  expect(Object.isFrozen(summary)).toBe(true);
+ }
+});
+it('F02 fork retains fractional interest and isolates failed and successful sibling candidates',()=>{
+ const initial=make();let r=createLiquidityReplay(initial.openingCashMinor,initial.startSimS,initial.policy);
+ const events=[borrow('10000'),reserve('500','first'),advance(75),close('100','first',75),repay('50',100),advance(300),repay('10237',300)];
+ for(const [i,event] of events.entries()){
+  const before=r.snapshot(),fork=r.fork(),bad=r.fork();
+  expect(()=>bad.append({expectedRevision:bad.revision(),commandId:'bad-'+i,event:close('1','absent',300)})).toThrow();
+  expect(()=>bad.fork()).toThrow('invalidated');
+  fork.append({expectedRevision:fork.revision(),commandId:'fork-'+i,event});
+  expect(fork.inspect()).toEqual(inspectLiquidityBook(fork.snapshot()));
+  expect(r.snapshot()).toEqual(before);r=fork;
+ }
 });

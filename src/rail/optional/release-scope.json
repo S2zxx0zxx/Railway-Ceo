@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "disposition": "DISABLED_NO_AUTHORIZATION",
+  "services": {
+    "advertising": false,
+    "rewardedAds": false,
+    "billing": false,
+    "realMoneyPurchases": false,
+    "onlineAccounts": false,
+    "onlineAlliances": false,
+    "liveRankings": false,
+    "analytics": false,
+    "trackingConsent": false
+  },
+  "activationRequiresSeparateReview": true,
+  "guestOnly": true,
+  "gameplayData": "local-device",
+  "saveProtection": "authenticated-not-encrypted",
+  "recovery": "same-installation-latest-head",
+  "export": "explicit-user-action",
+  "hostingMetadata": "possible",
+  "releasePrivacyApproval": "PENDING",
+  "physicalDeviceApproval": "PENDING"
+}

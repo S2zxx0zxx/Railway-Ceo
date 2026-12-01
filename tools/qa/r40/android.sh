@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
-pkg=app.theceo.companysimulator
-apk=android/app/build/outputs/apk/debug/app-debug.apk
+pkg=app.railway.qa.r40
+apk=r40-native-qa/android/app/build/outputs/apk/debug/app-debug.apk
 mkdir -p r40-evidence
 adb shell getprop >r40-evidence/android-properties.txt
 adb shell dumpsys webviewupdate >r40-evidence/webview.txt

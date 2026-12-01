@@ -1,0 +1,19 @@
+{
+  "schemaVersion": 1,
+  "approvalId": null,
+  "appId": null,
+  "appName": null,
+  "versionName": null,
+  "versionCode": null,
+  "minSdk": null,
+  "targetSdk": null,
+  "compileSdk": null,
+  "bundletoolSha256": null,
+  "uploadCertificateSha256": null,
+  "releaseEvidenceSha256": null,
+  "iconSha256": null,
+  "iconBytes": null,
+  "scope": "UNSIGNED_ONLY",
+  "releaseApproved": false,
+  "nativeResourcesSha256": null
+}

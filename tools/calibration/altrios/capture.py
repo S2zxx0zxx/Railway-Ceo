@@ -19,6 +19,7 @@ FILES = {
     "python/altrios/resources/networks/simple_corridor_locations.csv": "149eef7cf8e0167c56ecb5a5477b75131261dede",
     "python/altrios/resources/rolling_stock/Manifest_Loaded.yaml": "99a923a994a39510ac0d06f77bb95136e0eca0e2",
     "python/altrios/resources/rolling_stock/Manifest_Empty.yaml": "d1699d1463881498d10bbf88913854b5aa60759f",
+    "python/altrios/resources/powertrains/reversible_energy_storages/Kokam_NMC_75Ah.xlsx": "33fbdf8f656ca47cabc88b4f6ee21c50a9f27bc5",
     "python/altrios/resources/metrics_inputs/GREET-CA_Emissions_Factors.csv": "2867944ed91464d79e717617186ac9f95147b009",
 }
 def digest(data):

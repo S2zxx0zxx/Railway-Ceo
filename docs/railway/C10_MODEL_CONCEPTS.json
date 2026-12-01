@@ -1,0 +1,170 @@
+{
+  "schemaVersion": 1,
+  "status": "PROPOSED_PENDING_OWNER",
+  "classification": "ORIGINAL_FICTIONAL_CONCEPTS_NOT_PLAYABLE",
+  "limitations": "No real-world identity, trademark clearance, factual specifications, balanced numeric values, starter designation, acquisition authority or final artwork asserted. This is not an R12 catalog input.",
+  "models": [
+    {
+      "modelId": "rc-dp-01",
+      "name": "River Finch",
+      "kind": "passenger-train",
+      "traction": "diesel",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-dp-02",
+      "name": "Field Swift",
+      "kind": "passenger-train",
+      "traction": "diesel",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-dp-03",
+      "name": "Dawn Kestrel",
+      "kind": "passenger-train",
+      "traction": "diesel",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-ep-01",
+      "name": "Copper Skylark",
+      "kind": "passenger-train",
+      "traction": "electric",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-ep-02",
+      "name": "Silver Heron",
+      "kind": "passenger-train",
+      "traction": "electric",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-ep-03",
+      "name": "Amber Tern",
+      "kind": "passenger-train",
+      "traction": "electric",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-dl-01",
+      "name": "Stone Kite",
+      "kind": "locomotive",
+      "traction": "diesel",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-dl-02",
+      "name": "Cinder Falcon",
+      "kind": "locomotive",
+      "traction": "diesel",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-el-01",
+      "name": "Cobalt Egret",
+      "kind": "locomotive",
+      "traction": "electric",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-el-02",
+      "name": "Quartz Hawk",
+      "kind": "locomotive",
+      "traction": "electric",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-fl-01",
+      "name": "Iron Badger",
+      "kind": "freight-train",
+      "traction": "diesel",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-fl-02",
+      "name": "Granite Bison",
+      "kind": "freight-train",
+      "traction": "electric",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-du-01",
+      "name": "Twin Osprey",
+      "kind": "mixed-train",
+      "traction": "dual",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-du-02",
+      "name": "Twin Crane",
+      "kind": "locomotive",
+      "traction": "dual",
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-pc-01",
+      "name": "Meadow Coach",
+      "kind": "passenger-coach",
+      "traction": null,
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-pc-02",
+      "name": "Horizon Coach",
+      "kind": "passenger-coach",
+      "traction": null,
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-fw-01",
+      "name": "Summit Box",
+      "kind": "freight-wagon",
+      "traction": null,
+      "stats": null,
+      "approval": null,
+      "art": null
+    },
+    {
+      "modelId": "rc-fw-02",
+      "name": "Valley Hopper",
+      "kind": "freight-wagon",
+      "traction": null,
+      "stats": null,
+      "approval": null,
+      "art": null
+    }
+  ]
+}

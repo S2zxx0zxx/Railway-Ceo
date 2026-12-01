@@ -25,7 +25,6 @@ jobs:
       - run: npm run build
       - run: node scripts/railway-r46-art-audit.mjs
       - run: npm exec vite -- build --config tools/qa/r46/vite.config.ts
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
       - run: npx playwright install --with-deps chromium
       - name: Actual responsive catalogue UI flow
         shell: bash

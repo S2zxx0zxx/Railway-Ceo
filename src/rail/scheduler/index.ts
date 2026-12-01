@@ -1,6 +1,8 @@
 import { eventDecoder, type SimEvent } from '../../domain/models';
+import { beginRailwayProfile } from '../profiling';
 import { integer, checkedAdd } from '../../domain/units';
 import { id, list, object, record, sha256, version1, type Decoder, type Registry } from '../../domain/validation';
+import { canonicalJsonValue, freezeTrustedArray, fastCanonicalString, isTrustedFrozen, merkleHash, trustAndFreeze } from '../authenticated-state';
 
 // R32: one immutable simulation clock. R39 supplies authentication and CAS;
 // this SHA-256 checksum detects corruption, not malicious save replacement.
@@ -23,28 +25,22 @@ function fail(message:string):never {throw new Error('R32: '+message);}
 type Json = null | boolean | number | string | Json[] | {[key:string]:Json};
 // Reject non-JSON objects, sparse arrays, accessors, cycles, -0 and unsafe
 // integral values. Sort by code-unit order, never locale or insertion order.
-function canonical(v:unknown,depth=0):Json {
-  if(depth>128) return fail('JSON nesting limit');
-  if(v===null||typeof v==='string'||typeof v==='boolean') return v;
-  if(typeof v==='number'){
-    if(!Number.isFinite(v)||Object.is(v,-0)||(Number.isInteger(v)&&!Number.isSafeInteger(v))) return fail('invalid JSON number');
-    return v;
-  }
-  if(Array.isArray(v)) return list(x=>canonical(x,depth+1))(v);
-  const r=record(v,'canonical JSON');
-  return Object.fromEntries(Object.keys(r).sort(cmp).map(k=>[k,canonical(r[k],depth+1)]));
+function canonical(v:unknown):Json {
+  if(isTrustedFrozen(v)) return v as Json;
+  return canonicalJsonValue(v) as Json;
 }
+// The same strict JSON grammar is reusable by local evidence indexes. This
+// exports no scheduler state, trust token, checksum bypass or event authority.
+export const canonicalSchedulerJson=(value:unknown)=>canonical(value);
 function freeze<T>(v:T):T {
-  if(v!==null&&typeof v==='object') {
-    for(const x of Object.values(v)) freeze(x);
-    Object.freeze(v);
-  }return v;
+  return trustAndFreeze(v);
 }
-function clone<T>(v:T):T {return canonical(v) as T;}
+function clone<T>(v:T):T {
+  if(isTrustedFrozen(v)) return v;
+  return canonicalJsonValue(v) as T;
+}
 async function hash(v:unknown):Promise<string>{
-  const bytes=new TextEncoder().encode(JSON.stringify(canonical(v)));
-  const out=await globalThis.crypto.subtle.digest('SHA-256',bytes);
-  return Array.from(new Uint8Array(out),x=>x.toString(16).padStart(2,'0')).join('');
+  return merkleHash(canonical(v));
 }
 export function nextRandomUint32(previous:unknown):number {
   let x=seed(previous);x^=x<<13;x^=x>>>17;x^=x<<5;return uint32(x>>>0);
@@ -97,27 +93,33 @@ class Heap {
   push(v:SimEvent){if(this.positions.has(v.id))fail('duplicate event');this.positions.set(v.id,this.size);this.a.push(v);this.up(this.size-1);}
   remove(key:string){const i=this.positions.get(key);if(i===undefined)return fail('unknown or already consumed event '+key);const v=this.a[i],last=this.a.pop()!;this.positions.delete(key);if(i<this.size){this.a[i]=last;this.positions.set(last.id,i);this.down(this.up(i));}return v;}
   pop(){return this.remove(this.a[0].id);}
-  sorted(){return [...this.a].sort(compareEvents);}
+  sorted(){return freezeTrustedArray([...this.a].sort(compareEvents));}
 }
 function graphIds(v:unknown):string[]{
   const a=list(sha256)(v);if(new Set(a).size!==a.length)fail('duplicate graph hash');return a.sort(cmp);
 }
-function same(a:unknown,b:unknown){return JSON.stringify(canonical(a))===JSON.stringify(canonical(b));}
+function same(a:unknown,b:unknown){return fastCanonicalString(canonical(a))===fastCanonicalString(canonical(b));}
 export function createScheduler<S>(cfg:SchedulerConfig<S>){
   const policySha256=sha256(cfg.policySha256),graphSha256s=graphIds(cfg.graphSha256s);
   const maxPending=integer(cfg.maxPending,'maxPending',1,100000);
   const decodeState=cfg.decodeState,reduce=cfg.reduce,nextBoundary=cfg.nextBoundary;
   const decodeEvent=eventDecoder(Object.freeze({...cfg.events}));
-  const state=(v:unknown)=>freeze(clone(decodeState(canonical(v),'scheduler state')));
+  const state=(v:unknown)=>freeze(decodeState(canonical(v),'scheduler state'));
   const decode=object({
     schemaVersion:version1,simTimeS:integer,rngAlgorithm,rngState,
     policySha256:sha256,graphSha256s:graphIds,sequence:integer,state,
     pendingEvents:list(decodeEvent,0,maxPending),historySha256:sha256,checksum:sha256
   });
+  // Only snapshots emitted by this exact instance are trusted, deeply frozen and immutable.
+  // Serialized or foreign snapshots always take the complete canonical verification path.
+  const trusted=new WeakSet<object>();
+  function remember(v:SchedulerSnapshot<S>){const sealed=freeze(v);trusted.add(sealed);return sealed;}
   async function seal(body:Body<S>):Promise<SchedulerSnapshot<S>>{
-    const normalized=clone(body);return freeze({...normalized,checksum:await hash(normalized)});
+    const end=beginRailwayProfile('scheduler.seal');
+    try{const normalized=clone(body);return remember({...normalized,checksum:await merkleHash(normalized)});}finally{end();}
   }
   async function restore(input:unknown):Promise<SchedulerSnapshot<S>>{
+    if(input!==null&&typeof input==='object'&&trusted.has(input))return input as SchedulerSnapshot<S>;
     const original=canonical(input),v=decode(original);
     if(v.policySha256!==policySha256||!same(v.graphSha256s,graphSha256s))fail('policy or graph version mismatch');
     const seen=new Set<number>();
@@ -130,9 +132,9 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     // The stored form must already be canonical semantically, not repaired
     // silently by a decoder during recovery.
     if(!same(original,v)||await hash(body)!==checksum)fail('checkpoint checksum or canonical schema mismatch');
-    return freeze(clone(v));
+    return remember(clone(v));
   }
-  function heapFor(s:SchedulerSnapshot<S>){const h=new Heap();for(const e of s.pendingEvents)h.push(clone(e) as SimEvent);return h;}
+  function heapFor(s:SchedulerSnapshot<S>){const h=new Heap();for(const e of s.pendingEvents)h.push(e as SimEvent);return h;}
   function add(h:Heap,seq:number,now:number,request:unknown){
     if(h.size>=maxPending)fail('pending event capacity exceeded');
     const r=eventRequest(request);
@@ -141,26 +143,61 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     const e=freeze(clone(decodeEvent({schemaVersion:1,id:eventId(seq),sequence:seq,...r})));
     h.push(e);return {e,next};
   }
+  function mergeSortedEvents(existing:readonly Readonly<SimEvent>[],added:readonly SimEvent[]):readonly SimEvent[]{
+    if(!added.length)return isTrustedFrozen(existing)?existing:freezeTrustedArray([...existing]);
+    if(!existing.length)return freezeTrustedArray([...added].sort(compareEvents));
+    const tail=[...added].sort(compareEvents);
+    const out=new Array<SimEvent>(existing.length+tail.length);
+    let i=0,j=0,k=0;
+    while(i<existing.length&&j<tail.length){
+      out[k++]=compareEvents(existing[i],tail[j])<=0?existing[i++]:tail[j++];
+    }
+    while(i<existing.length)out[k++]=existing[i++];
+    while(j<tail.length)out[k++]=tail[j++];
+    return freezeTrustedArray(out);
+  }
   async function initialize(startSimS:unknown,initialSeed:unknown,initialState:unknown){
     const body={schemaVersion:1 as const,simTimeS:integer(startSimS),rngAlgorithm:RNG_ALGORITHM,rngState:String(seed(initialSeed)),policySha256,graphSha256s,sequence:0,state:state(initialState),pendingEvents:[]};
     return seal({...body,historySha256:await hash({type:'genesis',body})});
   }
   async function enqueue(input:unknown,requests:readonly EventRequest[]){
     const captured=list(eventRequest,0,maxPending)(requests);
-    const s=await restore(input),h=heapFor(s);let sequence=s.sequence;
-    const added:SimEvent[]=[];
-    for(const req of captured){const a=add(h,sequence,s.simTimeS,req);sequence=a.next;added.push(a.e);}
+    const s=await restore(input);
+    if(s.pendingEvents.length+captured.length>maxPending)fail('pending event capacity exceeded');
+    let sequence=s.sequence;const added:SimEvent[]=[];
+    for(const req of captured){
+      if(req.simTimeS<s.simTimeS)fail('cannot schedule in the past');
+      const next=checkedAdd(sequence,1);
+      const e=freeze(clone(decodeEvent({schemaVersion:1,id:eventId(sequence),sequence,...req})));
+      sequence=next;added.push(e);
+    }
+    const pendingEvents=mergeSortedEvents(s.pendingEvents,added);
     const {checksum:_,...body}=s;
-    return seal({...body,sequence,pendingEvents:h.sorted(),historySha256:added.length?await hash({previous:s.historySha256,type:'enqueue',at:s.simTimeS,added}):s.historySha256});
+    return seal({...body,sequence,pendingEvents,historySha256:added.length?await hash({previous:s.historySha256,type:'enqueue',at:s.simTimeS,added}):s.historySha256});
   }
   async function cancel(input:unknown,ids:readonly string[]){
     const captured=list(id,0,maxPending)(ids);
-    const s=await restore(input),h=heapFor(s),removed:SimEvent[]=[];
-    for(const key of captured)removed.push(h.remove(key));
+    const s=await restore(input);
+    if(!captured.length){const {checksum:_,...body}=s;return seal({...body});}
+    const want=new Map<string,number>();for(const key of captured)want.set(key,(want.get(key)??0)+1);
+    if(want.size!==captured.length)fail('unknown or already consumed event');
+    const kept:SimEvent[]=[],removedMap=new Map<string,SimEvent>();
+    for(const e of s.pendingEvents){
+      if(want.has(e.id))removedMap.set(e.id,e);
+      else kept.push(e);
+    }
+    const removed:SimEvent[]=[];
+    for(const key of captured){
+      const e=removedMap.get(key);
+      if(!e)return fail('unknown or already consumed event '+key);
+      removed.push(e);
+    }
     const {checksum:_,...body}=s;
-    return seal({...body,pendingEvents:h.sorted(),historySha256:removed.length?await hash({previous:s.historySha256,type:'cancel',at:s.simTimeS,removed}):s.historySha256});
+    return seal({...body,pendingEvents:freezeTrustedArray(kept),historySha256:removed.length?await hash({previous:s.historySha256,type:'cancel',at:s.simTimeS,removed}):s.historySha256});
   }
   async function advance(input:unknown,targetInput:unknown,limitInput:unknown){
+    const endAdv=beginRailwayProfile('scheduler.advance');
+    try{
     const s=await restore(input),target=integer(targetInput,'target',s.simTimeS),limit=integer(limitInput,'event budget',1,100000);
     const h=heapFor(s);let sequence=s.sequence,now=s.simTimeS,random=Number(s.rngState),current=s.state,historySha256=s.historySha256;
     const processed:string[]=[];
@@ -170,7 +207,9 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
       // This preflight also runs before idle advancement. The boundary is
       // assigned an ordinary event sequence in advance; no hidden priorities.
       if(nextBoundary){
+        const endB=beginRailwayProfile('scheduler.nextBoundary');
         const raw=await nextBoundary(current,now);
+        endB();
         if(raw!==null){
           const b=boundaryDecoder(raw);
           if(b.simTimeS<now)fail('overdue mandatory boundary');
@@ -186,13 +225,16 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
       const next=state(result.state),removed:SimEvent[]=[],added:SimEvent[]=[];
       for(const key of list(id,0,maxPending)(result.cancel??[]))removed.push(h.remove(key));
       for(const req of list(eventRequest,0,maxPending)(result.schedule??[])){const a=add(h,sequence,now,req);sequence=a.next;added.push(a.e);}
+      const endH=beginRailwayProfile('scheduler.historyHash');
       historySha256=await hash({previous:historySha256,type:'event',event:e,state:next,rngState:String(random),added,removed});
+      endH();
       current=next;processed.push(e.id);
     }
     const {checksum:_,...body}=s;
     const snapshot=await seal({...body,simTimeS:now,rngState:String(random),sequence,state:current,pendingEvents:h.sorted(),historySha256});
     const next=h.peek();
     return freeze({snapshot,processed,complete:!(next&&next.simTimeS<=target),nextDueSimS:next?.simTimeS??null});
+    }finally{endAdv();}
   }
   return Object.freeze({initialize,restore,enqueue,cancel,advance});
 }

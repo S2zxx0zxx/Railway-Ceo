@@ -1,0 +1,37 @@
+.c32-map { max-width: 960px; margin: auto; }
+.c32-hud {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+  background: #1e314b;
+  color: #f4f1e8;
+  padding: 10px 12px;
+  border: 1px solid rgba(242, 196, 76, 0.25);
+  border-radius: 12px;
+  font-size: 0.85rem;
+  margin-bottom: 10px;
+}
+.c32-viewport {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid rgba(242, 196, 76, 0.35);
+  background: radial-gradient(circle at center, #1c314e 0%, #101d30 100%);
+  border-radius: 14px;
+  margin-bottom: 12px;
+  box-shadow: 0 10px 26px rgba(0, 0, 0, 0.35);
+}
+.c32-viewport svg {
+  display: block;
+  width: 100%;
+  height: clamp(280px, 50vh, 520px);
+  touch-action: none;
+  user-select: none;
+}
+.c32-controls { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.c32-controls button { min-height: 44px; min-width: 44px; }
+.c32-viewport .c32-controls { padding: 8px 10px; background: #16263c; border-top: 1px solid rgba(242, 196, 76, 0.18); }
+.c32-map select { max-width: 100%; min-height: 44px; }
+.c32-map label { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.c32-map .rf-card { min-width: 0; overflow-wrap: anywhere; }
+.c32-map button[aria-pressed="true"] { outline: 2px solid #f2c44c; }
+.c32-map svg text { pointer-events: none; font-family: system-ui, -apple-system, sans-serif; }

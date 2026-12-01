@@ -3,6 +3,13 @@ import {createRailwaySaveKey,sealRailwaySave,decodeRailwaySave} from '../src/rai
 const limits={maxJournalEntries:20,maxBytes:1000000};
 const body=()=>({format:'railway-ceo-save' as const,schemaVersion:2 as const,companyId:'co',configurationSha256:'a'.repeat(64),revision:1,previousTag:null,limits,snapshot:{fixture:true},quotes:[],journal:[]});
 describe('R39 authenticated envelope codec (synthetic codec tests; browser covers real domain snapshots)',()=>{
+ it('rejects distinct UTF-16 payload text that would encode to the same HMAC bytes',async()=>{
+  const key=await createRailwaySaveKey(),original={...body(),snapshot:{label:'\ufffd'}},seal=await sealRailwaySave(original,key);
+  const payload=seal.payload.replace('\ufffd','\ud800');
+  expect(new TextEncoder().encode(payload)).toEqual(new TextEncoder().encode(seal.payload));
+  await expect(decodeRailwaySave({...seal,payload},key,limits)).rejects.toThrow('UTF-8');
+  expect(await decodeRailwaySave(seal,key,limits)).toEqual(original);
+ });
  it('nonextractable installation key and versioned roundtrip',async()=>{const k=await createRailwaySaveKey();expect(k.extractable).toBe(false);const b=body();expect(await decodeRailwaySave(await sealRailwaySave(b,k),k,limits)).toEqual(b);});
  it('rejects modified payload, replaced tag, and wrong installation key',async()=>{const k=await createRailwaySaveKey(),s=await sealRailwaySave(body(),k);await expect(decodeRailwaySave({...s,payload:s.payload.replace('fixture','altered')},k,limits)).rejects.toThrow('authentication');await expect(decodeRailwaySave({...s,tag:'0'.repeat(64)},k,limits)).rejects.toThrow('authentication');await expect(decodeRailwaySave(s,await createRailwaySaveKey(),limits)).rejects.toThrow('authentication');});
  it('preserves authentic legacy schema v1 for explicit CAS migration',async()=>{const k=await createRailwaySaveKey(),{previousTag,...rest}=body(),b={...rest,schemaVersion:1 as const};expect(await decodeRailwaySave(await sealRailwaySave(b,k),k,limits)).toEqual(b);});

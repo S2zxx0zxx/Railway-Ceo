@@ -1,5 +1,7 @@
 import {fixture} from '../../tests/fixtures/railway-r39';
-import {inspectAccountingBook,type AccountingSources} from '../../src/rail/economy/accounting';
+import {findAccountingTransaction,inspectAccountingBook,type AccountingSources} from '../../src/rail/economy/accounting';
+import {findDemandTrip} from '../../src/rail/economy/demand';
+import {findRevenueRecord} from '../../src/rail/economy/revenue';
 import {evaluateSolvency,applyRecoveryCommand} from '../../src/rail/economy/governance';
 import {inspectEnergyBook} from '../../src/rail/economy/energy';
 import {inspectEnergyMarket} from '../../src/rail/economy/market';
@@ -13,7 +15,12 @@ import type {DispatchSnapshot} from '../../src/rail/dispatch';
 export const DAY=86400;
 const PERIOD=30*DAY;
 export const CASES=['new-player','mixed-service-fleet','expansion-eligibility','rural-low-demand','city-high-demand','energy-shock','cancellation','maintenance-disruption','bankruptcy','idle-offline'] as const;
-type Case=typeof CASES[number];
+export type Case=typeof CASES[number];
+import {integer,minor,energyQuantity} from '../../src/domain/units';
+import {object,nullable} from '../../src/domain/validation';
+// Explicit research overrides only; no implicit production profile or runtime activation.
+export const decodeResearchOverrides=object({passengers:nullable(integer),freight:nullable(integer),trackRateMinor:nullable(minor),openingCashMinor:nullable(minor),energyQuantity:nullable(energyQuantity),staffMinor:nullable(minor),reserveMinor:nullable(minor)});
+export type ResearchOverrides=ReturnType<typeof decodeResearchOverrides>;
 export const PROFILE=Object.freeze({id:'r41-fictional-research-v1',approval:'NOT_APPROVED',currency:'INR-minor-fictional',horizonsDays:[30,90] as const,minimumSeedsPerHorizon:100,reviewPeriodS:PERIOD,scenarioCoverage:CASES,fixtureLimits:'Finite initial OD, stock and 3 same-model trains; no invented refresh, new assets or production prices'});
 const fail=(s:string):never=>{throw Error('R41: '+s);};
 function ensure(v:unknown,m:string):asserts v {if(!v)fail(m);}
@@ -39,13 +46,17 @@ export async function auditSnapshot(f:F,s:DispatchSnapshot){
  for(const x of o.trains)ensure(x.conditionBps>=0&&x.conditionBps<=10000&&x.odometerM>=0,'train condition');
  for(const x of i.programs)ensure(BigInt(x.remainingMinor)>=0n&&BigInt(x.remainingMinor)<=BigInt(x.budgetMinor),'subsidy cap');
  ensure(unique(b.receipts.map(x=>x.tripId))&&unique(b.closures.map(x=>x.tripId)),'duplicate trip or settlement');
+ const receiptByTrip=new Map(b.receipts.map(y=>[y.tripId,y]));
+ let settled=0,cancelled=0;
  for(const x of b.closures){
-  const r=b.receipts.find(y=>y.tripId===x.tripId),d=b.demand.trips.find(y=>y.tripId===x.tripId),v=b.revenue.records.find(y=>y.terms.tripId===x.tripId);
+  if(x.outcome==='settled')settled++;else cancelled++;
+  const r=receiptByTrip.get(x.tripId),d=findDemandTrip(b.demand,x.tripId),v=findRevenueRecord(b.revenue,x.tripId);
   ensure(r&&d&&v?.closed,'orphan terminal receipt');
   ensure(x.outcome==='settled'?x.arrivalSimS!==null&&x.arrivalSimS<=x.atSimS&&d.status==='served':x.arrivalSimS===null&&d.status==='released','terminal evidence');
-  ensure(b.accounting.transactions.filter(y=>y.commandId===x.accountingCommandId).length===1,'missing or duplicate terminal accounting');
+  const tx=findAccountingTransaction(b.accounting,x.accountingCommandId);
+  ensure(tx&&tx.commandId===x.accountingCommandId,'missing or duplicate terminal accounting');
  }
- return {cashMinor:String(cash),reservedMinor:String(reserve),availableMinor:String(free),revenueMinor:a.revenueMinor,operatingCostsMinor:a.operatingCostsMinor,operatingMarginMinor:a.operatingMarginMinor,profitMinor:a.accountingProfitMinor,equityMinor:a.equityMinor,debtMinor:a.liquidityView.totalPayoffMinor,cashFlow:a.cashFlow,governance:g.stage,completedTrips:g.completedTrips,unlocks:g.unlocks,loans:a.liquidityView.loans,inventory:e.inventory,demand:b.demand.buckets,condition:o.trains,market:b.market?inspectEnergyMarket(b.market).history:null,settled:b.closures.filter(x=>x.outcome==='settled').length,cancelled:b.closures.filter(x=>x.outcome==='cancelled').length,active:b.movement.trips.length,simTimeS:s.simTimeS,accountingAsOfSimS:a.liquidityView.simTimeS,pendingEvents:s.pendingEvents.length,journalEntries:a.journal.length};
+ return {cashMinor:String(cash),reservedMinor:String(reserve),availableMinor:String(free),revenueMinor:a.revenueMinor,operatingCostsMinor:a.operatingCostsMinor,operatingMarginMinor:a.operatingMarginMinor,profitMinor:a.accountingProfitMinor,equityMinor:a.equityMinor,debtMinor:a.liquidityView.totalPayoffMinor,cashFlow:a.cashFlow,governance:g.stage,completedTrips:g.completedTrips,unlocks:g.unlocks,loans:a.liquidityView.loans,inventory:e.inventory,demand:b.demand.buckets,condition:o.trains,market:b.market?inspectEnergyMarket(b.market).history:null,settled,cancelled,active:b.movement.trips.length,simTimeS:s.simTimeS,accountingAsOfSimS:a.liquidityView.simTimeS,pendingEvents:s.pendingEvents.length,journalEntries:a.journal.length};
 }
 function scenario(seed:number,kind:Case){
  ensure(Number.isSafeInteger(seed)&&seed>=1&&seed<=4294967295,'seed range');
@@ -60,9 +71,11 @@ function scenario(seed:number,kind:Case){
   default:return base;
  }
 }
-export async function runScenario(seed:number,days:30|90,kind:Case,partition:'wide'|'narrow'='wide'){
+export async function runScenario(seed:number,days:30|90,kind:Case,partition:'wide'|'narrow'='wide',overrides?:unknown){
  ensure(days===30||days===90,'unsupported horizon');
- const input=scenario(seed,kind),f=await fixture(input),c=f.authority;
+ const base=scenario(seed,kind),o=overrides===undefined?null:decodeResearchOverrides(overrides);
+ const input=o?{...base,lab:{...base.lab,...(o.freight===null?{}:{freight:o.freight})},...(o.passengers===null?{}:{passengers:o.passengers}),...(o.trackRateMinor===null?{}:{rate:o.trackRateMinor}),...(o.openingCashMinor===null?{}:{cash:o.openingCashMinor}),...(o.energyQuantity===null?{}:{energy:o.energyQuantity}),...(o.staffMinor===null?{}:{staff:o.staffMinor}),...(o.reserveMinor===null?{}:{reserve:o.reserveMinor})}:base;
+ const f=await fixture(input),c=f.authority;
  const policy={schemaVersion:1 as const,maxWallDeltaMs:90*DAY*1000,simSecondsPerWallSecond:1,maxBacklogSimS:90*DAY,maxBatchSimS:partition==='wide'?90*DAY:15*DAY,maxBatchEvents:partition==='wide'?100:1,maxBatchesPerWake:1,autoSettleArrivals:true};
  let clock=anchorClock(policy,{wallMs:1000,monotonicMs:0,sessionId:'lab'},0);
  const actions:{kind:string;atSimS:number;outcome:string;detail?:unknown;checksum:string}[]=[];
@@ -140,7 +153,7 @@ export async function runScenario(seed:number,days:30|90,kind:Case,partition:'wi
  const restored=await f.runtime.openPersisted(c.snapshot(),c.issuedQuotes());ensure(restored.snapshot().checksum===c.snapshot().checksum,'restore mismatch');
  return {profile:PROFILE.id,seed,days,kind,partition,policySha256:await digest(input),datasetSha256:f.g.graphSha256,configurationSha256:f.runtime.configurationSha256,clockPolicy:policy,clock,actions,audits,firstPositiveMarginS,firstPositiveMarginMinor,metrics,checksum:c.snapshot().checksum,productionAccepted:false};
 }
-type Result=Awaited<ReturnType<typeof runScenario>>;
+export type Result=Awaited<ReturnType<typeof runScenario>>;
 export function summarize(rows:readonly Result[],days:30|90){
  const data=rows.filter(x=>x.days===days);
  ensure(data.length>0&&unique(data.map(x=>String(x.seed))),'duplicate or absent seeds');

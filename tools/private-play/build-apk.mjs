@@ -1,0 +1,176 @@
+import { execFileSync, spawnSync } from 'node:child_process';
+import { copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from 'node:fs/promises';
+import { existsSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { homedir } from 'node:os';
+import { delimiter, resolve } from 'node:path';
+import { findWithMarker, parseCliArgs, resolvePrivatePaths } from './paths.mjs';
+
+const cli = parseCliArgs();
+if (cli.help) {
+  console.log(
+    'Usage: node tools/private-play/build-apk.mjs [--private-root <dir>] [--bundle-dir <dir>] [--assets-dir <dir>] [--deliverables-dir <dir>] [--android-work-dir <dir>]',
+  );
+  process.exit(0);
+}
+
+const isWin = process.platform === 'win32';
+const paths = resolvePrivatePaths(cli);
+const workDir = paths.androidWorkDir;
+const bundleDir = paths.bundleDir;
+const brandingDir = resolve(paths.assetsDir, 'branding');
+const capBin = resolve(paths.repoRoot, 'node_modules/@capacitor/cli/bin/capacitor');
+const delivDir = paths.deliverablesDir;
+
+if (!existsSync(resolve(bundleDir, 'index.html'))) {
+  throw Error(`Private play web bundle missing at ${bundleDir}; run RAILWAY_PRIVATE_PLAY=1 npx vite build --config vite.railway.config.ts first`);
+}
+if (!existsSync(resolve(brandingDir, 'icon-192.png'))) {
+  throw Error(`Branding icons missing at ${brandingDir}; run python tools/private-play/build_assets.py first`);
+}
+
+const shortSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
+  cwd: paths.repoRoot,
+  encoding: 'utf8',
+}).trim();
+const pkg = JSON.parse(await readFile(resolve(paths.repoRoot, 'package.json'), 'utf8'));
+
+if (existsSync(workDir)) {
+  await rm(workDir, { recursive: true, force: true });
+}
+await mkdir(workDir, { recursive: true });
+await symlink(resolve(paths.repoRoot, 'node_modules'), resolve(workDir, 'node_modules'), isWin ? 'junction' : 'dir');
+await cp(resolve(paths.repoRoot, 'package.json'), resolve(workDir, 'package.json'));
+await cp(bundleDir, resolve(workDir, 'www'), { recursive: true });
+
+const config = {
+  appId: 'com.railwayceo.v5.play',
+  appName: 'Railway CEO V5',
+  webDir: 'www',
+  server: {
+    hostname: 'railway-private-play.localhost',
+    androidScheme: 'https',
+    cleartext: false,
+    allowNavigation: [],
+  },
+  android: {
+    allowMixedContent: false,
+    webContentsDebuggingEnabled: false,
+  },
+};
+await writeFile(resolve(workDir, 'capacitor.config.json'), JSON.stringify(config, null, 2));
+
+function run(cmd, args, cwd, env = process.env) {
+  const r = isWin && cmd.endsWith('.bat')
+    ? spawnSync('cmd.exe', ['/d', '/c', cmd, ...args], { cwd, stdio: 'inherit', env })
+    : spawnSync(cmd, args, { cwd, stdio: 'inherit', env });
+  if (r.error) throw r.error;
+  if (r.status !== 0) throw Error(`${cmd} ${args.join(' ')} failed with exit ${r.status}`);
+}
+
+run(process.execPath, [capBin, 'add', 'android'], workDir);
+run(process.execPath, [capBin, 'sync', 'android'], workDir);
+
+const androidMain = resolve(workDir, 'android/app/src/main');
+const manifestPath = resolve(androidMain, 'AndroidManifest.xml');
+let manifest = await readFile(manifestPath, 'utf8');
+manifest = manifest
+  .replace(/\sandroid:(?:allowBackup|usesCleartextTraffic|screenOrientation)="[^"]*"/g, '')
+  .replace('<application', '<application android:allowBackup="false" android:usesCleartextTraffic="false"')
+  .replace(/(<activity\b(?:(?!>).)*android:name="\.MainActivity")/s, '$1 android:screenOrientation="portrait"');
+if (!manifest.includes('android:screenOrientation="portrait"')) {
+  throw Error('MainActivity anchor missing in AndroidManifest.xml');
+}
+await writeFile(manifestPath, manifest, 'utf8');
+
+// Install custom Railway CEO launcher icons across Android mipmap densities
+const resDir = resolve(androidMain, 'res');
+const densityMap = [
+  ['mipmap-mdpi', 'icon-48.png'],
+  ['mipmap-hdpi', 'icon-72.png'],
+  ['mipmap-xhdpi', 'icon-96.png'],
+  ['mipmap-xxhdpi', 'icon-144.png'],
+  ['mipmap-xxxhdpi', 'icon-192.png'],
+];
+for (const [folder, iconFile] of densityMap) {
+  const targetDir = resolve(resDir, folder);
+  if (existsSync(targetDir)) {
+    const srcIcon = resolve(brandingDir, iconFile);
+    for (const f of await readdir(targetDir)) {
+      if (f.endsWith('.png') && f.startsWith('ic_launcher')) {
+        await copyFile(srcIcon, resolve(targetDir, f));
+      }
+    }
+  }
+}
+const anydpi = resolve(resDir, 'mipmap-anydpi-v26');
+if (existsSync(anydpi)) {
+  // Remove adaptive xml so explicit raster mipmap icon renders consistently across launchers
+  for (const xml of await readdir(anydpi)) {
+    if (xml.endsWith('.xml')) await rm(resolve(anydpi, xml));
+  }
+}
+
+const javaBinMarker = isWin ? 'bin/java.exe' : 'bin/java';
+const javaHome = findWithMarker([
+  process.env.JAVA_HOME,
+  ...(isWin
+    ? ['C:/Program Files/Android/Android Studio/jbr', 'C:/Program Files/Eclipse Adoptium/jdk-21']
+    : ['/Applications/Android Studio.app/Contents/jbr/Contents/Home', '/usr/lib/jvm/java-21-openjdk-amd64']),
+], javaBinMarker);
+if (!javaHome) {
+  throw Error(`Android JDK / Studio JBR not found (${javaBinMarker}); set JAVA_HOME.`);
+}
+
+const home = homedir();
+const androidHome = findWithMarker([
+  process.env.ANDROID_HOME,
+  process.env.ANDROID_SDK_ROOT,
+  ...(isWin
+    ? [resolve(process.env.LOCALAPPDATA || '', 'Android/Sdk'), 'C:/Android/sdk']
+    : [resolve(home, 'Android/Sdk'), resolve(home, 'Library/Android/sdk')]),
+], 'platforms');
+if (!androidHome) {
+  throw Error('Android SDK not found (missing platforms/); set ANDROID_HOME or ANDROID_SDK_ROOT.');
+}
+
+const buildEnv = {
+  ...process.env,
+  JAVA_HOME: javaHome,
+  ANDROID_HOME: androidHome,
+  ANDROID_SDK_ROOT: androidHome,
+  PATH: `${resolve(javaHome, 'bin')}${delimiter}${resolve(androidHome, 'platform-tools')}${delimiter}${process.env.PATH || ''}`,
+};
+
+const androidDir = resolve(workDir, 'android');
+await writeFile(resolve(androidDir, 'local.properties'), `sdk.dir=${androidHome.replace(/\\/g, '/')}\n`, 'utf8');
+const gradleCmd = isWin ? resolve(androidDir, 'gradlew.bat') : resolve(androidDir, 'gradlew');
+run(gradleCmd, ['assembleDebug', '--no-daemon'], androidDir, buildEnv);
+
+const rawApk = resolve(androidDir, 'app/build/outputs/apk/debug/app-debug.apk');
+if (!existsSync(rawApk)) throw Error('Built debug APK not found at ' + rawApk);
+
+await mkdir(delivDir, { recursive: true });
+const outApkName = `Railway_CEO_V5_PRIVATE_PLAYABLE_${pkg.version}_${shortSha}.apk`;
+const outApkPath = resolve(delivDir, outApkName);
+await copyFile(rawApk, outApkPath);
+
+const apkBytes = await readFile(outApkPath);
+const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
+await writeFile(resolve(delivDir, outApkName + '.sha256'), `${apkSha256}  ${outApkName}\n`, 'utf8');
+
+console.log('PRIVATE_APK_BUILT:', outApkPath);
+console.log('APK_SIZE_BYTES:', apkBytes.length);
+console.log('APK_SHA256:', apkSha256);
+
+const btDir = resolve(androidHome, 'build-tools');
+if (existsSync(btDir)) {
+  const vers = (await readdir(btDir)).sort();
+  const latestBt = vers.at(-1);
+  if (latestBt) {
+    const apksigner = resolve(btDir, latestBt, isWin ? 'apksigner.bat' : 'apksigner');
+    if (existsSync(apksigner)) {
+      run(apksigner, ['verify', '--print-certs', outApkPath], workDir, buildEnv);
+    }
+  }
+}

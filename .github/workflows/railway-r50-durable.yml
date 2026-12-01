@@ -18,18 +18,26 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '22.23.5'
       - run: npm ci --no-audit --no-fund
-      - run: R50_QA=1 R47_BUILD_ID=r50 npm exec vite -- build --config vite.railway.config.ts
-      - run: npm install --no-save --package-lock=false --no-audit --no-fund playwright@1.51.1
+      - run: VITE_F01_PROFILE=1 R50_QA=1 R47_BUILD_ID=r50 npm exec vite -- build --config vite.railway.config.ts
       - run: npx playwright install --with-deps chromium
       - run: |
           set -euo pipefail
           mkdir -p r50-durable-evidence
+          node tools/stress/capture-environment.mjs r50-durable-evidence
           python -m http.server 4190 --bind 127.0.0.1 --directory r50-qa-dist >/tmp/r50-http.log 2>&1 &
           trap 'kill $! 2>/dev/null || true' EXIT
           for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4190/ >/dev/null && break; sleep 1; done
-          node tools/qa/r50/browser.mjs 2>&1 | tee r50-durable-evidence/run.log
+          git rev-parse HEAD >r50-durable-evidence/source-commit.txt
+          git ls-files -z src/rail tools/qa/r50 tools/stress/f01-profile.ts package-lock.json | xargs -0 sha256sum >r50-durable-evidence/source-sha256.txt
+          sha256sum "$(command -v node)" >r50-durable-evidence/node-sha256.txt
+          node --version >r50-durable-evidence/environment.txt
+          npm --version >>r50-durable-evidence/environment.txt
+          npx playwright --version >>r50-durable-evidence/environment.txt
+          sha256sum node_modules/playwright/package.json node_modules/playwright-core/package.json >r50-durable-evidence/browser-package-sha256.txt
+          if test -f node_modules/.package-lock.json; then cp node_modules/.package-lock.json r50-durable-evidence/installed-package-lock.json; fi
+          F01_PROFILE=1 node tools/qa/r50/browser.mjs 2>&1 | tee r50-durable-evidence/run.log
       - uses: actions/upload-artifact@v4
         if: always()
         with:

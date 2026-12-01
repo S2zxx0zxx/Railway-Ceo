@@ -1,6 +1,8 @@
 node_modules/
 dist/
 coverage/
+__pycache__/
+*.pyc
 *.local
 *.jks
 *.keystore
@@ -54,3 +56,6 @@ coverage/
 
 /r53-first/
 /r53-evidence/
+/private-play-assets/
+/railway-private-dist/
+/private-play-android/

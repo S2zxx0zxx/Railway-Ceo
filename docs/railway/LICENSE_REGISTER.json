@@ -301,7 +301,12 @@
       "licenseEvidence": "https://github.com/ionic-team/capacitor/blob/8.6.2/LICENSE",
       "licenseBlob": "c3e903bdded1959466a54a74dd3e9361481f8144",
       "productionAccepted": false,
-      "blocker": "Existing exact core/android/cli 8.6.2 npm lock and integrity; app/filesystem/share 8.0.0 already declared; legacy CI passed; R47 railway identity and physical device QA."
+      "blocker": "Existing exact core/android/cli 8.6.2 npm lock and integrity; app/filesystem/share 8.0.0 already declared; legacy CI passed; R47 railway identity and physical device QA.",
+      "c41Evidence": {
+        "scope": "QA wrapper and npm runtime inventory",
+        "verifiedRunId": 46365268713,
+        "productionAccepted": false
+      }
     },
     {
       "id": "D02",
@@ -315,7 +320,12 @@
       "licenseEvidence": "https://github.com/vitest-dev/vitest/blob/v5.1.2/LICENSE",
       "licenseBlob": "0e5771dddf4e96ebc77c349f53fc763b910e63c0",
       "productionAccepted": false,
-      "blocker": "Existing package-lock 5.1.2 and integrity; legacy 134 tests; reuse test runner, not claim railway functionality."
+      "blocker": "Existing package-lock 5.1.2 and integrity; legacy 134 tests; reuse test runner, not claim railway functionality.",
+      "c41Evidence": {
+        "scope": "test runner",
+        "verifiedRunId": 46365110732,
+        "productionAccepted": false
+      }
     },
     {
       "id": "D03",
@@ -329,7 +339,12 @@
       "licenseEvidence": "https://github.com/microsoft/playwright/blob/0ad26b38902449d9347536c97a34cc5dedbec729/LICENSE",
       "licenseBlob": "df112373eb2e23e459bf93ec412be1764dc5a38b",
       "productionAccepted": false,
-      "blocker": "Existing CI playwright@1.51.1 (browser-smoke.yml blob a789f7d890f736d52de89f69ba3fe64cae1e265c), ephemeral install not lockfile; R05/R49 harden toolchain/lock, advisory and browser revision review."
+      "blocker": "Existing CI playwright@1.51.1 (browser-smoke.yml blob a789f7d890f736d52de89f69ba3fe64cae1e265c), ephemeral install not lockfile; R05/R49 harden toolchain/lock, advisory and browser revision review.",
+      "c41Evidence": {
+        "scope": "ephemeral QA browser tooling",
+        "verifiedRunId": 46365268720,
+        "productionAccepted": false
+      }
     },
     {
       "id": "D04",
@@ -352,5 +367,12 @@
     "requirements": "docs/railway/R51_DISTRIBUTION_REQUIREMENTS.json",
     "actualNpmNoticeScope": "R51 bundle and actual QA APK PASS",
     "nativeMaven": "QA_RESOLVED_INVENTORY_PENDING_CI_FINAL_NOTICES_UNCLEARED"
+  },
+  "c41Review": {
+    "status": "PARTIAL_NOT_RELEASE_CLEARED",
+    "requirements": "docs/railway/R51_DISTRIBUTION_REQUIREMENTS.json",
+    "rightsRegistry": "src/rail/compliance/release-rights.json",
+    "native": "Parent POM and exact artifact notice evidence collector; pending actual run",
+    "resourceScope": "21 rows retained; QA/build-only use does not authorize production adoption"
   }
 }

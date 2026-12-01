@@ -1,9 +1,13 @@
 // R30 E24–E26. Fictional scenario inputs only; no live prices or investment advice.
 import { decodeShareLedger } from '../../domain/models';
 import { integer, minor, signedMinor, decimal, seconds, checkedAdd, scaleMinor } from '../../domain/units';
-import { object, list, distinct, id, enumeration, refine, record, version1, nullable, type Decoded } from '../../domain/validation';
-import { inspectAccountingBook, type AccountingSources } from './accounting';
-import { decodeOperatingBook, inspectOperatingBook } from './operations';
+import { object, list, distinct, id, enumeration, refine, record, version1, nullable, sha256, type Decoded } from '../../domain/validation';
+import { inspectAccountingBook, applyAccountingCommand, accountingSnapshotHash, decodeAccountingBook, type AccountingSources } from './accounting';
+import {decodeFictionalEquityBook,inspectFictionalEquityBook,appendFictionalEquityEvent} from './equity';
+import {RollingStockCatalog} from '../catalog';
+import {digest} from '../routing';
+export {createFictionalEquityBook,decodeFictionalEquityBook,inspectFictionalEquityBook,type FictionalEquityBook} from './equity';
+import { decodeOperatingBook, inspectOperatingSummary } from './operations';
 import type { ReadonlyTree } from '../graph';
 
 const fail=(s:string):never=>{throw new TypeError('Company economy: '+s);};
@@ -132,7 +136,9 @@ export function evaluateExpansionScenario(input:unknown){
 }
 function completeSources(v:Awaited<ReturnType<typeof inspectAccountingBook>>,c:AccountingSources){
   const p=v.pending;
-  return !(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets)&&!inspectOperatingBook(c.catalog,c.operations).maintenance.some(t=>t.asset===null);
+  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)return false;
+  const opSum=inspectOperatingSummary(c.catalog,c.operations);
+  return opSum.configuredAssetCount===opSum.trainCount;
 }
 export async function evaluatePurchase(input:unknown,c:AccountingSources,scenario:unknown){
   const x=await inspectAccountingBook(input,c),result=evaluateExpansionScenario(scenario),free=BigInt(x.liquidityView.availableCashMinor),cost=BigInt(result.capexMinor);
@@ -180,14 +186,16 @@ export async function valueCompany(input:unknown,c:AccountingSources,request:unk
   const q=equityRequest(request),o=decodeOperatingBook(c.catalog,c.operations);
   if(o.companyId!==q.companyId)fail('company identity mismatch');
   const v=await inspectAccountingBook(input,c),p=v.pending,l=v.liquidityView;
-  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets)fail('unrecognized accounting sources');
-  if(inspectOperatingBook(c.catalog,o).maintenance.some(t=>t.asset===null))fail('unconfigured asset basis');
+  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)fail('unrecognized accounting sources');
+  const opSum=inspectOperatingSummary(c.catalog,o);
+  if(opSum.configuredAssetCount<opSum.trainCount)fail('unconfigured asset basis');
   const bal=(accountId:string)=>BigInt(v.balances.find(x=>x.accountId===accountId)?.debitBalanceMinor??fail('missing ledger account'));
   const cash=bal('cash'),inventory=bal('energy-inventory'),basis=bal('train-assets'),accumulated=-bal('accumulated-depreciation'),principal=-bal('loan-principal'),interest=-bal('interest-payable');
   const netTrain=basis-accumulated,assets=cash+inventory+netTrain,liabilities=principal+interest,equity=assets-liabilities;
   if([cash,inventory,basis,accumulated,netTrain,principal,interest].some(n=>n<0n)||equity!==BigInt(v.equityMinor)||cash!==BigInt(l.cashMinor)||principal!==BigInt(l.principalOutstandingMinor)||interest!==BigInt(l.interestOutstandingMinor))fail('company balance reconciliation mismatch');
   const unrecognized=BigInt(l.totalPayoffMinor)-liabilities;
   if(unrecognized<0n)fail('payoff reconciliation mismatch');
+  if(c.equity!==undefined){const shares=inspectFictionalEquityBook(c.equity).shares;if(shares.companyId!==q.companyId)fail('equity company identity mismatch');if(q.shares&&!same(q.shares,shares))fail('supplied shares differ from authoritative equity');q.shares=decodeShareLedger(shares);}
   if(q.shares&&q.shares.companyId!==q.companyId)fail('share ledger company mismatch');
   if(q.stock&&!q.shares)fail('fictional price requires share ledger');
   let stock:null|{label:'FICTIONAL_GAME_ONLY';issued:number;multiplierBps:number;bookValuePerShareMinor:string;pricePerShareMinor:string;marketCapitalizationMinor:string;stockRevision:number}=null;
@@ -200,4 +208,48 @@ export async function valueCompany(input:unknown,c:AccountingSources,request:unk
     }
   }
   return freeze({companyId:q.companyId,accountingRevision:v.revision,sourceVersions:v.sourceVersions,asOfSimS:l.simTimeS,cashMinor:money(cash),reservedCashMinor:l.reservedCashMinor,availableCashMinor:l.availableCashMinor,energyInventoryMinor:money(inventory),grossTrainAssetsMinor:money(basis),accumulatedDepreciationMinor:money(accumulated),netTrainAssetsMinor:money(netTrain),totalAssetsMinor:money(assets),loanPrincipalMinor:money(principal),recognizedInterestPayableMinor:money(interest),totalLiabilitiesMinor:money(liabilities),netEquityMinor:signed(equity),unrecognizedInterestMinor:money(unrecognized),payoffAdjustedEquityMinor:signed(equity-unrecognized),shareCount:q.shares?.issued??null,stock});
+}
+
+/** Lock a catalogue-backed acquisition quote. Candidate binds exact model,
+ * region/index and price-lock history. C26 must consume quote ID atomically
+ * with ownership/acquisition, never treat this as a purchase or debit. */
+const acquisitionRequest=object({expectedRevision:integer,commandId:id,contractId:id,regionId:id,atSimS:seconds,expiresAtSimS:seconds,expectedIndexVersion:integer,rounding});
+export async function prepareAcquisitionQuote(input:unknown,catalog:RollingStockCatalog,reference:unknown,request:unknown){
+ const q=acquisitionRequest(request),s=decodeInflationBook(input),entry=catalog.resolve(reference),ref=catalog.reference(entry.model.id);
+ if(s.revision!==q.expectedRevision)fail('STALE_INFLATION_REVISION');
+ const next=applyInflationEvent(s,{expectedRevision:s.revision,commandId:q.commandId,event:{type:'lock-price',atSimS:q.atSimS,contractId:q.contractId,regionId:q.regionId,expectedIndexVersion:q.expectedIndexVersion,baseMinor:entry.model.purchasePriceMinor,rounding:q.rounding,expiresAtSimS:q.expiresAtSimS}});
+ const locked=resolveLockedPrice(next,q.contractId,q.atSimS),quote={schemaVersion:1 as const,catalogReference:ref,locked};
+ return freeze({inflation:next,quote:{...quote,sha256:await digest(quote)}});
+}
+/** Source-bound expansion scenario using existing immutable prices rather than
+ * caller-provided capex amounts. Forecast periods remain explicit assumptions. */
+const lockedExpansion=object({scenarioId:id,atSimS:seconds,contractIds:distinct(list(id,1,1000),x=>x),periods:list(scenarioPeriod,1,10000)});
+export async function evaluateLockedExpansion(input:unknown,c:AccountingSources,inflation:unknown,request:unknown){
+ const q=lockedExpansion(request),v=await inspectAccountingBook(input,c);
+ if(q.atSimS!==v.liquidityView.simTimeS)fail('expansion quote time mismatch');
+ const locks=q.contractIds.map(x=>resolveLockedPrice(inflation,x,q.atSimS));
+ const projection=await evaluatePurchase(input,c,{scenarioId:q.scenarioId,capex:locks.map(x=>({id:x.contractId,amountMinor:x.priceMinor})),periods:q.periods});
+ const result={schemaVersion:1 as const,inflationRevision:decodeInflationBook(inflation).revision,locks,projection};
+ return freeze({...result,sha256:await digest(result)});
+}
+const intentShape={expectedRevision:integer,expectedAccountingRevision:integer,expectedAccountingSha256:sha256,expectedEquitySha256:sha256,expectedStockSha256:sha256,eventId:id,atSimS:seconds,buyerId:id,shares:(v:unknown,p?:string)=>integer(v,p,1)};
+const issueIntent=object({...intentShape,type:enumeration(['issue'])}),tradeIntent=object({...intentShape,type:enumeration(['trade']),sellerId:id});
+const equityIntent=(v:unknown)=>record(v,'intent').type==='issue'?issueIntent(v):tradeIntent(v);
+/** All-or-nothing fictional equity candidate, using R29's actual balance and
+ * R30 stock projection. NPC secondary transfers do not affect company cash.
+ * No dividends, real money, cross-company portfolios or external market.
+ * Caller validates governance authorization and commits all sources by CAS. */
+export async function prepareCompanyEquity(input:unknown,c:AccountingSources,stockInput:unknown,request:unknown){
+ const q=equityIntent(request),s=await decodeAccountingBook(input,c),eq=decodeFictionalEquityBook(c.equity),stock=decodeFictionalStockBook(stockInput);
+ const v=await inspectAccountingBook(s,c),shareView=inspectFictionalEquityBook(eq),stockView=inspectFictionalStockBook(stock);
+ if(eq.revision!==q.expectedRevision||s.revision!==q.expectedAccountingRevision||await accountingSnapshotHash(s,c)!==q.expectedAccountingSha256||await digest(eq)!==q.expectedEquitySha256||await digest(stock)!==q.expectedStockSha256)fail('STALE_EQUITY_OR_ACCOUNTING_BASIS');
+ if(q.atSimS!==v.liquidityView.simTimeS||stockView.simTimeS>q.atSimS||shareView.simTimeS>q.atSimS||stockView.companyId!==eq.policy.companyId)fail('equity time or company mismatch');
+ const valuation=await valueCompany(s,c,{companyId:eq.policy.companyId,shares:null,stock});
+ const basis={accountingRevision:s.revision,accountingSha256:q.expectedAccountingSha256,bookEquityMinor:valuation.netEquityMinor,payoffEquityMinor:valuation.payoffAdjustedEquityMinor,availableCashMinor:valuation.availableCashMinor,overdueLoans:v.liquidityView.loans.filter(x=>x.status==='matured-unpaid'||x.schedule?.overdue).length,stockRevision:stock.revision,multiplierBps:stockView.multiplierBps};
+ const e={type:q.type,eventId:q.eventId,atSimS:q.atSimS,buyerId:q.buyerId,shares:q.shares,basis,...(q.type==='trade'?{sellerId:q.sellerId}:{})};
+ const equity=appendFictionalEquityEvent(eq,eq.revision,e),ctx={...c,equity};
+ const next=q.type==='issue'?await applyAccountingCommand(s,ctx,{expectedRevision:s.revision,expectedSources:{...v.sourceVersions,equity:equity.revision},commandId:q.eventId,action:{type:'equity-issue',atSimS:q.atSimS,eventId:q.eventId}}):s;
+ const after=await inspectAccountingBook(next,ctx),receipt=inspectFictionalEquityBook(equity).receipts.at(-1)!;
+ const result={schemaVersion:1 as const,label:'FICTIONAL_GAME_ONLY' as const,expectedSources:v.sourceVersions,openingAccountingSha256:q.expectedAccountingSha256,openingEquitySha256:q.expectedEquitySha256,stockSha256:q.expectedStockSha256,equity,accounting:next,receipt,balanceSheet:after.balanceSheet};
+ return freeze({...result,sha256:await digest(result)});
 }

@@ -17,9 +17,14 @@ const notice=object({edgeId:id,field:enumeration(['gaugeMm','electrification','v
 const trueValue=refine(booleanValue,v=>v,'expected successful route');
 const snapshot=object({ok:trueValue,route:decodeRoute,policySha256:sha256,stopAnchors:list(id,2,32),steps:list(step,1),inferences:distinct(list(notice),n=>JSON.stringify([n.edgeId,n.field]))});
 
+const routeSnapshotCache=new WeakMap<RailGraph,WeakMap<object,WeakMap<object,RouteSuccess>>>();
 /** Reconstruct every claimed field from the immutable graph and approved request.
  * A path need not be the optimal path: alternative selection is allowed. */
 export async function validateRouteSnapshot(graph:RailGraph,request:unknown,input:unknown):Promise<RouteSuccess>{
+  if(request!==null&&typeof request==='object'&&input!==null&&typeof input==='object'&&Object.isFrozen(request)&&Object.isFrozen(input)){
+    const hit=routeSnapshotCache.get(graph)?.get(request)?.get(input);
+    if(hit)return hit;
+  }
   const q=canonicalRequest(request),s=snapshot(input);
   if(q.graphSha256!==graph.graphSha256||s.route.graphSha256!==q.graphSha256)fail('STALE_GRAPH','Graph identity mismatch');
   if(await profileHash(q.profile)!==q.trainProfileSha256||s.route.trainProfileSha256!==q.trainProfileSha256)fail('STALE_PROFILE','Profile identity mismatch');
@@ -47,7 +52,13 @@ export async function validateRouteSnapshot(graph:RailGraph,request:unknown,inpu
   const expectedNotices=[...notices.values()].sort((a,b)=>order(a.edgeId,b.edgeId)||order(a.field,b.field));
   if(next!==stops.length||!same(s.stopAnchors,anchors)||distance!==s.route.distanceM||time!==s.route.expectedDurationS||!same(s.inferences,expectedNotices))fail('INVALID_ROUTE','Stop order, totals or inference mismatch');
   // R06 decoders copied all input before the asynchronous digest checks.
-  return freezeResult({...s,ok:true as const});
+  const out=freezeResult({...s,ok:true as const});
+  if(request!==null&&typeof request==='object'&&input!==null&&typeof input==='object'&&Object.isFrozen(request)&&Object.isFrozen(input)){
+    let gMap=routeSnapshotCache.get(graph);if(!gMap){gMap=new WeakMap();routeSnapshotCache.set(graph,gMap);}
+    let rMap=gMap.get(request);if(!rMap){rMap=new WeakMap();gMap.set(request,rMap);}
+    rMap.set(input,out);
+  }
+  return out;
 }
 
 const risk=object({id,reason:text(240)});

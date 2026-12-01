@@ -70,5 +70,16 @@
     "sourceEvidenceHashesMatched": 18,
     "bundles": 3,
     "finalReleaseAccepted": false
+  },
+  "c41": {
+    "rightsRegistry": "src/rail/compliance/release-rights.json",
+    "buildGate": "scripts/railway-c41-rights.mjs",
+    "realRegionGate": "src/rail/compliance/rights.ts",
+    "registryEmpty": true,
+    "npmSbom": "r51-evidence/npm-lock.cdx.json",
+    "nativeQaSbom": "r47-native-evidence/r51-native-qa.cdx.json",
+    "nativeNoticeEvidence": "r47-native-evidence/native-notice-evidence",
+    "releaseAccepted": false,
+    "limitations": "Evidence collection only; exact approval, final release classpath and signed package still pending"
   }
 }

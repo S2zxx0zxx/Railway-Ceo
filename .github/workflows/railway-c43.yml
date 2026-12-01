@@ -1,0 +1,23 @@
+name: C43 unsigned factory contract
+on:
+  pull_request:
+    paths:
+      - 'scripts/railway-c43-*'
+      - 'src/rail/compliance/**'
+      - 'tools/release/**'
+      - 'vite.railway.config.ts'
+      - '.github/workflows/railway-c43.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  contract:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: node --test scripts/railway-c43-identity.selftest.mjs
+      - run: python -m py_compile tools/release/railway-c43-verify.py
