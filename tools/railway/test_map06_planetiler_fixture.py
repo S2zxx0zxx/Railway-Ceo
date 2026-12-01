@@ -1,4 +1,5 @@
 import tempfile
+import xml.etree.ElementTree as ET
 from pathlib import Path
 import unittest
 from run_map06_planetiler_fixture import (tile_id, ll, project, make_fixture,
@@ -20,6 +21,19 @@ class FixtureGeometryTests(unittest.TestCase):
             self.assertEqual(len(records),4)
             self.assertEqual(records[-1]["node_refs"],[1,2,3])
             self.assertTrue(p.is_file())
+    def test_map07_context_is_separate_from_rail_records(self):
+        with tempfile.TemporaryDirectory() as d:
+            p=Path(d)/"rail.osm";q=Path(d)/"context.osm"
+            original,bounds=make_fixture(p)
+            context,other_bounds=make_fixture(q,True)
+            self.assertEqual(original,context);self.assertEqual(bounds,other_bounds)
+            tree=ET.parse(q).getroot()
+            tags={t.attrib["k"] for t in tree.iter("tag")}
+            self.assertTrue({"landuse","natural","waterway","highway","place","leisure"}.issubset(tags))
+            seen_way=False
+            for elem in tree:
+                if elem.tag=="way":seen_way=True
+                if elem.tag=="node":self.assertFalse(seen_way)
     def test_distance(self):
         self.assertEqual(segment_distance((1,2),(0,0),(2,0)),2)
         self.assertEqual(max_vertex_distance([[(0,0),(1,0)]],[[(0,0),(2,0)]]),0)

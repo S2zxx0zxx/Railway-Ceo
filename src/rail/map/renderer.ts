@@ -19,6 +19,8 @@ import {
   type MapLayerGroup,
 } from './contracts';
 import { verifyGraphTilesBundleMatch } from './pmtiles-adapter';
+import { switchBasemapPaint, type BasemapPreset, type BasemapPresetOptions, type BasemapSwitchMetrics } from './basemap-presets';
+import type {GameplayDisplayTrain} from './gameplay-overlays';
 import { visibleJunctionFeatures } from './viewport-junctions';
 import { LAYER_GROUP_MAP, RAILWAY_CEO_STYLE_VERSION, buildOfflineMapStyle, validateOfflineStyleNoExternalUrls } from './style';
 
@@ -32,6 +34,8 @@ export interface MapLibreMapLike {
   once(type: string, listener: (ev: unknown) => void): void;
   getSource(id: string): MapLibreGeoJsonSourceLike | undefined;
   getLayer(id: string): unknown;
+  getPaintProperty?(id: string, property: string): unknown;
+  setPaintProperty?(id: string, property: string, value: unknown): void;
   setLayoutProperty(layerId: string, name: string, value: unknown): void;
   getBounds(): { getWest(): number; getSouth(): number; getEast(): number; getNorth(): number };
   getZoom(): number;
@@ -116,8 +120,11 @@ export class RailwayMapRenderer {
   #previewRoute: RouteGeometryProfile | null = null;
   #companyRoutes: readonly CompanyRouteOverlay[] = [];
   #companyYards: readonly CompanyYardOverlay[] = [];
-  #lastTrains: readonly ProjectedTrainState[] = [];
+  #lastTrains: readonly GameplayDisplayTrain[] = [];
   #lastViewportKey = '';
+  #basemapPreset: BasemapPreset = 'standard';
+  #basemapOptions: BasemapPresetOptions | null = null;
+  #basemapPolicy: { allowedOrigin?: string; allowedArchiveIds?: readonly string[] } = {};
   #layerVisibility: Record<MapLayerGroup, boolean> = {
     basemap: true,
     railNetwork: true,
@@ -140,7 +147,7 @@ export class RailwayMapRenderer {
       (opts.tileManifest.bounds[0] + opts.tileManifest.bounds[2]) / 2,
       (opts.tileManifest.bounds[1] + opts.tileManifest.bounds[3]) / 2,
     ];
-    this.#initialZoom = opts.initialZoom ?? 10;
+    this.#initialZoom = opts.initialZoom ?? Math.max(opts.tileManifest.minZoom, Math.min(10, opts.tileManifest.maxZoom));
 
     // 1. Verify WebGL support cleanly
     const gl = detectWebGLSupport();
@@ -169,7 +176,7 @@ export class RailwayMapRenderer {
     }
 
     // 3. Build offline style and reject any external CDN references
-    const style = buildOfflineMapStyle({
+    const styleOptions: BasemapPresetOptions = {
       pmtilesSourceUrl: opts.pmtilesSourceUrl,
       spriteUrl: opts.spriteUrl,
       glyphsUrl: opts.glyphsUrl,
@@ -180,7 +187,8 @@ export class RailwayMapRenderer {
       maxZoom: opts.tileManifest.maxZoom,
       bounds: [opts.tileManifest.bounds[0],opts.tileManifest.bounds[1],opts.tileManifest.bounds[2],opts.tileManifest.bounds[3]],
       boundaryContract: this.#boundary,
-    });
+    };
+    const style = buildOfflineMapStyle(styleOptions);
     const offlineCheck = validateOfflineStyleNoExternalUrls(style, {
       allowedOrigin: opts.allowedOrigin,
       allowedArchiveIds: opts.allowedArchiveIds,
@@ -191,6 +199,8 @@ export class RailwayMapRenderer {
       return;
     }
 
+    this.#basemapOptions = styleOptions;
+    this.#basemapPolicy = { allowedOrigin: opts.allowedOrigin, allowedArchiveIds: opts.allowedArchiveIds ? [...opts.allowedArchiveIds] : undefined };
     this.#layerVisibility.boundary = Boolean(this.#boundary.assetAcquired && this.#boundary.approvedForPoliticalView);
 
     // 4. Initialize MapLibre GL JS Map with portrait-friendly touch defaults
@@ -285,6 +295,31 @@ export class RailwayMapRenderer {
     });
   }
 
+  get basemapPreset(): BasemapPreset { return this.#basemapPreset; }
+
+  /** Paint-only switch: retains map instance, camera, source data, selections and visibility. */
+  setBasemapPreset(preset: BasemapPreset): BasemapSwitchMetrics {
+    const map = this.#map;
+    if (this.#state !== 'READY' || !map || !this.#basemapOptions ||
+        !map.getPaintProperty || !map.setPaintProperty) throw new Error('BASEMAP_SWITCH_UNAVAILABLE');
+    try {
+    const metrics = switchBasemapPaint({
+      getLayer: id => map.getLayer(id),
+      getPaintProperty: (id, property) => map.getPaintProperty!(id, property),
+      setPaintProperty: (id, property, value) => map.setPaintProperty!(id, property, value),
+    }, this.#basemapPreset, preset, this.#basemapOptions, this.#basemapPolicy);
+    this.#basemapPreset = preset;
+    return metrics;
+    } catch (error) {
+      if (error instanceof Error && error.message === 'BASEMAP_PAINT_ROLLBACK_FAILED') {
+        this.#state = 'TILE_ERROR';
+        this.#statusReason = error.message;
+        this.#onInteraction?.({type:'tile_error',reason:error.message});
+      }
+      throw error;
+    }
+  }
+
   get state(): MapAvailabilityState {
     return this.#state;
   }
@@ -304,6 +339,8 @@ export class RailwayMapRenderer {
   get selectedRouteId(): string | null {
     return this.#selectedRouteId;
   }
+
+  get followingTrainId(): string | null { return this.#followingTrainId; }
 
   get selectedTrainId(): string | null {
     return this.#selectedTrainId;
@@ -494,6 +531,15 @@ export class RailwayMapRenderer {
       }
     }
     return Object.freeze(visualStates);
+  }
+
+  /** Copy authenticated management projections into renderer only; no simulation writes. */
+  setGameplayTrains(trains: readonly GameplayDisplayTrain[]): void {
+    if(this.#state!=='READY')throw new Error('MAP_NOT_READY');
+    this.#lastTrains=trains.map(t=>({...t,coordinates:[t.coordinates[0],t.coordinates[1]]}));
+    this.syncTrainLayers();
+    const tracked=this.#lastTrains.find(t=>t.trainId===this.#followingTrainId);
+    if(tracked)this.#map?.jumpTo({center:tracked.coordinates});
   }
 
   private syncTrainLayers(): void {
