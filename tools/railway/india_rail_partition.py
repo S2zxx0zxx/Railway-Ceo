@@ -186,7 +186,7 @@ def build_private(topology_path, topology_sha, review_path, review_sha, output_d
         raise ValueError("MAP-04 document checksum mismatch")
     top=json.loads(raw)
     review=_read_document(review_path,review_sha)
-    if review.get("map04OutputSha256")!=topology_sha or review.get("map04IndependentlyAccepted") is not True or review.get("independentPartitionReviewCompleted") is not True:
+    if top.get("schemaVersion")!=1 or review.get("map04OutputSha256")!=topology_sha or review.get("map04IndependentlyAccepted") is not True or review.get("independentPartitionReviewCompleted") is not True:
         raise ValueError("bound MAP-04 independent acceptance and partition review required")
     result=partition_graph(top["graph"],review["edgeRegions"],review.get("portals",[]))
     result["map04OutputSha256"]=topology_sha

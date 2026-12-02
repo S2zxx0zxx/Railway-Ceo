@@ -155,7 +155,8 @@ def build_private(source, manifest_path, manifest_sha, station_path, station_sha
     r=_read_document(review_path,review_sha)
     if not all(m.get(k) is True for k in ("map02Accepted","civilianEligibilityIndependentlyVerified","referenceClosurePassed")):
         raise ValueError("MAP-02 acceptance required")
-    if (s.get("sourceSha256")!=m.get("sourceSha256") or s.get("map02OutputSha256")!=m.get("outputSha256")
+    if (s.get("schemaVersion")!=1 or s.get("map02ManifestSha256")!=manifest_sha
+        or s.get("sourceSha256")!=m.get("sourceSha256") or s.get("map02OutputSha256")!=m.get("outputSha256")
         or r.get("map03OutputSha256")!=station_sha or r.get("map03IndependentlyAccepted") is not True
         or r.get("map02OutputSha256")!=m.get("outputSha256") or r.get("independentTopologyReviewCompleted") is not True):
         raise ValueError("bound MAP-03 and topology review required")
