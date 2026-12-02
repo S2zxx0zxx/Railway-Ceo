@@ -21,8 +21,9 @@ def _sha256(path: Path) -> str:
 def load_verified_territory(shp_path: Path, component_hashes: dict[str, str]):
     """Load only an exact-hash WGS84 polygon set; never repair invalid geometry."""
     import shapefile
+    from pyproj import CRS, Transformer
     from shapely.geometry import shape
-    from shapely.ops import unary_union
+    from shapely.ops import transform, unary_union
 
     expected = {".shp", ".shx", ".dbf", ".prj"}
     if set(component_hashes) != expected:
@@ -32,12 +33,15 @@ def load_verified_territory(shp_path: Path, component_hashes: dict[str, str]):
         if not path.is_file() or _sha256(path) != sha.lower():
             raise TerritoryError(f"Territory component missing or changed: {suffix}")
     prj = shp_path.with_suffix(".prj").read_text(encoding="utf-8-sig")
-    if "WGS_1984" not in prj and "WGS 84" not in prj:
-        raise TerritoryError("Territory CRS is not attested as WGS84")
+    source_crs = CRS.from_wkt(prj)
+    datum = source_crs.geodetic_crs.datum.name.lower().replace("_", " ")
+    if not ("world geodetic system 1984" in datum or "wgs 84" in datum):
+        raise TerritoryError("Territory datum is not attested as WGS84")
+    transformer = Transformer.from_crs(source_crs, CRS.from_epsg(4326), always_xy=True)
     geometries = []
     with shapefile.Reader(str(shp_path)) as reader:
         for item in reader.iterShapes():
-            polygon = shape(item.__geo_interface__)
+            polygon = transform(transformer.transform, shape(item.__geo_interface__))
             if polygon.geom_type not in ("Polygon", "MultiPolygon") or not polygon.is_valid:
                 raise TerritoryError("Invalid or non-polygon official territory geometry")
             minx, miny, maxx, maxy = polygon.bounds
