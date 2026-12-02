@@ -82,7 +82,38 @@ type Body<S>=Omit<SchedulerSnapshot<S>,'checksum'>;
 const eventRequest=object({simTimeS:integer,kind:id,payload:(v:unknown)=>canonical(v)});
 const boundaryDecoder=object({simTimeS:integer,kind:id});
 const eventId=(sequence:number)=>'event:'+sequence;
-class Heap {
+interface EventQueue {
+  readonly size:number;
+  peek():SimEvent|undefined;
+  push(v:SimEvent):void;
+  remove(key:string):SimEvent;
+  pop():SimEvent;
+  sorted():readonly SimEvent[];
+}
+// Trusted snapshots already have a strictly ordered, unique pending queue.
+// A short dispatch/terminal advance need not rebuild a full indexed heap.
+// IDs for inserted events are allocated by add() from the never-used sequence.
+class ShortQueue implements EventQueue {
+  private readonly a:SimEvent[];
+  private head=0;
+  constructor(events:readonly Readonly<SimEvent>[]){this.a=events.slice();}
+  get size(){return this.a.length-this.head;}
+  peek(){return this.a[this.head];}
+  push(v:SimEvent){
+    let lo=this.head,hi=this.a.length;
+    while(lo<hi){const mid=lo+Math.floor((hi-lo)/2);if(compareEvents(this.a[mid],v)<0)lo=mid+1;else hi=mid;}
+    this.a.splice(lo,0,v);
+  }
+  remove(key:string){
+    for(let i=this.head;i<this.a.length;i++){
+      if(this.a[i].id===key){if(i===this.head)return this.pop();return this.a.splice(i,1)[0];}
+    }
+    return fail('unknown or already consumed event '+key);
+  }
+  pop(){if(!this.size)return fail('empty event queue');return this.a[this.head++];}
+  sorted(){return freezeTrustedArray(this.a.slice(this.head));}
+}
+class Heap implements EventQueue {
   private a:SimEvent[]=[];
   private positions=new Map<string,number>();
   get size(){return this.a.length;}
@@ -135,7 +166,7 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     return remember(clone(v));
   }
   function heapFor(s:SchedulerSnapshot<S>){const h=new Heap();for(const e of s.pendingEvents)h.push(e as SimEvent);return h;}
-  function add(h:Heap,seq:number,now:number,request:unknown){
+  function add(h:EventQueue,seq:number,now:number,request:unknown){
     if(h.size>=maxPending)fail('pending event capacity exceeded');
     const r=eventRequest(request);
     if(r.simTimeS<now)fail('cannot schedule in the past');
@@ -199,7 +230,7 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     const endAdv=beginRailwayProfile('scheduler.advance');
     try{
     const s=await restore(input),target=integer(targetInput,'target',s.simTimeS),limit=integer(limitInput,'event budget',1,100000);
-    const h=heapFor(s);let sequence=s.sequence,now=s.simTimeS,random=Number(s.rngState),current=s.state,historySha256=s.historySha256;
+    const h:EventQueue=limit<=2?new ShortQueue(s.pendingEvents):heapFor(s);let sequence=s.sequence,now=s.simTimeS,random=Number(s.rngState),current=s.state,historySha256=s.historySha256;
     const processed:string[]=[];
     while(true){
       const head=h.peek();

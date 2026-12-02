@@ -56,3 +56,38 @@ describe('R32 mandatory financial boundary ordering (adapter contract)',()=>{
  it('async boundary lookup and reducer work without ambient clock',async()=>{const {engine,s}=await setup({nextBoundary:async x=>({simTimeS:x.boundary,kind:'review'}),reduce:async(s,e)=>({state:{...s,boundary:e.simTimeS+10}})});const q=await engine.enqueue(s,[req(10,'review',0)]);expect((await engine.advance(q,10,1)).snapshot.state.boundary).toBe(20);});
  it('boundary returned in past is rejected',async()=>{const {engine,s}=await setup({nextBoundary:()=>({simTimeS:0,kind:'review'})});const q=await engine.enqueue(s,[req(0,'review')]);await expect(engine.advance(q,1,3)).rejects.toThrow('mandatory boundary');});
 });
+
+describe('R32 short advance queue parity',()=>{
+ it.each([1,2])('matches heap snapshot, history and RNG for budget %s with a large future queue',async budget=>{
+  const {engine,s}=await setup();
+  const q=await engine.enqueue(s,[req(1,'chain'),...Array.from({length:700},(_,i)=>req(30+(i*37)%97))]);
+  let current=q;
+  for(let i=0;i<3;i++){
+   const r=await engine.advance(current,1,budget);
+   current=r.snapshot;if(r.complete)break;
+  }
+  const heap=await engine.advance(q,1,3);
+  expect(current).toEqual(heap.snapshot);
+  expect(await engine.restore(copy(current))).toEqual(current);
+  expect(await engine.advance(current,130,1000)).toEqual(await engine.advance(heap.snapshot,130,1000));
+ });
+ it('preserves cancellation, insertion and capacity checks',async()=>{
+  const {engine,s}=await setup({maxPending:4,reduce:(v,e,rand)=>({
+   state:{...v,total:v.total+payload(e.payload).amount,order:[...v.order,e.id],rolls:[...v.rolls,rand()]},
+   cancel:e.kind==='chain'?['event:2']:[],
+   schedule:e.kind==='chain'?[req(1,'add',2),req(20)]:[]
+  })});
+  const q=await engine.enqueue(s,[req(1,'chain'),req(30),req(10),req(25)]);
+  const short=await engine.advance(q,1,2),heap=await engine.advance(q,1,3);
+  expect(short).toEqual(heap);
+  expect(short.snapshot.pendingEvents.map(e=>e.id)).toEqual(['event:5','event:3','event:1']);
+  expect(q.pendingEvents.map(e=>e.id)).toEqual(['event:0','event:2','event:3','event:1']);
+ });
+ it('short queue rejects repeated or consumed cancellation atomically',async()=>{
+  const {engine,s}=await setup({reduce:v=>({state:{...v},cancel:['event:1','event:1']})});
+  const q=await engine.enqueue(s,[req(1),req(2)]);
+  const before=copy(q);
+  await expect(engine.advance(q,1,1)).rejects.toThrow('unknown or already consumed event');
+  expect(q).toEqual(before);
+ });
+});

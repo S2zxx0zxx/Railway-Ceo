@@ -33,6 +33,12 @@ jobs:
             const r=require('./audit-output/npm-'+name+'-audit.json');
             if(r.error||!r.metadata?.vulnerabilities)throw Error('Audit unavailable: '+name);
             console.log(name, r.metadata.vulnerabilities);
+            // Emit actionable advisory metadata, not credentials or private package URLs.
+            for(const [pkg,v] of Object.entries(r.vulnerabilities??{})){
+              console.log('ADVISORY '+JSON.stringify({scope:name,package:pkg,severity:v.severity,range:v.range,
+                via:v.via.map(x=>typeof x==='string'?x:{title:x.title,url:x.url,severity:x.severity,range:x.range}),
+                fixAvailable:v.fixAvailable}));
+            }
             if(r.metadata.vulnerabilities.high||r.metadata.vulnerabilities.critical)process.exitCode=1;
           }
           JS
