@@ -3,7 +3,9 @@ import { copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from '
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { delimiter, resolve } from 'node:path';
+import { delimiter, resolve, relative, isAbsolute } from 'node:path';
+import { constants } from 'node:fs';
+import { cleanSourceCommit, verifyPrivateBundle, verifyEmbeddedBundle, MANIFEST } from './private-bundle.mjs';
 import { findWithMarker, parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
 const cli = parseCliArgs();
@@ -29,10 +31,12 @@ if (!existsSync(resolve(brandingDir, 'icon-192.png'))) {
   throw Error(`Branding icons missing at ${brandingDir}; run python tools/private-play/build_assets.py first`);
 }
 
-const shortSha = execFileSync('git', ['rev-parse', '--short', 'HEAD'], {
-  cwd: paths.repoRoot,
-  encoding: 'utf8',
-}).trim();
+const sourceCommit = cleanSourceCommit(paths.repoRoot);
+const integrity = await verifyPrivateBundle(bundleDir, sourceCommit);
+const shortSha = sourceCommit.slice(0,8);
+// Never recursively erase the repo, the asset directory, or a deliverable parent.
+const contains=(a,c)=>{const r=relative(a,c);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+(isWin?'\\\\':'/')));};
+for(const p of [paths.repoRoot,paths.assetsDir,bundleDir,delivDir])if(contains(workDir,p))throw Error('Unsafe Android work directory');
 const pkg = JSON.parse(await readFile(resolve(paths.repoRoot, 'package.json'), 'utf8'));
 
 if (existsSync(workDir)) {
@@ -150,27 +154,29 @@ run(gradleCmd, ['assembleDebug', '--no-daemon'], androidDir, buildEnv);
 const rawApk = resolve(androidDir, 'app/build/outputs/apk/debug/app-debug.apk');
 if (!existsSync(rawApk)) throw Error('Built debug APK not found at ' + rawApk);
 
-await mkdir(delivDir, { recursive: true });
-const outApkName = `Railway_CEO_V5_PRIVATE_PLAYABLE_${pkg.version}_${shortSha}.apk`;
-const outApkPath = resolve(delivDir, outApkName);
-await copyFile(rawApk, outApkPath);
-
-const apkBytes = await readFile(outApkPath);
-const apkSha256 = createHash('sha256').update(apkBytes).digest('hex');
-await writeFile(resolve(delivDir, outApkName + '.sha256'), `${apkSha256}  ${outApkName}\n`, 'utf8');
-
-console.log('PRIVATE_APK_BUILT:', outApkPath);
-console.log('APK_SIZE_BYTES:', apkBytes.length);
-console.log('APK_SHA256:', apkSha256);
-
-const btDir = resolve(androidHome, 'build-tools');
-if (existsSync(btDir)) {
-  const vers = (await readdir(btDir)).sort();
-  const latestBt = vers.at(-1);
-  if (latestBt) {
-    const apksigner = resolve(btDir, latestBt, isWin ? 'apksigner.bat' : 'apksigner');
-    if (existsSync(apksigner)) {
-      run(apksigner, ['verify', '--print-certs', outApkPath], workDir, buildEnv);
-    }
-  }
-}
+// Validate the raw APK before exposing a deliverable.
+const jar = resolve(javaHome,'bin',isWin?'jar.exe':'jar');
+if(!existsSync(jar))throw Error('JDK jar tool required');
+const listing=execFileSync(jar,['tf',rawApk],{encoding:'utf8',maxBuffer:8*1024*1024}).split(/\r?\n/);
+const expected=[MANIFEST,...integrity.files.map(f=>f.path)].map(p=>'assets/public/'+p);
+for(const entry of expected)if(listing.filter(x=>x===entry).length!==1)throw Error('Missing or duplicate APK entry: '+entry);
+const extracted=resolve(workDir,'verified-apk-assets');
+await mkdir(extracted);
+run(jar,['xf',rawApk,...expected],extracted,buildEnv);
+await verifyEmbeddedBundle(resolve(extracted,'assets/public'),integrity);
+const btDir=resolve(androidHome,'build-tools');
+const signer=(await readdir(btDir)).sort((a,b)=>b.localeCompare(a,undefined,{numeric:true})).map(v=>resolve(btDir,v,isWin?'apksigner.bat':'apksigner')).find(p=>existsSync(p));
+if(!signer)throw Error('Android apksigner required');
+run(signer,['verify','--print-certs',rawApk],workDir,buildEnv);
+if(cleanSourceCommit(paths.repoRoot)!==sourceCommit)throw Error('Source changed during build');
+await mkdir(delivDir,{recursive:true});
+const outApkName=`Railway_CEO_V5_PRIVATE_PLAYABLE_${pkg.version}_${shortSha}.apk`;
+const outApkPath=resolve(delivDir,outApkName);
+await copyFile(rawApk,outApkPath,constants.COPYFILE_EXCL);
+const apkBytes=await readFile(outApkPath);
+const apkSha256=createHash('sha256').update(apkBytes).digest('hex');
+await writeFile(outApkPath+'.sha256',apkSha256+'  '+outApkName+'\n',{flag:'wx'});
+await writeFile(outApkPath+'.json',JSON.stringify({sourceCommit,buildId:integrity.buildId,appId:config.appId,apkSha256,apkBytes:apkBytes.length,verifiedEmbeddedFiles:expected.length,signatureVerified:true,emulatorVerified:false,productionAccepted:false},null,2)+'\n',{flag:'wx'});
+console.log('PRIVATE_APK_BUILT:',outApkPath);
+console.log('APK_SIZE_BYTES:',apkBytes.length);
+console.log('APK_SHA256:',apkSha256);

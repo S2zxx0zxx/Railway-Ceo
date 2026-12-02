@@ -9,6 +9,7 @@ const qa = stress || process.env.R47_QA === '1';
 const privatePlay = process.env.RAILWAY_PRIVATE_PLAY === '1';
 const buildId = process.env.R47_BUILD_ID ?? (privatePlay ? 'private-play-v5' : 'development');
 if (!/^[a-z0-9-]{1,48}$/.test(buildId)) throw Error('Invalid build ID');
+const privateSourceCommit = privatePlay ? (await import('./tools/private-play/private-bundle.mjs')).cleanSourceCommit(process.cwd()) : null;
 const candidate = process.env.RAILWAY_UNSIGNED_CANDIDATE === '1';
 if (candidate && (qa || privatePlay)) throw Error('C43 candidate cannot use QA or private-play');
 if (privatePlay && qa) throw Error('Private play cannot combine with QA harness');
@@ -65,7 +66,7 @@ function offline(): Plugin {
         }
         await copyFile(resolve(privateAssetsDir, 'art-manifest.json'), resolve(out, 'private-art-manifest.json'));
         await writeRailwayNotices(out);
-        await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play' }));
+        await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play', sourceCommit: privateSourceCommit }));
         await writeFile(
           resolve(out, 'railway.webmanifest'),
           JSON.stringify({
@@ -168,6 +169,10 @@ function offline(): Plugin {
  if(known.has(u.href))e.respondWith(caches.open(CACHE).then(c=>c.match(r)).then(x=>x||Response.error()));
  });`;
       await writeFile(resolve(out, 'railway-sw.js'), source);
+      if (privatePlay) {
+        const { sealPrivateBundle } = await import('./tools/private-play/private-bundle.mjs');
+        await sealPrivateBundle(out, privateSourceCommit);
+      }
     },
   };
 }

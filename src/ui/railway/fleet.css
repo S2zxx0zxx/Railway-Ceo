@@ -171,7 +171,10 @@
 .rf footer { color: var(--rf-muted); font-size: 12px; text-align: center; margin: 14px 0; }
 @media (max-width: 420px) {
   .rf { padding-left: 10px; padding-right: 10px; }
+  .rf-hud { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .rf-hud > div:first-child { grid-column: 1 / -1; }
   .rf-hud strong { font-size: 13px; }
+  .rf-hud > div:first-child strong { font-size: 17px; }
   .rf-nav button { font-size: 11px; }
   .rf-form, .rf-grid-2 { grid-template-columns: 1fr; }
   .rf-card { padding: 12px; }
