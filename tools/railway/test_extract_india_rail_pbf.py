@@ -22,7 +22,8 @@ def test_verified_synthetic_territory(tmp_path: Path) -> None:
         writer.field("label", "C")
         writer.poly([[(80, 20), (90, 20), (90, 30), (80, 30), (80, 20)]])
         writer.record("synthetic")
-    base.with_suffix(".prj").write_text('GEOGCS["GCS_WGS_1984",DATUM["D_WGS_1984"]]')
+    from pyproj import CRS
+    base.with_suffix(".prj").write_text(CRS.from_epsg(4326).to_wkt())
     hashes = {suffix: hashlib.sha256(base.with_suffix(suffix).read_bytes()).hexdigest()
               for suffix in (".shp", ".shx", ".dbf", ".prj")}
     territory = load_verified_territory(base.with_suffix(".shp"), hashes)
