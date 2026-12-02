@@ -3,7 +3,7 @@ import { copyFile, cp, mkdir, readdir, readFile, rm, symlink, writeFile } from '
 import { existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { homedir } from 'node:os';
-import { delimiter, resolve, relative, isAbsolute } from 'node:path';
+import { delimiter, resolve, relative, isAbsolute, sep } from 'node:path';
 import { constants } from 'node:fs';
 import { cleanSourceCommit, verifyPrivateBundle, verifyEmbeddedBundle, MANIFEST } from './private-bundle.mjs';
 import { findWithMarker, parseCliArgs, resolvePrivatePaths } from './paths.mjs';
@@ -35,7 +35,7 @@ const sourceCommit = cleanSourceCommit(paths.repoRoot);
 const integrity = await verifyPrivateBundle(bundleDir, sourceCommit);
 const shortSha = sourceCommit.slice(0,8);
 // Never recursively erase the repo, the asset directory, or a deliverable parent.
-const contains=(a,c)=>{const r=relative(a,c);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+(isWin?'\\\\':'/')));};
+const contains=(a,c)=>{const r=relative(a,c);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
 for(const p of [paths.repoRoot,paths.assetsDir,bundleDir,delivDir])if(contains(workDir,p))throw Error('Unsafe Android work directory');
 const pkg = JSON.parse(await readFile(resolve(paths.repoRoot, 'package.json'), 'utf8'));
 
