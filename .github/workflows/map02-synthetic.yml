@@ -1,0 +1,22 @@
+name: MAP-02 synthetic intake
+
+on:
+  pull_request:
+    paths:
+      - 'tools/railway/**'
+      - 'verification/railway/c04-fix-01/C02_CIVILIAN_RAIL_EXTRACTION_POLICY.json'
+      - 'verification/railway/c04-fix-01/fixtures/c02_synthetic_smoke.osm'
+      - '.github/workflows/map02-synthetic.yml'
+  workflow_dispatch:
+
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - run: python -m pip install --disable-pip-version-check pytest==9.1.1 osmium==4.3.2 shapely==2.2.0 pyshp==3.1.10 pyproj==3.8.0
+      - run: python -m pytest -q tools/railway/test_verify_india_pbf.py tools/railway/test_inventory_india_pbf.py tools/railway/test_audit_india_pbf_candidates.py tools/railway/test_audit_india_pbf_policy.py tools/railway/test_extract_india_rail_pbf.py

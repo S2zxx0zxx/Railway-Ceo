@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "stage": "MAP-02",
+  "status": "SOURCE_VERIFIED_SCOPE_AND_EXTRACTION_OPEN",
+  "accepted": false,
+  "ownerDevelopmentAuthorization": "Explicit current owner instruction to develop against local public OSM data on India-based laptop; no government certification or release approval inferred",
+  "source": {
+    "filename": "india-261130.osm.pbf",
+    "bytes": 1718850537,
+    "localSha256": "b8280909075767c91df50a69e29c4bde28fd0c17d14c4f62c6506b023b91bdbd",
+    "localMd5": "ab9fd3a7e4c50f72cfdd927897d4106b",
+    "publishedMd5": "d9cf1ac0b72770297fa2c2dcbfd51e9a",
+    "publishedChecksumUrl": "https://download.geofabrik.de/asia/india/india-261130.osm.pbf.md5",
+    "checksumMatch": false,
+    "pbfHeaderReadable": true,
+    "replicationTimestamp": "2026-11-30T21:26:17Z",
+    "sourceAndOutputReconciliation": "October GeoPackage and GeoJSON exports are separate snapshots and were not combined with this PBF",
+    "attribution": "© OpenStreetMap contributors",
+    "license": "ODbL-1.0",
+    "verifiedPrivateCopy": {
+      "bytes": 1718850537,
+      "sha256": "188ecc3c7b02e61ee73310170d9e75eb25711a57c38d73f0ac2b602b7bd8281b",
+      "md5": "d9cf1ac0b72770297fa2c2dcbfd51e9a",
+      "publishedChecksumMatch": true,
+      "originalPreserved": true,
+      "repairMethod": "Two bounded upstream byte ranges replaced in a private copy; full upstream MD5 verified afterward"
+    }
+  },
+  "verification": {
+    "checksumGateExitCode": 2,
+    "focusedTestsPassed": 16,
+    "focusedTestsFailed": 0,
+    "upstreamByteRangesCompared": 5,
+    "upstreamByteRangesMatched": 5,
+    "rangeChecksDoNotOverrideChecksumFailure": true,
+    "fullStructuralInventory": "FAIL",
+    "structuralReadError": "failed to uncompress data: buffer error",
+    "nodesReadBeforeFailure": 116152000,
+    "waysReadBeforeFailure": 0,
+    "relationsReadBeforeFailure": 0,
+    "structuralReadSeconds": 460.4,
+    "verifiedCopyFullBlockInventory": {
+      "nodes": 262496597,
+      "ways": 30217750,
+      "relations": 206732,
+      "pbfBlocks": 36618,
+      "parserErrors": 0,
+      "elapsedSeconds": 100.74
+    },
+    "readOnlyActualCandidateAudit": {
+      "trackWayCandidatesUnreviewed": 106795,
+      "stationNodeCandidatesUnreviewed": 10319,
+      "stationWayCandidatesUnreviewed": 374,
+      "stationRelationCandidatesUnreviewed": 3,
+      "railRelationCandidatesUnreviewed": 1050,
+      "taggedObjectsExamined": 500615,
+      "sourceSha256": "188ecc3c7b02e61ee73310170d9e75eb25711a57c38d73f0ac2b602b7bd8281b",
+      "civilianEligibilityEstablished": false,
+      "geographicOutputCreated": false
+    },
+    "readOnlyPolicyTagAudit": {
+      "exitCode": 0,
+      "policySha256": "3929be9cd5ae29054f732bc2c5e7304a8b3899a89666de893bbd2cb6a4b93e70",
+      "candidateCategoryOccurrences": 118541,
+      "preliminaryTagOnlyOccurrences": 74439,
+      "deniedOrQuarantinedTagOccurrences": 44102,
+      "sourceIdentitiesOrGeographyWritten": false,
+      "referenceClosureVerified": false,
+      "territoryVerified": false,
+      "civilianEligibilityEstablished": false
+    }
+  },
+  "policy": {
+    "realDataBuildAllowed": false,
+    "releaseAllowed": false,
+    "territoryReview": "PENDING",
+    "actualNegativeAttributeScreening": "PRELIMINARY_TAG_ONLY_AUDIT_COMPLETE__FULL_SPATIAL_AND_REFERENCE_SCREEN_OPEN",
+    "applicableSelfCertificationReview": "PENDING",
+    "references": [
+      "docs/railway/C01_C02_LOCAL_DATA_POLICY.json",
+      "docs/railway/C01_CIVILIAN_MAP_SCOPE.json",
+      "https://www.geospatial.dst.gov.in/Guidelines.aspx",
+      "https://dst.gov.in/news/list-featuresinstallations-and-their-sensitive-attributes-reference-guidelines-acquiring-and"
+    ]
+  },
+  "nextAction": "Complete the private civilian scope preflight and actual screened MAP-02 extraction from the verified source before advancing to MAP-03."
+}
