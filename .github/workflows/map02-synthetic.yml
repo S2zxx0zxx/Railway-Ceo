@@ -23,3 +23,4 @@ jobs:
 
       - run: python -m pytest -q tools/railway/test_india_rail_reviewed_stations.py tools/railway/test_india_rail_station_handoff.py
       - run: python -m pytest -q tools/railway/test_india_rail_topology.py
+      - run: python -m pytest -q tools/railway/test_india_rail_partition.py
