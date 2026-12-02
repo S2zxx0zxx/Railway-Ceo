@@ -22,3 +22,4 @@ jobs:
       - run: python -m pytest -q tools/railway/test_verify_india_pbf.py tools/railway/test_inventory_india_pbf.py tools/railway/test_audit_india_pbf_candidates.py tools/railway/test_audit_india_pbf_policy.py tools/railway/test_extract_india_rail_pbf.py
 
       - run: python -m pytest -q tools/railway/test_india_rail_reviewed_stations.py tools/railway/test_india_rail_station_handoff.py
+      - run: python -m pytest -q tools/railway/test_india_rail_topology.py
