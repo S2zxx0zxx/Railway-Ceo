@@ -1,7 +1,10 @@
 {
   "schemaVersion": 1,
-  "status": "METADATA_VERIFIED_ARCHIVE_NOT_LOCATED",
+  "status": "ARCHIVE_INTEGRITY_AND_STATE_GEOMETRY_VERIFIED_SCOPE_UNRESOLVED",
   "expectedBoundaryArchiveBytes": 202548037,
+  "boundaryArchiveSha256": "1712d555e8dfcc6fc976deaecf3754a41b46171d14a2fba1368e197110ee9bf3",
+  "archiveTest": {"tool": "7-Zip", "result": "PASS", "files": 19, "uncompressedBytes": 385524285},
+  "stateLayerChecks": {"records": 40, "individualGeometriesValid": 40, "unionValid": true, "unionOverlapDetected": false, "archiveMemberHashBinding": "PASS", "crs": "WGS84 Lambert Conformal Conic from embedded PRJ; metadata labels EPSG:7755 but embedded parameters do not resolve exactly to that code"},
   "metadataZipSha256": "1a14716b73f00fc8391f2708a7975c2f2c1ad4a4e91aafb6dce6546a039e9514",
   "metadataZipCrcPassed": true,
   "worksheets": ["STATE BOUNDARY", "DISTRICT BOUNDARY", "SUB DISTRICT BOUNDARY", "VILLAGE BOUNDARY"],
@@ -17,6 +20,6 @@
     "lineage": "Survey of India 1:50,000 Digital Topographical Database and boundary verification",
     "useConstraint": "Copyright; Geospatial Guidelines 2021 apply"
   },
-  "assessment": "Metadata is not the boundary data. Targeted local searches did not locate the supplied boundary RAR; no archive bytes or member geometry were inspected. Administrative boundaries alone do not establish precise permitted inland territory. Actual archive integrity, geometry, CRS transformation, coverage, rights and localization remain unverified.",
+  "assessment": "Original SoI administrative boundary RAR was integrity-tested and its state layer geometry checked privately. Administrative boundaries alone do not establish precise permitted inland territory. Exact product rights, sensitive-attribute screening, localization applicability, certificate portal authenticity and approved inland suitability remain unresolved. No rail extraction or geographic data upload is authorized by these aggregate checks alone.",
   "map02Accepted": false
 }
