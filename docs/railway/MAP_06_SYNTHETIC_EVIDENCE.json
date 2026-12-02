@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "stage": "MAP-06",
+  "status": "INDEPENDENT_ENGINEERING_ACCEPTED_REAL_DEPENDENCY_OPEN",
+  "accepted": false,
+  "sourceCheckpoint": "b5d4f5b54b321dcdbd3f2fa433f7fb97dde41ef8",
+  "synthetic": {
+    "runId": 46671773531,
+    "jobId": 142728644250,
+    "artifactId": 15500943932,
+    "artifactZipSha256": "d7abb535551ad8d8af6a053922b254f9eae224e4ce32a0bfbdb2ceae2a21d3df",
+    "planetilerVersion": "0.10.2",
+    "planetilerSha256": "f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d",
+    "graphSha256": "a81a414d6e59a8cdec0c7a21bef149444b09dbbbb549746b6359247cbd5ec454",
+    "archiveSha256": "b191163056e063b6d8d55f16e0affd3335f81429012f403365f87a88cadb3f20",
+    "archivesGenerated": 2,
+    "bytesPerArchive": 17533,
+    "addressedTiles": 3,
+    "graphEdges": 2,
+    "graphStations": 2,
+    "sampleZooms": [
+      12,
+      13,
+      14
+    ],
+    "maxSampleVertexErrorTileUnits": 0.4718,
+    "archiveBytesDeterministic": true,
+    "geometryHelperTestsPassed": 5
+  },
+  "runtime": {
+    "verifiedCommit": "6a03bffe09ea913754e5acc2d6ef809f9a486e5d",
+    "runId": 46671311469,
+    "focusedTestsPassed": 11,
+    "regressionTestsPassed": 1704,
+    "regressionFilesPassed": 76,
+    "typecheck": "PASS",
+    "initialBuild": "FAIL_RUNTIME_DEPENDENCY_REVIEW_GATE",
+    "finalBuild": "PASS",
+    "batchMaxBytes": 1048576,
+    "finalVerifiedCommit": "4e0eeb681d0b013289c428376b6b44b11fc9584b",
+    "finalRunId": 46672150798,
+    "finalJobId": 142729996431
+  },
+  "actual": {
+    "map05Integrated": false,
+    "indiaTilesGenerated": false,
+    "deviceVerified": false,
+    "releaseAllowed": false
+  },
+  "remaining": [
+    "Actual MAP-05 partition schema and graph/region/tile binding",
+    "Private real-data tile generation and geographic correspondence",
+    "Signed installation and physical device acceptance",
+    "Remaining staging and graph full-buffer allocations to measure"
+  ],
+  "next": "MAP-07_INDEPENDENT_PREPARATION_AUTHORIZED",
+  "independentAcceptance": {
+    "accepted": true,
+    "verifiedCommit": "4e0eeb681d0b013289c428376b6b44b11fc9584b",
+    "scope": "Bounded archive validation, fixed synthetic Planetiler build and sampled geometry, incremental committed-asset integrity; not real MAP-05 integration or production acceptance",
+    "archiveTests": {
+      "runId": 46672150811,
+      "jobId": 142729998166,
+      "passed": 37
+    },
+    "planetiler": {
+      "runId": 46672150559,
+      "jobId": 142729994444,
+      "artifactId": 15501955465,
+      "passed": true,
+      "geometryHelperTestsPassed": 5,
+      "repeatArchiveSha256": "b191163056e063b6d8d55f16e0affd3335f81429012f403365f87a88cadb3f20"
+    },
+    "runtimeLicense": {
+      "runId": 46672151799,
+      "jobId": 142729998884,
+      "conclusion": "success",
+      "dependencies": 13
+    },
+    "optionalServicesDisabled": 9,
+    "buildGuardUnchanged": true,
+    "runtimeAuditVulnerabilities": 0
+  },
+  "otherOpenGates": [
+    {
+      "runId": 46672151696,
+      "reason": "Full dependency audit one critical; runtime zero, license collection 13 pass"
+    },
+    {
+      "runId": 46672150694,
+      "reason": "10000 fleet deadline 900000ms exceeded; 100 and 1000 pass"
+    },
+    {
+      "runId": 46672150778,
+      "reason": "Android Gradle HTTP 429 retries exhausted"
+    },
+    {
+      "runId": 46672150894,
+      "reason": "Playwright Ubuntu dependency download timeout"
+    }
+  ]
+}

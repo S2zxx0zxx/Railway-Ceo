@@ -196,6 +196,8 @@ export interface OfflineFontMap {
   /** Key `${fontstack}/${start}-${end}.pbf` -> gzipped/raw protobuf Uint8Array */
   readonly ranges: ReadonlyMap<string, Uint8Array>;
   readonly fallbackEmptyRange: Uint8Array;
+  /** Opt in when the caller has verified the complete required label inventory. */
+  readonly strictMissingRanges?: boolean;
 }
 
 /**
@@ -245,7 +247,10 @@ export function registerOfflineProtocols(
     if (!stripped) {
       throw new Error(`FORBIDDEN_OFFLINE_FONT_URL: ${String(params?.url)}`);
     }
-    const exact = offlineFonts.ranges.get(stripped) ?? offlineFonts.fallbackEmptyRange;
+    const found = offlineFonts.ranges.get(stripped);
+    if (offlineFonts.strictMissingRanges && (!found || found.byteLength === 0))
+      throw new Error('OFFLINE_FONT_RANGE_MISSING: ' + stripped);
+    const exact = found ?? offlineFonts.fallbackEmptyRange;
     const copy = exact.buffer.slice(exact.byteOffset, exact.byteOffset + exact.byteLength) as ArrayBuffer;
     return { data: copy };
   };

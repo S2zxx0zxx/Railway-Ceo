@@ -30,6 +30,7 @@ import {
   type VersionReferenceRecord,
 } from './contracts';
 import { VerifiedInstalledPMTilesSource } from './pmtiles-range-source';
+import { digestCommittedRanges } from './committed-hash';
 import {
   FaultInjectedAbortError,
   isStorageNotFoundError,
@@ -331,8 +332,10 @@ export class RegionInstallationManager {
             reason: `INSTALLED_ASSET_MISSING_OR_SIZE_MISMATCH: ${asset.assetKey} exists=${st.exists} size=${st.byteLength}/${asset.sizeBytes}`,
           };
         }
-        const bytes = await this.#backend.readCommittedAll(asset.assetKey);
-        const actualSha = await sha256Hex(bytes);
+        const actualSha = await digestCommittedRanges({
+          byteLength: asset.sizeBytes,
+          read: (offset, length) => this.#backend.readCommittedRange(asset.assetKey, offset, length),
+        });
         if (actualSha !== asset.sha256) {
           return {
             ok: false,
