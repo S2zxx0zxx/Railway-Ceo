@@ -1,6 +1,7 @@
 {
   "schemaVersion": 1,
   "status": "METADATA_VERIFIED_ARCHIVE_NOT_LOCATED",
+  "expectedBoundaryArchiveBytes": 202548037,
   "metadataZipSha256": "1a14716b73f00fc8391f2708a7975c2f2c1ad4a4e91aafb6dce6546a039e9514",
   "metadataZipCrcPassed": true,
   "worksheets": ["STATE BOUNDARY", "DISTRICT BOUNDARY", "SUB DISTRICT BOUNDARY", "VILLAGE BOUNDARY"],
@@ -16,6 +17,6 @@
     "lineage": "Survey of India 1:50,000 Digital Topographical Database and boundary verification",
     "useConstraint": "Copyright; Geospatial Guidelines 2021 apply"
   },
-  "assessment": "Metadata is not the boundary data. Administrative boundaries alone do not establish precise permitted inland territory. Actual archive integrity, geometry, CRS transformation, coverage, rights and localization remain unverified.",
+  "assessment": "Metadata is not the boundary data. Targeted local searches did not locate the supplied boundary RAR; no archive bytes or member geometry were inspected. Administrative boundaries alone do not establish precise permitted inland territory. Actual archive integrity, geometry, CRS transformation, coverage, rights and localization remain unverified.",
   "map02Accepted": false
 }

@@ -6,6 +6,7 @@
   "originalPdfSha256": "b548eee5e8514e34019d0f467f46cc998d541a208d317c3389b28bf1c1bf7d40",
   "originalPdfBytes": 92638,
   "pages": 1,
+  "embeddedDigitalSignatureFields": 0,
   "entityClass": "Indian individual",
   "activities": [
     "geospatial data processing",
@@ -13,7 +14,7 @@
     "geospatial data dissemination",
     "commercial use"
   ],
-  "review": "Original PDF text inspected locally; certificate is conditional on ongoing adherence to DST guidelines. Authenticity was not independently checked against issuing portal. No personal identifiers or contact details are recorded here.",
+  "review": "Original PDF text inspected locally; certificate is conditional on ongoing adherence to DST guidelines. PDF structure has no embedded digital signature field. Authenticity was not independently checked against issuing portal. No personal identifiers or contact details are recorded here.",
   "map02Accepted": false,
   "remaining": [
     "verified Survey of India inland territory asset",
