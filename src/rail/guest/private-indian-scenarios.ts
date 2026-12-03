@@ -1,3 +1,4 @@
+import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
@@ -10,7 +11,7 @@ import { createRevenueBook } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
 import { createOperatingBook, applyOperatingEvent } from '../economy/operations';
 import { createIncentiveBook } from '../economy/incentives';
-import { createAccountingBook, applyAccountingCommand } from '../economy/accounting';
+import { createAccountingBook, applyAccountingCommand, inspectAccountingBook } from '../economy/accounting';
 import { createLicensedRouteBook, appendLicensedRouteEvent, routeFee } from '../dispatch/route-book';
 import { prepareRouteLicenceQuote } from '../dispatch/route-management';
 import { createFictionalEquityBook } from '../economy/equity';
@@ -39,7 +40,7 @@ export interface IndianScenarioChoice {
 }
 
 const DAY_S = 86400;
-export const PRIVATE_STARTER_CASH_MINOR = '100000000'; // INR 10,00,000 in paise.
+export { PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
 
 export const INDIAN_HUB_CHOICES: readonly { id: IndianHubId; name: string; zone: string; tagline: string }[] = [
   { id: 's-hwh', name: 'Howrah Junction', zone: 'Eastern Hub', tagline: 'Dense suburban & Grand Chord coal/passenger trunk' },
@@ -533,8 +534,9 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     const metres=(entry.route as {route:{distanceM:number}}).route.distanceM;
     return sum+BigInt(routeFee(routes.policy,'create',metres));
   },0n):0n;
+  const openingEnergyCost = marketView.inventory.lots.reduce((sum,lot)=>sum+BigInt(lot.originalCostMinor),0n);
   const totalOpenCash = BigInt(openCashMinor) + BigInt(starterEntry.model.purchasePriceMinor)
-    + marketView.inventory.lots.reduce((a,l)=>a+BigInt(l.originalCostMinor),0n) + sponsoredLicences;
+    + openingEnergyCost + sponsoredLicences;
   // Additional missions use the same persisted, replayed governance counters.
   // Never retrofit a new policy onto an existing authenticated save.
   const extendedMissions=[
@@ -707,6 +709,19 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
 
   const runtime = await prepareDispatch(graph, catalog, movement, dispatchConfig, lifecycle, fleetConfig);
   const opening = { demand, revenue, energy, operations, incentives, accounting, market, routes, equity, stock };
+
+  if (seededStarter) {
+    assertPrivateOpeningAccounting({
+      book: accounting,
+      view: await inspectAccountingBook(accounting, { catalog, ...opening }),
+      starterTrainId,
+      movementTrainIds: roster.map(train => train.trainId),
+      fleetTrainIds: fleetConfig.opening.map(train => train.trainId),
+      trainCostMinor: starterEntry.model.purchasePriceMinor,
+      energyCostMinor: openingEnergyCost,
+      routeFeeMinor: sponsoredLicences,
+    });
+  }
 
   const session = createGuestSession({
     runtime,
