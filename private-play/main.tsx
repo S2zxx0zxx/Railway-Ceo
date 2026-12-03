@@ -1,3 +1,4 @@
+import {PRIVATE_LONG_SAVE} from '../src/rail/offline/private-save-profile';
 import {PRIVATE_PAID_MISSIONS} from '../src/rail/progression/paid-missions';
 import {PRIVATE_FLEET_PROGRESS} from '../src/rail/progression/fleet-progress';
 import {PRIVATE_CAPEX_INDEX} from '../src/rail/economy/region-index';
@@ -33,7 +34,7 @@ const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: PrivateFarePolicyRevision; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION; loadWearRevision?: typeof BOOKING_LOAD_WEAR; paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS; fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS; capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX; dividendRevision?:typeof DIVIDEND_POLICY; stockValuationRevision?:typeof PRIVATE_MARKET_VALUATION; ipoRevision?: typeof PRIVATE_GAME_IPO.policyId; saleValuationRevision?: typeof SALE_DATE_VALUATION; wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: PrivateFarePolicyRevision; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION; loadWearRevision?: typeof BOOKING_LOAD_WEAR; longSaveRevision?:typeof PRIVATE_LONG_SAVE; paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS; fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS; capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX; dividendRevision?:typeof DIVIDEND_POLICY; stockValuationRevision?:typeof PRIVATE_MARKET_VALUATION; ipoRevision?: typeof PRIVATE_GAME_IPO.policyId; saleValuationRevision?: typeof SALE_DATE_VALUATION; wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -57,6 +58,7 @@ function loadChoice(): SavedChoice | null {
       (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
       (p.economyStart!==undefined && p.economyStart!=='starter-v2') ||
       (p.freightLoadRevision!==undefined && !isPrivateFreightLoadRevision(p.freightLoadRevision)) ||
+      (p.longSaveRevision!==undefined && p.longSaveRevision!==PRIVATE_LONG_SAVE) ||
       (p.paidMissionsRevision!==undefined && p.paidMissionsRevision!==PRIVATE_PAID_MISSIONS) ||
       (p.fleetProgressRevision!==undefined && p.fleetProgressRevision!==PRIVATE_FLEET_PROGRESS) ||
       (p.capexIndexRevision!==undefined && p.capexIndexRevision!==PRIVATE_CAPEX_INDEX) ||
@@ -74,7 +76,7 @@ function loadChoice(): SavedChoice | null {
       (p.freightCohortRevision!==undefined && p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION) ||
       (p.freightReturnRevision!==undefined && (p.freightReturnRevision!==PRIVATE_FREIGHT_RETURN_REVISION ||
         p.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION || p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))) return null;
-    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision,passengerRefundRevision:p.passengerRefundRevision,crewRestRevision:p.crewRestRevision,loadWearRevision:p.loadWearRevision,wearLinerRevision:p.wearLinerRevision,saleValuationRevision:p.saleValuationRevision,ipoRevision:p.ipoRevision,stockValuationRevision:p.stockValuationRevision,dividendRevision:p.dividendRevision,capexIndexRevision:p.capexIndexRevision,fleetProgressRevision:p.fleetProgressRevision,paidMissionsRevision:p.paidMissionsRevision,passengerDemandRevision:p.passengerDemandRevision};
+    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision,passengerRefundRevision:p.passengerRefundRevision,crewRestRevision:p.crewRestRevision,loadWearRevision:p.loadWearRevision,wearLinerRevision:p.wearLinerRevision,saleValuationRevision:p.saleValuationRevision,ipoRevision:p.ipoRevision,stockValuationRevision:p.stockValuationRevision,dividendRevision:p.dividendRevision,capexIndexRevision:p.capexIndexRevision,fleetProgressRevision:p.fleetProgressRevision,paidMissionsRevision:p.paidMissionsRevision,longSaveRevision:p.longSaveRevision,passengerDemandRevision:p.passengerDemandRevision};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});

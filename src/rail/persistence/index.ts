@@ -213,7 +213,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     return {body,seal,controller,history,lookup};
     } finally { finishProfile(); }
   }
-  const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...(body.journal.length>=limits.maxJournalEntries?{journalCheckpointRequired:true}:{}),...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
+  const viewFor=(body:SaveBody,seal:SealedRailwaySave,c:Controller,recoveryRequired=false):View=>({revision:body.revision,tag:seal.tag,snapshot:c.snapshot(),recoveryRequired,...((body.journal.length>=limits.maxJournalEntries||(body.journal.length>0&&seal.payload.length>=Math.floor(limits.maxBytes*3/4)))?{journalCheckpointRequired:true}:{}),...(clockOf(body)?{clock:structuredClone(clockOf(body)!),catchupPending:pending(c,clockOf(body)!)}:{})});
   async function load(r:Read):Promise<Loaded>{
     const finishProfile=beginRailwayProfile('persistence.load');
     try {
