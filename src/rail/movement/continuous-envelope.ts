@@ -74,9 +74,32 @@ export function continuousSpeedEnvelope(edges: readonly ContinuousEdge[]) {
     const brakeS = Number((peak - exit) * e.mass) / Number(e.brake * 1000n);
     const cruiseS = cruiseM * 1000 / Number(peak);
     return Object.freeze({
-      entryMmPerS: Number(entry), exitMmPerS: Number(exit), peakMmPerS: Number(peak),
+      distanceM: Number(e.distance), entryMmPerS: Number(entry), exitMmPerS: Number(exit), peakMmPerS: Number(peak),
       accelM, cruiseM, brakeM, accelS, cruiseS, brakeS,
       durationS: accelS + cruiseS + brakeS,
     });
   }));
+}
+
+/** Sample the same analytic profile used to obtain duration, without advancing
+ * a clock. Distance and speed stay continuous; exact endpoints snap to the
+ * already-computed values, not a separate ETA or interpolation. */
+export function sampleContinuousEdge(edge: ReturnType<typeof continuousSpeedEnvelope>[number], elapsedS: number) {
+  if (!Number.isFinite(elapsedS) || elapsedS < 0 || elapsedS > edge.durationS) {
+    throw new RangeError('RC-11 invalid elapsed profile time');
+  }
+  const distanceM = edge.distanceM;
+  if (elapsedS === edge.durationS) return { distanceM, speedMmPerS: edge.exitMmPerS };
+  const peak = edge.peakMmPerS;
+  if (elapsedS < edge.accelS) {
+    const speedMmPerS = edge.entryMmPerS + (peak - edge.entryMmPerS) * elapsedS / edge.accelS;
+    return {distanceM: (edge.entryMmPerS + speedMmPerS) * elapsedS / 2000, speedMmPerS};
+  }
+  const afterAccel = elapsedS - edge.accelS;
+  if (edge.brakeS === 0 || afterAccel <= edge.cruiseS) {
+    return {distanceM: Math.min(distanceM, edge.accelM + peak * afterAccel / 1000), speedMmPerS: peak};
+  }
+  const remainingS = edge.durationS - elapsedS;
+  const speedMmPerS = edge.exitMmPerS + (peak - edge.exitMmPerS) * Math.min(1, remainingS / edge.brakeS);
+  return {distanceM: distanceM - (edge.exitMmPerS + speedMmPerS) * remainingS / 2000, speedMmPerS};
 }

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { continuousSpeedEnvelope } from '../src/rail/movement/continuous-envelope';
+import { continuousSpeedEnvelope, sampleContinuousEdge } from '../src/rail/movement/continuous-envelope';
 import { physicsSpeedEnvelope } from '../src/rail/movement/physics-envelope';
 
 const physics = {
@@ -45,6 +45,15 @@ describe('RC-11 continuous force-bounded envelope', () => {
     expect(up.accelS).toBeGreaterThan(down.accelS);
     expect(down.brakeS).toBeGreaterThan(up.brakeS);
     expect(() => continuousSpeedEnvelope([{ ...edge, physics: {...physics, gradientPermille: -200} }])).toThrow('cannot guarantee a stop');
+  });
+  it('samples the same boundary speed and exact terminal position from the analytic envelope', () => {
+    const [a, b] = continuousSpeedEnvelope([edge, edge]);
+    expect(sampleContinuousEdge(a, 5)).toEqual({distanceM: 12.5, speedMmPerS: 5000});
+    expect(sampleContinuousEdge(a, a.durationS)).toEqual({distanceM: 1000, speedMmPerS: 25000});
+    expect(sampleContinuousEdge(b, 0)).toEqual({distanceM: 0, speedMmPerS: 25000});
+    expect(sampleContinuousEdge(b, b.durationS-5)).toEqual({distanceM: 987.5, speedMmPerS: 5000});
+    expect(sampleContinuousEdge(b, b.durationS)).toEqual({distanceM: 1000, speedMmPerS: 0});
+    expect(() => sampleContinuousEdge(b, b.durationS+0.1)).toThrow('invalid elapsed');
   });
   it('preserves distance and force bounds across 120 deterministic varying scenarios', () => {
     for(let i = 1; i <= 120; i++) {
