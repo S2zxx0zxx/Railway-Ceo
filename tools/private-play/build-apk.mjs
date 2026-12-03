@@ -37,7 +37,8 @@ const shortSha = sourceCommit.slice(0,8);
 // Never recursively erase the repo, the asset directory, or a deliverable parent.
 const contains=(a,c)=>{const r=relative(a,c);return r===''||(!isAbsolute(r)&&r!=='..'&&!r.startsWith('..'+sep));};
 for(const p of [paths.repoRoot,paths.assetsDir,bundleDir,delivDir])if(contains(workDir,p))throw Error('Unsafe Android work directory');
-const pkg = JSON.parse(await readFile(resolve(paths.repoRoot, 'package.json'), 'utf8'));
+const version=JSON.parse(await readFile(new URL('./app-version.json',import.meta.url),'utf8'));
+if(!Number.isSafeInteger(version.versionCode)||version.versionCode<2||!/^\d+\.\d+\.\d+$/.test(version.versionName)||typeof version.appName!=='string')throw Error('Invalid private Android release version');
 
 if (existsSync(workDir)) {
   await rm(workDir, { recursive: true, force: true });
@@ -49,7 +50,7 @@ await cp(bundleDir, resolve(workDir, 'www'), { recursive: true });
 
 const config = {
   appId: 'com.railwayceo.v5.play',
-  appName: 'Railway CEO V5',
+  appName: version.appName,
   webDir: 'www',
   server: {
     hostname: 'railway-private-play.localhost',
@@ -148,6 +149,11 @@ const buildEnv = {
 
 const androidDir = resolve(workDir, 'android');
 await writeFile(resolve(androidDir, 'local.properties'), `sdk.dir=${androidHome.replace(/\\/g, '/')}\n`, 'utf8');
+const appGradlePath = resolve(androidDir, 'app/build.gradle');
+const template = await readFile(appGradlePath,'utf8');
+const codeAnchor=/^([ \t]*versionCode )\d+\s*$/m,nameAnchor=/^([ \t]*versionName )"[^"]+"\s*$/m;
+if(!codeAnchor.test(template)||!nameAnchor.test(template))throw Error('Android version template anchors missing');
+await writeFile(appGradlePath,template.replace(codeAnchor,(_,lead)=>lead+version.versionCode).replace(nameAnchor,(_,lead)=>lead+JSON.stringify(version.versionName)),'utf8');
 const gradleCmd = isWin ? resolve(androidDir, 'gradlew.bat') : resolve(androidDir, 'gradlew');
 run(gradleCmd, ['assembleDebug', '--no-daemon'], androidDir, buildEnv);
 
@@ -170,13 +176,13 @@ if(!signer)throw Error('Android apksigner required');
 run(signer,['verify','--print-certs',rawApk],workDir,buildEnv);
 if(cleanSourceCommit(paths.repoRoot)!==sourceCommit)throw Error('Source changed during build');
 await mkdir(delivDir,{recursive:true});
-const outApkName=`Railway_CEO_V5_PRIVATE_PLAYABLE_${pkg.version}_${shortSha}.apk`;
+const outApkName=`Railway_CEO_V6_PRIVATE_PLAYABLE_${version.versionName}_${shortSha}.apk`;
 const outApkPath=resolve(delivDir,outApkName);
 await copyFile(rawApk,outApkPath,constants.COPYFILE_EXCL);
 const apkBytes=await readFile(outApkPath);
 const apkSha256=createHash('sha256').update(apkBytes).digest('hex');
 await writeFile(outApkPath+'.sha256',apkSha256+'  '+outApkName+'\n',{flag:'wx'});
-await writeFile(outApkPath+'.json',JSON.stringify({sourceCommit,buildId:integrity.buildId,appId:config.appId,apkSha256,apkBytes:apkBytes.length,verifiedEmbeddedFiles:expected.length,signatureVerified:true,emulatorVerified:false,productionAccepted:false},null,2)+'\n',{flag:'wx'});
+await writeFile(outApkPath+'.json',JSON.stringify({sourceCommit,buildId:integrity.buildId,versionName:version.versionName,versionCode:version.versionCode,appId:config.appId,apkSha256,apkBytes:apkBytes.length,verifiedEmbeddedFiles:expected.length,signatureVerified:true,emulatorVerified:false,productionAccepted:false},null,2)+'\n',{flag:'wx'});
 console.log('PRIVATE_APK_BUILT:',outApkPath);
 console.log('APK_SIZE_BYTES:',apkBytes.length);
 console.log('APK_SHA256:',apkSha256);

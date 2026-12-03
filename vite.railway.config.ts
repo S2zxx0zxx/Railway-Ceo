@@ -1,3 +1,4 @@
+import privateAppVersion from './tools/private-play/app-version.json';
 import { defineConfig, type Plugin } from 'vite';
 import react from '@vitejs/plugin-react';
 import { copyFile, mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
@@ -7,7 +8,7 @@ import { createHash } from 'node:crypto';
 const stress = process.env.R50_QA === '1';
 const qa = stress || process.env.R47_QA === '1';
 const privatePlay = process.env.RAILWAY_PRIVATE_PLAY === '1';
-const buildId = process.env.R47_BUILD_ID ?? (privatePlay ? 'private-play-v5' : 'development');
+const buildId = process.env.R47_BUILD_ID ?? (privatePlay ? privateAppVersion.buildId : 'development');
 if (!/^[a-z0-9-]{1,48}$/.test(buildId)) throw Error('Invalid build ID');
 const privateSourceCommit = privatePlay ? (await import('./tools/private-play/private-bundle.mjs')).cleanSourceCommit(process.cwd()) : null;
 const candidate = process.env.RAILWAY_UNSIGNED_CANDIDATE === '1';
@@ -97,7 +98,7 @@ function offline(): Plugin {
         await writeFile(
           resolve(out, 'railway.webmanifest'),
           JSON.stringify({
-            name: 'Railway CEO V5',
+            name: privateAppVersion.appName,
             short_name: 'Railway CEO',
             id: './railway-private-play',
             start_url: './',
