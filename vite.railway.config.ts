@@ -79,19 +79,14 @@ function offline(): Plugin {
         await verifyLoadingAssets(privateAssetsDir);
         const {verifyStarterAssets}=await import('./tools/private-play/starter-assets.mjs');
         await verifyStarterAssets(privateAssetsDir);
-        const artSrc = resolve(privateAssetsDir, 'art');
+        const { stagePrivateCatalogArt } = await import('./tools/private-play/catalog-art-staging');
+        await stagePrivateCatalogArt(privateAssetsDir, out);
         const brandSrc = resolve(privateAssetsDir, 'branding');
-        const artDest = resolve(out, 'railway-art');
         const brandDest = resolve(out, 'branding');
-        await mkdir(artDest, { recursive: true });
         await mkdir(brandDest, { recursive: true });
-        for (const f of await readdir(artSrc)) {
-          if (f.endsWith('.webp')) await copyFile(resolve(artSrc, f), resolve(artDest, f));
-        }
         for (const f of await readdir(brandSrc)) {
           await copyFile(resolve(brandSrc, f), resolve(brandDest, f));
         }
-        await copyFile(resolve(privateAssetsDir, 'art-manifest.json'), resolve(out, 'private-art-manifest.json'));
         await stagePrivateGeography(privateAssetsDir,out);
         await writeRailwayNotices(out);
         await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play', sourceCommit: privateSourceCommit }));
