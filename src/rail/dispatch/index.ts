@@ -1,3 +1,4 @@
+import {PRIVATE_MARKET_VALUATION,privateOperatingMultiplier} from '../economy/private-market-valuation';
 import {assessGameCreditRisk,GAME_CREDIT_RISK} from '../economy/game-credit-risk';
 import {projectTripContribution} from '../economy/trip-contribution';
 import {PRIVATE_WEAR_LINER,canFitWearLiner} from '../economy/reliability-refit';
@@ -140,13 +141,14 @@ export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
 export const SALE_DATE_VALUATION='sale-date-valuation-v1' as const;
 export const BOOKING_LOAD_WEAR='booking-load-wear-v1' as const;
 const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{
-  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;
+  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;stockValuation?:typeof PRIVATE_MARKET_VALUATION;
 }=>{
- const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,...base}=record(v,p);
+ const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,stockValuation,...base}=record(v,p);
  // Exact decode rejects any other keys; absent policy bytes are unchanged.
  return {...legacyActualSettlement(base,p),...(passengerRefunds===undefined?{}:{passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])(passengerRefunds,p+'.passengerRefunds')}),
    ...(crewRestS===undefined?{}:{crewRestS:positive(crewRestS,p+'.crewRestS')}),
    ...(wearLoad===undefined?{}:{wearLoad:enumeration([BOOKING_LOAD_WEAR])(wearLoad,p+'.wearLoad')}),
+   ...(stockValuation===undefined?{}:{stockValuation:enumeration([PRIVATE_MARKET_VALUATION])(stockValuation,p+'.stockValuation')}),
    ...(saleValuation===undefined?{}:{saleValuation:enumeration([SALE_DATE_VALUATION])(saleValuation,p+'.saleValuation')}),
    ...(wearLiner===undefined?{}:{wearLiner:enumeration([PRIVATE_WEAR_LINER.id])(wearLiner,p+'.wearLiner')})};
 };
@@ -295,6 +297,9 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   function opening(v:unknown):Opening{
     const b=openingDecoder(v),revenue=decodeRevenueBook(b.revenue,b.demand),incentives=decodeIncentiveBook(b.incentives,b.demand,revenue);
     checkMarketEnergyMatch(b.market,b.energy);
+    if(life?.actualSettlement?.stockValuation===PRIVATE_MARKET_VALUATION){
+      if(b.stock?.policy.id!==PRIVATE_MARKET_VALUATION||b.stock.policy.companyId!==cfg.governance.companyId||b.equity?.policy.companyId!==cfg.governance.companyId)fail('private stock policy identity mismatch');
+    }
     return {...b,revenue,incentives};
   }
   type ActiveCrewSlot={tripId:string;atSimS:number;endSimS:number};
@@ -1002,6 +1007,26 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       unpaidPayrollMinor:a.balanceSheet.payrollPayableMinor??'0',recentOperatingMarginMinor,
     })};
   }
+  function stockMarket(s:DispatchState,a:Awaited<ReturnType<typeof inspectAccountingBook>>,recentOperatingMarginMinor:string|null){
+    if(!s.stock||!s.equity)return null;
+    const stock=inspectFictionalStockBook(s.stock),book=inspectFictionalEquityBook(s.equity),p=s.equity.policy;
+    const dynamic=life?.actualSettlement?.stockValuation===PRIVATE_MARKET_VALUATION;
+    const multiplierBps=dynamic?privateOperatingMultiplier(stock.multiplierBps,s.stock.policy.minMultiplierBps,
+      s.stock.policy.maxMultiplierBps,recentOperatingMarginMinor??'0',a.balanceSheet.totalAssetsMinor):stock.multiplierBps;
+    const equity=BigInt(a.equityMinor),shares=BigInt(book.shares.issued),net=equity>0n?equity:0n;
+    const price=net*BigInt(multiplierBps)/(10000n*shares);
+    const inBand=price>=BigInt(p.minTradePriceMinor)&&price<=BigInt(p.maxTradePriceMinor);
+    const limits=book.npcBudgets.map(n=>{
+      const held=book.shares.holdings.find(h=>h.ownerId===n.ownerId)?.shares??0;
+      const sellers=book.shares.issued-p.founderShares-held;
+      const affordable=price>0n?BigInt(n.availableMinor)/price:0n;
+      return {ownerId:n.ownerId,availableMinor:n.availableMinor,heldShares:held,
+        maxBuyShares:inBand?Number(affordable<BigInt(sellers)?affordable:BigInt(sellers)):0};
+    });
+    return {policyId:s.stock.policy.id,stockRevision:stock.revision,multiplierBps,bookPerShareMinor:String(equity/shares),
+      indicativePriceMinor:String(price),tradePriceMinor:inBand?String(price):null,
+      circulatingNpcShares:book.shares.issued-p.founderShares,limits};
+  }
   async function runFinance(s:DispatchState,q:ReturnType<typeof financeCommand>,at:number){
     if(!life)fail('financial lifecycle not configured');
     const {g,a,due}=await financialBoundary(s);
@@ -1117,9 +1142,11 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(action.type==='ipo-issue'&&!basis.eligibility.eligible)fail(basis.eligibility.code+': '+basis.eligibility.reason);
       if(g.stage!=='HEALTHY')fail('equity action requires healthy company');
       const eqBook=next.equity??fail('fictional equity not configured');
-      const stockBook=next.stock?inspectFictionalStockBook(next.stock):null;
+      const marketMargin=life?.actualSettlement?.stockValuation===PRIVATE_MARKET_VALUATION&&basis.recentOperatingMarginMinor===null&&at>s.accounting.startSimS
+        ?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(s.accounting.startSimS,at-7*86400),endSimS:at}):null;
+      const stockBook=stockMarket(next,a,marketMargin?String(BigInt(marketMargin.revenueMinor)-BigInt(marketMargin.operatingCostsMinor)):basis.recentOperatingMarginMinor);
       const acctHash=await accountingSnapshotHash(next.accounting,src(next));
-      const equityBasis={accountingRevision:next.accounting.revision,accountingSha256:acctHash,bookEquityMinor:a.equityMinor,payoffEquityMinor:basis.payoffEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,overdueLoans:basis.defaultedLoans,stockRevision:stockBook?.revision??0,multiplierBps:stockBook?.multiplierBps??10000};
+      const equityBasis={accountingRevision:next.accounting.revision,accountingSha256:acctHash,bookEquityMinor:a.equityMinor,payoffEquityMinor:basis.payoffEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,overdueLoans:basis.defaultedLoans,stockRevision:stockBook?.stockRevision??0,multiplierBps:stockBook?.multiplierBps??10000};
       const eqEvent=action.type==='ipo-issue'?{type:'issue' as const,eventId:aid,atSimS:at,buyerId:action.buyerId,shares:action.shares,basis:equityBasis}:{type:'trade' as const,eventId:aid,atSimS:at,buyerId:action.buyerId,sellerId:action.sellerId,shares:action.shares,basis:equityBasis};
       const equity=appendFictionalEquityEvent(eqBook,eqBook.revision,eqEvent);
       next={...next,equity};
@@ -1751,7 +1778,9 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const out=await scheduler.advance(queued,current.simTimeS,1);if(!out.complete)fail('finance event budget exhausted');
         const snapshot=await verify(await syncBoundary(out.snapshot)),s=snapshot.state;
         const after=await inspectAccountingBook(s.accounting,src(s)),market=s.market?inspectEnergyMarket(s.market):null;
-        const result=freeze({commandId:q.commandId,accountingCommandId:aid,action:q.action,atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'||q.action.type==='repay-due'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
+        const equityReceipt=q.action.type==='ipo-issue'||q.action.type==='ipo-trade'
+          ?(s.equity&&inspectFictionalEquityBook(s.equity).receipts.find(r=>r.eventId===aid))??fail('missing equity receipt'):undefined;
+        const result=freeze({commandId:q.commandId,accountingCommandId:aid,action:q.action,...(equityReceipt?{equityReceipt}:{}),atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'||q.action.type==='repay-due'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
         current=snapshot;return freeze({snapshot,result});
       });
     }
@@ -1786,9 +1815,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         nearDebtServiceMinor:String(dueAt(inspectLoanServicingAt(accounting.liquidity,end+Math.min(GAME_CREDIT_RISK.windowS,Number.MAX_SAFE_INTEGER-end)))),
         revenueMinor:period?.revenueMinor??'0',operatingCostsMinor:period?.operatingCostsMinor??'0'});
       const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
+      const stock=stockMarket(s,accounting,period?String(BigInt(period.revenueMinor)-BigInt(period.operatingCostsMinor)):null);
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,stock,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);

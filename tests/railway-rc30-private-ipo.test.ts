@@ -1,3 +1,4 @@
+import {privateOperatingMultiplier} from '../src/rail/economy/private-market-valuation';
 import {expect,it} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {rebuildRailwayRuntime} from '../src/rail/offline/runtime';
@@ -57,5 +58,24 @@ it('rejects mutated game policy and issues only after actual qualifying commerci
   expect(after.accounting.accountingProfitMinor).toBe(before.accounting.accountingProfitMinor);
   const restored=await runtime.open(JSON.parse(JSON.stringify(result.snapshot)));
   expect((await restored.inspectFinance()).equity).toEqual(after.equity);
+  await a.finance({commandId:'rc31-primary-float',action:{...issue.action,shares:5000}},sum());
+  const floated=await a.inspectFinance(),market=floated.stock!;
+  expect(market).toMatchObject({circulatingNpcShares:5100,tradePriceMinor:expect.any(String)});
+  expect(market.indicativePriceMinor).not.toBe(market.bookPerShareMinor);
+  const transfer={commandId:'rc31-npc-trade',action:{type:'ipo-trade',buyerId:'npc-deccan-capital',sellerId:'npc-bharat-infra',shares:10}};
+  await expect(a.finance({...transfer,action:{...transfer.action,buyerId:transfer.action.sellerId}},sum())).rejects.toThrow('self trade');
+  const traded=await a.finance(transfer,sum()),closed=await a.inspectFinance();
+  expect(traded.result.equityReceipt).toMatchObject({priceMinor:market.tradePriceMinor,companyContributionMinor:'0'});
+  expect(traded.result.cashAfterMinor).toBe(traded.result.cashBeforeMinor);
+  expect(closed.stock?.tradePriceMinor).toBe(market.tradePriceMinor);
+  expect(closed.equity?.companyContributionsMinor).toBe(floated.equity?.companyContributionsMinor);
+  expect(closed.equity?.shares.holdings).toContainEqual({ownerId:'npc-deccan-capital',shares:10});
+  expect((await (await runtime.open(JSON.parse(JSON.stringify(traded.snapshot)))).inspectFinance()).equity).toEqual(closed.equity);
  }finally{s.session.close();}
 },30000);
+
+it('bounds calibrated operating valuation without a trade-driven pump',()=>{
+ expect(privateOperatingMultiplier(10000,5000,30000,'900000','100')).toBe(11500);
+ expect(privateOperatingMultiplier(10000,5000,30000,'-900000','100')).toBe(8500);
+ expect(privateOperatingMultiplier(10000,9900,10050,'900000','100')).toBe(10050);
+});
