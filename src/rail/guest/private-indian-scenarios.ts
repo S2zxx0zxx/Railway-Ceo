@@ -550,7 +550,15 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   });
 
   // Subsidies & ticket inspection programs
-  const firstCorridor = CORRIDOR_SPECS.find(c => c.stops[0] === choice.baseStationId && !c.freight) ?? CORRIDOR_SPECS[0];
+  // Compatibility boundary: historically an impossible first corridor could
+  // produce no opening route. Preserve those signed recipes; select only after
+  // authoritative routing succeeds for versioned, newly created companies.
+  const validatedOpening=choice.farePolicyRevision===PRIVATE_TARIFF_FARE_POLICY_REVISION;
+  const hasStarterTemplate=(id:string)=>configTemplates.some(t=>t.id===id+'--'+choice.starterModelId);
+  const starterCorridor=CORRIDOR_SPECS.find(c=>c.stops[0]===choice.baseStationId&&!c.freight&&
+    (!validatedOpening||hasStarterTemplate(c.id)));
+  if(validatedOpening&&!starterCorridor)throw Error('No validated first service for the selected hub and starter');
+  const firstCorridor=starterCorridor??CORRIDOR_SPECS[0];
   const incentives = createIncentiveBook({
     seed,
     programs: isEasy
@@ -604,7 +612,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   let routes = createLicensedRouteBook(routePolicy);
 
   const firstTmplId = `${firstCorridor.id}--${choice.starterModelId}`;
-  const returnCorridor = CORRIDOR_SPECS.find(c => !c.freight && c.stops[0] === firstCorridor.stops[firstCorridor.stops.length - 1] && c.stops[c.stops.length - 1] === firstCorridor.stops[0]);
+  const returnCorridor = CORRIDOR_SPECS.find(c => !c.freight && c.stops[0] === firstCorridor.stops[firstCorridor.stops.length - 1] && c.stops[c.stops.length - 1] === firstCorridor.stops[0] && (!validatedOpening||hasStarterTemplate(c.id)));
   const openCorridors = [firstCorridor, ...(returnCorridor ? [returnCorridor] : [])];
   // A new company starts with 10 lakh spendable cash *after* the sponsored
   // starter rolling stock, stored energy and route licences are journalled.

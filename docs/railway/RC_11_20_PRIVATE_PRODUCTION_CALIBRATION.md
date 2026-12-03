@@ -122,3 +122,16 @@ It does not change mass/volume caps or interpret these amounts as measured
 trip weight. Route competition, pooled booking and stock depletion still bound
 actual loaded quantities. The old policy is reconstructed unchanged when
 reopening existing companies.
+
+### Starter service selection
+
+The exact default opening matrix exposed Bengaluru diesel selecting a
+catalogue candidate that the routing authority had rejected. The newest
+recipe picks the first locally originated passenger template actually
+accepted for the starter out of the existing corridor list, and sponsors a
+compatible return if present. Bengaluru diesel now starts on the existing
+Bengaluru–Pune branch and not the unavailable Bengaluru–Nagpur path. The
+regression checks all 4 hubs × 2 starters × 2 modes, ₹10 lakh and a single
+train, licensed assignment, worker reconstruction, paid energy, a balanced
+ledger and replay-safe terminal settlement. Earlier versions keep their
+historical recipe rather than mutating authenticated opening ledgers.
