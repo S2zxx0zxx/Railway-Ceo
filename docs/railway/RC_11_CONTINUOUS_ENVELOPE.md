@@ -45,3 +45,30 @@ combined delay: the peak is 7.807 m/s, compared with 10 m/s previously. A 60 m
 station approach also caps incoming speed on the prior edge at 7.041 m/s.
 Tests check the sampled response interval and work/energy conservation. This
 option is not enabled by any default scenario or default save format.
+
+### Linear-force response policy
+
+Using `brakeResponse.mode: 'linear-force-v1'` explicitly opts in to
+progressive net service force. After reaction time passes at held speed, net
+deceleration grows from zero to the established bound `b` over `T` seconds.
+During build-up, `v(t)=v₀−bt²/(2T)` and `s(t)=v₀t−bt³/(6T)`. If a stop or
+junction cap is reached early, `t=√(2T(v₀−v_exit)/b)`. Otherwise the trajectory
+continues with established braking after the ramp. The search compares exact
+integer/rational distances (squared for partial ramps) before choosing whole
+mm/s, and sampling uses the piecewise closed-form trajectory. The same safe
+hold condition applies before and at engagement. It is a simulation
+controller model, not signal clearance or inferred brake test data.
+
+Wheel force is computed from that same velocity and inertia:
+`F_wheel=m_eff·dv/dt+A+Bv+Cv²+F_curve+mg·sin(θ)`. The ramp uses polynomial
+integration with sign-separated traction/braking; existing linear phases keep
+their original path. The diesel adapter integrates the load × BSFC polynomial
+over supplied power knots, and electric recovery clips exact ramp energy against
+generator, grid and storage limits. Neither route replans nor the electricity
+ledger infer permission to use rejected energy. Tests independently check
+the full/partial ramp distances, delayed position and speed, work balance,
+variable-phase fuel, and electrical conservation.
+
+Without the explicit mode, the previously accepted conservative hold behavior
+and profile shape remain unchanged. No fictional production calibration,
+default activation, or cross-edge brake-pressure state is introduced.

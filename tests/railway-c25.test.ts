@@ -382,3 +382,14 @@ describe('RC19 volume-constrained freight through authoritative dispatch',()=>{
   await expect(fixture({template:{freightLoad:{...load,bulkDensityGPerM3:0}}})).rejects.toThrow('bulkDensityGPerM3');
  });
 });
+
+
+describe('RC14 commercial management projection',()=>{
+ it('exposes next open on the same simulation clock in the management view for configured fleet',async()=>{
+  const timetable={anchorSimS:10,intervalS:100,openDurationS:10};
+  const {authority:a}=await fixture({physics:true,template:{timetable}});
+  expect((await a.inspectManagement()).templates[0].timetable).toEqual({open:false,nextOpenSimS:10,closesAtSimS:null});
+  await a.advance(10,20,a.snapshot().checksum);
+  expect((await a.inspectManagement()).templates[0].timetable).toEqual({open:true,nextOpenSimS:110,closesAtSimS:20});
+ });
+});

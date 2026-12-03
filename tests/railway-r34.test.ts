@@ -136,3 +136,52 @@ describe('RC14 aggregate dispatch capacity preview',()=>{
   expect(a.snapshot()).toBe(before);
  });
 });
+
+
+describe('RC14 commercial dispatch timetable',()=>{
+ const timetable={anchorSimS:10,intervalS:100,openDurationS:10};
+ const input={quoteId:'q1',trainId:'t1',templateId:'service-template'};
+ it('gates real execution without blocking quotes; opens inclusively and closes exclusively',async()=>{
+  const {authority:a,runtime,catalog}=await fixture({template:{timetable}});
+  const opening=a.snapshot(),pre=JSON.stringify(opening);
+  expect(await a.previewDispatchReservation(input,opening.checksum)).toEqual({available:false,timetable:{open:false,nextOpenSimS:10,closesAtSimS:null}});
+  await quote(a);
+  await expect(dispatch(a)).rejects.toThrow('TIMETABLE_CLOSED nextOpenSimS=10');
+  unchanged(a,pre);
+  await a.advance(10,20,a.snapshot().checksum);
+  expect(await a.previewDispatchReservation(input,a.snapshot().checksum)).toEqual({available:true,timetable:{open:true,nextOpenSimS:110,closesAtSimS:20}});
+  const dispatched=await dispatch(a);
+  expect(dispatched.receipt.atSimS).toBe(10);
+  expect(dispatched.snapshot.state.movement.trips[0]).toMatchObject({phaseIndex:0,departureSimS:10});
+  expect((await financial(a,catalog)).liquidityView.reservedCashMinor).toBe('500');
+  const resumed=await runtime.open(copy(dispatched.snapshot));
+  expect((await dispatch(resumed)).replayed).toBe(true);
+  await resumed.advance(20,20,resumed.snapshot().checksum);
+  const other={...input,quoteId:'q2',trainId:'t2'};
+  expect(await resumed.previewDispatchReservation(other,resumed.snapshot().checksum)).toEqual({available:false,timetable:{open:false,nextOpenSimS:110,closesAtSimS:null}});
+ });
+ it('does not grant track capacity in an open window; clears on a later recurring window',async()=>{
+  const {authority:a}=await fixture({capacity:1,template:{timetable}});
+  await a.advance(10,20,a.snapshot().checksum);
+  await quote(a);
+  await dispatch(a);
+  const other={...input,quoteId:'q2',trainId:'t2'};
+  await a.advance(110,20,a.snapshot().checksum); // previous train still occupies [10,120)
+  expect(await a.previewDispatchReservation(other,a.snapshot().checksum)).toMatchObject({available:false,conflict:{resourceId:'block'},timetable:{open:true,nextOpenSimS:210,closesAtSimS:120}});
+  await quote(a,'q2','t2');
+  const occupied=JSON.stringify(a.snapshot());
+  await expect(dispatch(a,'c2','q2')).rejects.toThrow('capacity');
+  unchanged(a,occupied);
+  await a.advance(210,20,a.snapshot().checksum);
+  await quote(a,'q3','t2');
+  expect((await dispatch(a,'c3','q3')).receipt.atSimS).toBe(210);
+ });
+ it('rejects malformed policies and does not reinterpret legacy scenario credentials',async()=>{
+  await expect(fixture({template:{timetable:{...timetable,openDurationS:101}}})).rejects.toThrow('exceeds timetable interval');
+  const {authority:a,runtime}=await fixture({template:{timetable}});
+  const old=await fixture();
+  await expect(runtime.open(copy(old.authority.snapshot()))).rejects.toThrow('version mismatch');
+  expect(await old.authority.previewDispatchReservation(input,old.authority.snapshot().checksum)).toEqual({available:true});
+  await expect(a.previewDispatchReservation(input,old.authority.snapshot().checksum)).rejects.toThrow('STALE_SNAPSHOT');
+ });
+});

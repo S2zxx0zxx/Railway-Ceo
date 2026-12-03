@@ -1,5 +1,5 @@
-import { integer } from '../../domain/units';
-import { object } from '../../domain/validation';
+import { integer, MAX_INTEGER } from '../../domain/units';
+import { object, refine } from '../../domain/validation';
 
 /** Search uses simulation seconds on the authority's existing timeline. All
  * numbers are configured scheduling policy, never inferred railway headways. */
@@ -48,4 +48,27 @@ export async function findTimetableDeparture(
     return Object.freeze({status:'PROBE_LIMIT', probes, nextSimS:Number(slot), lastConflict});
   }
   return Object.freeze({status:'NO_SLOT', probes, lastConflict});
+}
+
+
+/** Optional game-service policy: half-open, recurring dispatch windows on
+ * the simulation clock. It sets no real-world railway headway and books no
+ * financial, staffing or capacity commitments outside a current window. */
+export const decodeDispatchTimetable = refine(object({
+  anchorSimS: integer,
+  intervalS: (v,p) => integer(v,p,1),
+  openDurationS: (v,p) => integer(v,p,1),
+}),p=>p.openDurationS<=p.intervalS,'dispatch window exceeds timetable interval');
+
+export function projectDispatchTimetable(policy:ReturnType<typeof decodeDispatchTimetable>, nowInput:unknown) {
+  const now=BigInt(integer(nowInput,'simTimeS')),anchor=BigInt(policy.anchorSimS);
+  const future=(when:bigint)=>when<=BigInt(MAX_INTEGER)?Number(when):null;
+  if(now<anchor)return Object.freeze({open:false,nextOpenSimS:policy.anchorSimS,closesAtSimS:null});
+  const interval=BigInt(policy.intervalS),offset=(now-anchor)%interval;
+  if(policy.openDurationS===policy.intervalS){
+    return Object.freeze({open:true,nextOpenSimS:null,closesAtSimS:null});
+  }
+  const start=now-offset,nextOpenSimS=future(start+interval);
+  const close=start+BigInt(policy.openDurationS),open=now<close;
+  return Object.freeze({open,nextOpenSimS,closesAtSimS:open?future(close):null});
 }

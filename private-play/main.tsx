@@ -1,3 +1,5 @@
+import {PRIVATE_FARE_POLICY_REVISION} from '../src/rail/guest/private-fare-policy';
+import {PRIVATE_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GuestSession } from '../src/rail/guest';
@@ -8,7 +10,7 @@ import {
   createIndianPlayableScenario, INDIAN_HUB_CHOICES, INDIAN_STARTER_CHOICES,
   type IndianDifficulty, type IndianHubId, type IndianStarterModelId,
 } from '../src/rail/guest/private-indian-scenarios';
-import { PRIVATE_FREIGHT_LOAD_REVISION, PRIVATE_FREIGHT_COHORT_REVISION } from '../src/rail/guest/private-freight-load-policy';
+import { isPrivateFreightLoadRevision, PRIVATE_SHARED_FREIGHT_LOAD_REVISION, PRIVATE_FREIGHT_COHORT_REVISION, PRIVATE_FREIGHT_RETURN_REVISION, type PrivateFreightLoadRevision } from '../src/rail/guest/private-freight-load-policy';
 import { PrivateArtManifestContext } from '../src/ui/railway/ModelArtwork';
 import { CompanySetupScreen, type CompanyDraft, type CompanySetup } from './CompanySetupScreen';
 import { SUPPORTED_COUNTRY, startupEntry } from './company-setup-model.mjs';
@@ -22,7 +24,7 @@ const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: typeof PRIVATE_FREIGHT_LOAD_REVISION; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION;
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: typeof PRIVATE_FARE_POLICY_REVISION;
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -45,9 +47,13 @@ function loadChoice(): SavedChoice | null {
       !INDIAN_STARTER_CHOICES.some(s=>s.modelId===p.starterModelId) ||
       (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
       (p.economyStart!==undefined && p.economyStart!=='starter-v2') ||
-      (p.freightLoadRevision!==undefined && p.freightLoadRevision!==PRIVATE_FREIGHT_LOAD_REVISION) ||
-      (p.freightCohortRevision!==undefined && p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION)) return null;
-    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision};
+      (p.freightLoadRevision!==undefined && !isPrivateFreightLoadRevision(p.freightLoadRevision)) ||
+      (p.farePolicyRevision!==undefined && p.farePolicyRevision!==PRIVATE_FARE_POLICY_REVISION) ||
+      (p.tractionRevision!==undefined && p.tractionRevision!==PRIVATE_TRACTION_REVISION) ||
+      (p.freightCohortRevision!==undefined && p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION) ||
+      (p.freightReturnRevision!==undefined && (p.freightReturnRevision!==PRIVATE_FREIGHT_RETURN_REVISION ||
+        p.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION || p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))) return null;
+    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
@@ -131,7 +137,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       let choiceWritten=false;
       let oldRaw:string|null=null;
       try {
-        const choice:SavedChoice={...NEW_PRIVATE_MARKET_CHOICE,...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2',freightLoadRevision:PRIVATE_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION};
+        const choice:SavedChoice={...NEW_PRIVATE_MARKET_CHOICE,...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2',freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,farePolicyRevision:PRIVATE_FARE_POLICY_REVISION};
         sc=await build(choice);
         if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
         // Keep the configuration available before durable initialization, as required by legacy saves.

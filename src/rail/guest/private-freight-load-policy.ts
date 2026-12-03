@@ -3,7 +3,12 @@ import { digest } from '../routing';
 
 /** This revision stays immutable: old private saves reconstruct their original recipe. */
 export const PRIVATE_FREIGHT_LOAD_REVISION = 'bulk-v1' as const;
+export const PRIVATE_SHARED_FREIGHT_LOAD_REVISION = 'bulk-od-v2' as const;
+export type PrivateFreightLoadRevision=typeof PRIVATE_FREIGHT_LOAD_REVISION|typeof PRIVATE_SHARED_FREIGHT_LOAD_REVISION;
+export const isPrivateFreightLoadRevision=(revision:unknown):revision is PrivateFreightLoadRevision=>
+  revision===PRIVATE_FREIGHT_LOAD_REVISION||revision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION;
 export const PRIVATE_FREIGHT_COHORT_REVISION = 'industrial-cohorts-v1' as const;
+export const PRIVATE_FREIGHT_RETURN_REVISION = 'container-returns-v1' as const;
 
 const volumeByModelId = Object.freeze({
   'rc-fl-01': 2_100_000,
@@ -19,6 +24,11 @@ const cargoByCorridor = Object.freeze({
   'tata-bsp-steel':steel,
   'csmt-ngp-freight':container,
   'ngp-sbc-freight':container,
+});
+// Separate registry: never mutate the existing bulk-v1 policy seal.
+const returnCargoByCorridor = Object.freeze({
+  'ngp-csmt-freight':container,
+  'sbc-ngp-freight':container,
 });
 export const PRIVATE_FREIGHT_LOAD_POLICY_V1 = Object.freeze({
   id:'railway.private-homogeneous-freight.v1',
@@ -36,6 +46,46 @@ export async function preparePrivateFreightLoads() {
     const load = dedicatedFreight ? cargoByCorridor[corridorId as keyof typeof cargoByCorridor] : parcels;
     return decodeFreightLoad({
       schemaVersion:1, ...load, usableVolumeL:volumeByModelId[modelId as keyof typeof volumeByModelId],
+      evidence:{classification:PRIVATE_FREIGHT_LOAD_POLICY_V1.classification,sourceSha256},
+    });
+  };
+}
+
+
+/** One authoritative commodity for one directed OD stock. An overlapping
+ * passenger/freight service hauls the very same commodity, using its own
+ * vehicle volume, not a lighter substitute to which the stock was never
+ * calibrated. Inputs are the trusted, authored dedicated corridor registry. */
+export async function prepareSharedPrivateFreightLoads(
+  corridors:readonly Readonly<{id:string;origin:string;destination:string}>[],
+){
+  const authorities=corridors.map(c=>{
+    const cargo=Object.hasOwn(cargoByCorridor,c.id)?cargoByCorridor[c.id as keyof typeof cargoByCorridor]:
+      Object.hasOwn(returnCargoByCorridor,c.id)?returnCargoByCorridor[c.id as keyof typeof returnCargoByCorridor]:null;
+    if(!cargo)throw Error('Missing trusted freight commodity for corridor '+c.id);
+    if(c.origin===c.destination)throw Error('Industrial freight origin and destination match');
+    return {...c,...cargo};
+  }).sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
+  const byRoute=new Map<string,typeof authorities[number]>(),byOD=new Map<string,typeof authorities[number]>();
+  const key=(origin:string,destination:string)=>JSON.stringify([origin,destination]);
+  for(const row of authorities){
+    if(byRoute.has(row.id))throw Error('Duplicate industrial corridor '+row.id);
+    const od=key(row.origin,row.destination),other=byOD.get(od);
+    if(other&&(row.commodityId!==other.commodityId||row.bulkDensityGPerM3!==other.bulkDensityGPerM3))
+      throw Error('Conflicting industrial commodity authorities for directed OD '+od);
+    byRoute.set(row.id,row);
+    byOD.set(od,row);
+  }
+  const sourceSha256=await digest({id:'railway.private-shared-od-freight.v2',authorities,
+    prior:PRIVATE_FREIGHT_LOAD_POLICY_V1});
+  return (modelId:string,corridorId:string,dedicatedFreight:boolean,origin:string,destination:string)=>{
+    if(!Object.hasOwn(volumeByModelId,modelId))throw Error('Missing trusted freight volume for model '+modelId);
+    const od=key(origin,destination),configured=byRoute.get(corridorId);
+    if(dedicatedFreight&&(!configured||key(configured.origin,configured.destination)!==od))
+      throw Error('Industrial route does not match trusted directed OD '+corridorId);
+    const {commodityId,bulkDensityGPerM3}=byOD.get(od)??parcels;
+    return decodeFreightLoad({
+      schemaVersion:1,commodityId,bulkDensityGPerM3,usableVolumeL:volumeByModelId[modelId as keyof typeof volumeByModelId],
       evidence:{classification:PRIVATE_FREIGHT_LOAD_POLICY_V1.classification,sourceSha256},
     });
   };

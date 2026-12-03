@@ -1,8 +1,16 @@
 import { integer } from '../../domain/units';
 import { continuousSpeedEnvelope, type ContinuousEdge } from './continuous-envelope';
 
+import { evaluateRamp, multiplyRamp, rampCrossings, rampExtremes, rampMean, subRamp } from './ramp-polynomial';
+
 type Profile = ReturnType<typeof continuousSpeedEnvelope>[number];
 type Phase = 'accelerate' | 'cruise' | 'brake';
+type WheelPart = Readonly<{
+  phase:Phase;durationS:number;distanceM:number;entryMps:number;exitMps:number;
+  tractionJ:number;brakingJ:number;tractionPowerLowerW:number;tractionPowerUpperW:number;
+  tractionForce:Readonly<{baseN:number;linearNPerMps:number;quadraticNPerMpsSquared:number}>;
+  powerPolynomialW?:readonly number[];
+}>;
 
 function fail(message: string): never {
   throw new RangeError('RC-15/16 motion work: ' + message);
@@ -31,14 +39,34 @@ export function continuousWheelWorkForVerifiedProfile(edge: ContinuousEdge, prof
   const resistanceAtZero = p.davisA_N + p.curveResistanceN + gradeForce;
   const B = p.davisB_NPerMps, C = p.davisC_NPerMpsSquared;
   const peak = profile.peakMmPerS / 1000;
+  const ramp=profile.brakeRamp, rampExit=ramp ? ramp.exitMmPerS/1000 : peak;
   const phases: readonly (readonly [Phase, number, number, number])[] = [
     ['accelerate', profile.entryMmPerS / 1000, peak, profile.accelS],
     ['cruise', peak, peak, profile.cruiseS],
-    ['brake', peak, profile.exitMmPerS / 1000, profile.brakeS],
+    ['brake', rampExit, profile.exitMmPerS / 1000, profile.brakeS-(ramp?.durationS??0)],
   ];
 
-  const parts = phases.flatMap(([phase, fromMps, toMps, durationS]) => {
-    if (durationS === 0) return [];
+  const parts = phases.flatMap<WheelPart>(([phase, fromMps, toMps, durationS]) => {
+    const progressive = phase==='brake'&&ramp ? (() => {
+      // v(x)=v0-dv*x² and F(x)=a+b*v+c*v²+m*dv/dt.
+      const dv=peak-rampExit, speed=[peak,0,-dv], square=multiplyRamp(speed,speed);
+      const force=square.map((y,i)=>C*y+B*(speed[i]??0)+(i===0?resistanceAtZero:i===1?-2*mass*dv/ramp.durationS:0));
+      const power=multiplyRamp(speed,force);
+      const nodes=[0,...rampCrossings(force,0),1];
+      return nodes.slice(1).map((end,j)=>{
+        const start=nodes[j], durationS=ramp.durationS*(end-start);
+        const powerPolynomialW=Object.freeze(subRamp(power,start,end));
+        const workJ=finite(durationS*rampMean(powerPolynomialW),'progressive wheel work');
+        const {low,high}=rampExtremes(powerPolynomialW);
+        return Object.freeze({
+          phase,durationS,distanceM:durationS*rampMean(speed,start,end),entryMps:evaluateRamp(speed,start),exitMps:evaluateRamp(speed,end),
+          tractionJ:Math.max(0,workJ),brakingJ:Math.max(0,-workJ),
+          tractionPowerLowerW:Math.max(0,low),tractionPowerUpperW:Math.max(0,high),
+          tractionForce:Object.freeze({baseN:resistanceAtZero,linearNPerMps:B,quadraticNPerMpsSquared:C}),powerPolynomialW,
+        });
+      });
+    })() : [];
+    if (durationS === 0) return progressive;
     if (durationS < 0 || !Number.isFinite(durationS)) fail('invalid phase duration');
     const inertialForce = mass * ((toMps - fromMps) / durationS);
     const base = finite(resistanceAtZero + inertialForce, 'wheel demand');
@@ -59,7 +87,7 @@ export function continuousWheelWorkForVerifiedProfile(edge: ContinuousEdge, prof
       if (zero > 0 && zero < 1) breaks.splice(1, 0, zero);
     }
 
-    return breaks.slice(1).map((end, i) => {
+    return [...progressive,...breaks.slice(1).map((end, i) => {
       const start = breaks[i];
       const t = durationS * (end - start);
       const v0 = speed(start), v1 = speed(end), sum = v0 + v1;
@@ -79,7 +107,7 @@ export function continuousWheelWorkForVerifiedProfile(edge: ContinuousEdge, prof
         tractionPowerLowerW: Math.min(w0, w1), tractionPowerUpperW: Math.max(w0, w1),
         tractionForce: Object.freeze({baseN: base, linearNPerMps: B, quadraticNPerMpsSquared: C}),
       });
-    });
+    })];
   });
   const tractionJ = finite(parts.reduce((sum, part) => sum + part.tractionJ, 0), 'traction work');
   const brakingJ = finite(parts.reduce((sum, part) => sum + part.brakingJ, 0), 'braking work');
@@ -183,6 +211,29 @@ export function continuousDieselConsumption(wheels: readonly MechanicalWork[], p
   };
   let loadedS = 0, idleS = 0, offS = 0;
   for (const w of wheels) for (const part of w.parts) {
+    if (part.powerPolynomialW) {
+      const p = part.tractionJ>0 ? part.powerPolynomialW.map((x,i)=>x/efficiency+(i===0?aux:0)) : [aux];
+      const powerBounds=rampExtremes(p);
+      const lo=Math.max(aux,powerBounds.low), hi=Math.max(aux,powerBounds.high);
+      if (hi===0) {
+        if(policy.zeroShaftMode==='idle'){idleS+=part.durationS;addMass(part.durationS*(idleRate/3600));}
+        else offS+=part.durationS;
+        continue;
+      }
+      if (lo<knots[0].power||hi>knots[knots.length-1].power)fail('shaft load outside calibrated BSFC knots');
+      const nodes=[0,...knots.flatMap(k=>rampCrossings(p,k.power)),1].sort((a,b)=>a-b);
+      loadedS+=part.durationS;
+      for(let j=1;j<nodes.length;j++){
+        const a=nodes[j-1],b=nodes[j],power=evaluateRamp(p,(a+b)/2);
+        const i=knots.findIndex((k,i)=>i>0&&power<=k.power);
+        if(i<1)fail('uncovered progressive shaft load');
+        const lower=knots[i-1],upper=knots[i],slope=(upper.bsfc-lower.bsfc)/(upper.power-lower.power);
+        const elapsed=part.durationS*(b-a), local=subRamp(p,a,b);
+        const rate=local.map((x,k)=>k===0?lower.bsfc+(x-lower.power)*slope:x*slope);
+        addMass(rampMean(multiplyRamp(local,rate))*elapsed/3600000);
+      }
+      continue;
+    }
     const lo = Math.min(part.entryMps, part.exitMps), hi = Math.max(part.entryMps, part.exitMps);
     const {baseN, linearNPerMps: B, quadraticNPerMpsSquared: C} = part.tractionForce;
     // Signed work intervals were isolated upstream. A braking part draws

@@ -50,3 +50,30 @@ and [CERC short-term electricity market reports](https://cercind.gov.in/report_M
 are comparison sources, not railway contract prices or published values used by
 this policy. Multi-region trading, empirical coefficients and the original
 10,000-tick history budget remain separate requirements; RC-17 is not complete.
+
+## Regional physical delivery, version 2
+
+New private companies persist a separate `regional-market-v2` choice. When
+set, the scenario derives baseline daily supply for each unit from one initial
+depot fill: 100,000,000 mL diesel and 1,000,000,000 Wh electricity. These are
+fictional playability limits, not regional supplier quotations. The simulation
+applies each unit's existing supply index and outage-retained fraction to that
+baseline, rounding once to a whole raw energy unit. For example, a 50% outage
+allows half the baseline delivery for that unit without destroying existing stock.
+
+Spot purchases, contract draws and electricity prepayments all debit this same
+per-unit supplier quota. Buying in split lots, reopening an authenticated book,
+or advancing inside a price period does not reset it. A successful purchase
+posts the original inventory and accounting events; rejected over-capacity
+attempts leave the immutable candidate and cash untouched. An ordinary
+price-lock contract holds price, not promised supplier throughput. Availability
+and the purchase slider show usable supply headroom; consumption of owned
+stock does not use it. One scheduled tick replenishes availability; skipped
+periods do not accrue spare quotas. No new clock or volatile state is required:
+warm and cold replay reconstruct the quota from the existing journal.
+
+Legacy and regional v1 books retain their exact historical policy bytes and
+have no delivery restrictions. This version adds actual regional scarcity to
+procurement on the existing active command path. It is still a single-region
+company market; interregional logistics and empirical calibration are not
+covered.

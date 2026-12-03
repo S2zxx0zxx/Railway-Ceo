@@ -39,7 +39,11 @@ const physicsEdgeFields={
   gradientPermille:(v:unknown,p?:string)=>integer(v,p,-1000,1000),
 };
 const legacyPhysicsEdge=object(physicsEdgeFields);
-const brakeResponse=object({reactionMs:(v,p)=>integer(v,p,0,60000),buildUpMs:(v,p)=>integer(v,p,0,60000)});
+const brakeResponseFields={reactionMs:(v:unknown,p?:string)=>integer(v,p,0,60000),buildUpMs:(v:unknown,p?:string)=>integer(v,p,0,60000)};
+const brakeResponseHold=object(brakeResponseFields);
+const brakeResponseProgressive=object({...brakeResponseFields,mode:enumeration(['linear-force-v1'])});
+const brakeResponse=(v:unknown,p='brake response'):ReturnType<typeof brakeResponseHold>&{mode?:'linear-force-v1'}=>
+  Object.hasOwn(record(v,p),'mode')?brakeResponseProgressive(v,p):brakeResponseHold(v,p);
 const configuredPhysicsEdge=object({...physicsEdgeFields,brakeResponse});
 const physicsEdge=(v:unknown,p='physics edge'):ReturnType<typeof legacyPhysicsEdge>&{brakeResponse?:ReturnType<typeof brakeResponse>}=>
   Object.hasOwn(record(v,p),'brakeResponse')?configuredPhysicsEdge(v,p):legacyPhysicsEdge(v,p);

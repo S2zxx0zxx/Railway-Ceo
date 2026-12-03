@@ -1,5 +1,6 @@
 import { energyQuantity, integer } from '../../domain/units';
 import type { continuousMovementWork } from './continuous-work';
+import { rampClippedIntegral } from './ramp-polynomial';
 
 type Work = ReturnType<typeof continuousMovementWork>[number];
 type Part = Work['parts'][number];
@@ -23,6 +24,10 @@ const min = (a: bigint,b: bigint)=>a<b?a:b;
  * and at each threshold crossing, then integrate each polynomial exactly.
  */
 function clipping(part: Part, efficiency: number) {
+  if(part.powerPolynomialW){
+    const power=part.powerPolynomialW.map(w=>-efficiency*w);
+    return (cap:number,until=1)=>safe(rampClippedIntegral(power,cap,until)*part.durationS,'recovery integral');
+  }
   const { baseN:a, linearNPerMps:b, quadraticNPerMpsSquared:c }=part.tractionForce;
   const v0=part.entryMps, speedDelta=part.exitMps-v0;
   const speed=(x:number)=>v0+x*speedDelta;

@@ -1,10 +1,13 @@
+import {createPrivateFarePolicy, PRIVATE_FARE_POLICY_REVISION} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
-import {preparePrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION} from './private-freight-load-policy';
+import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
+import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_TRACTION_REVISION} from './private-traction-policy';
+import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
-import { findRoute, profileHash, policyHash } from '../routing';
+import { findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
 import { prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
@@ -30,6 +33,7 @@ export type IndianHubId = 's-hwh' | 's-ndls' | 's-csmt' | 's-sbc';
 export type IndianStarterModelId = 'rc-dp-01' | 'rc-ep-01';
 export type IndianDifficulty = 'easy' | 'realism';
 export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
+export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
 
 export interface IndianScenarioChoice {
   companyName: string;
@@ -40,10 +44,13 @@ export interface IndianScenarioChoice {
   /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
   economyStart?: 'starter-v2';
   /** Missing on existing choices to preserve their original dispatch recipe. */
-  freightLoadRevision?: typeof PRIVATE_FREIGHT_LOAD_REVISION;
+  freightLoadRevision?: PrivateFreightLoadRevision;
   freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION;
+  freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION;
   /** Missing on previous choices to preserve exact authenticated opening history. */
-  marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION;
+  marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
+  tractionRevision?: typeof PRIVATE_TRACTION_REVISION;
+  farePolicyRevision?: typeof PRIVATE_FARE_POLICY_REVISION;
 }
 
 const DAY_S = 86400;
@@ -108,6 +115,15 @@ const CORRIDOR_SPECS: readonly CorridorTemplateSpec[] = [
   { id: 'ngp-sbc-freight', name: 'Nagpur–Bengaluru South Freight', color: '#1f7a8c', modelIds: ['rc-fl-01', 'rc-fl-02'], stops: ['s-ngp', 's-sbc'], freight: true },
 ];
 
+// Game services on the same graph and catalogue, not claims about real
+// schedules, available real capacity, operators, or directional volumes.
+const RETURN_FREIGHT_SPECS: readonly CorridorTemplateSpec[] = [
+  { id:'ngp-csmt-freight',name:'Nagpur–Mumbai Container Return',color:'#1f7a8c',
+    modelIds:['rc-fl-01','rc-fl-02'],stops:['s-ngp','s-csmt'],freight:true },
+  { id:'sbc-ngp-freight',name:'Bengaluru–Nagpur South Freight Return',color:'#1f7a8c',
+    modelIds:['rc-fl-02'],stops:['s-sbc','s-ngp'],freight:true },
+];
+
 export async function createIndianPlayableScenario(choice: IndianScenarioChoice, options: { qaDatabaseName?: string; privatePlayDatabaseName?: string; allowPrivateMap?: boolean } = {}) {
   const seed = choice.seed ?? 20261130;
   const isEasy = choice.difficulty === 'easy';
@@ -130,7 +146,15 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const usedBuckets = new Set<string>();
   const industrialFreightAnchors = new Set<string>();
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
-  const freightLoads=choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
+  const returnFreight=choice.freightReturnRevision===PRIVATE_FREIGHT_RETURN_REVISION;
+  if(returnFreight&&(choice.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION||
+    choice.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))throw Error('Container return routes require the versioned industrial stock policy');
+  const corridorSpecs=returnFreight?[...CORRIDOR_SPECS,...RETURN_FREIGHT_SPECS]:CORRIDOR_SPECS;
+  const freightLoads=choice.freightLoadRevision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION
+    ?await prepareSharedPrivateFreightLoads(corridorSpecs.filter(s=>s.freight).map(s=>({
+      id:s.id,origin:s.stops[0],destination:s.stops[s.stops.length-1],
+    })))
+    :choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
 
   const ensureBucket = (origin: string, dest: string, kind: 'passenger' | 'freight') => {
     const id = `od-${kind[0]}-${origin.slice(2)}-${dest.slice(2)}`;
@@ -158,7 +182,10 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     }
   }
 
-  for (const spec of CORRIDOR_SPECS) {
+  const preciseEnergy=new Map<string,{planId:string;route:RouteSuccess;policy:NonNullable<Awaited<ReturnType<typeof buildPrivateTraction>>>['energy']}>();
+  const calibratedTraction=choice.tractionRevision===PRIVATE_TRACTION_REVISION;
+  const trackReceptive=(id:string)=>graph.edge(id).voltageV?.some(v=>v===25000)??false;
+  for (const spec of corridorSpecs) {
     for (const modelId of spec.modelIds) {
       const entry = catalog.entry(modelId);
       if (!('energyPerKm' in entry)) continue;
@@ -186,7 +213,12 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const planId = `plan-${tid}`;
       const serviceId = `svc-${spec.id}`;
       const dwellS = spec.stops.length > 2 ? new Array(spec.stops.length - 2).fill(180) : [];
-      rawPlans.push({ id: planId, catalogReference: ref, request: req, route: found, dynamics: { accelerationS: 45, brakingS: 45, dwellS } });
+      const freightLoad=freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[0],spec.stops[spec.stops.length-1]):undefined;
+      const maximumCargo=freightLoad?freightPayloadLimitKg(entry.model.cargoCapacityKg,freightLoad):entry.model.cargoCapacityKg;
+      const nominal=entry.energyPerKm.find(n=>n.mode===entry.model.traction)?.quantityPerKm;
+      const calibrated=calibratedTraction&&nominal?await buildPrivateTraction(entry.model,found.steps,nominal,maximumCargo,trackReceptive):undefined;
+      rawPlans.push({ id: planId, catalogReference: ref, request: req, route: found, dynamics: { accelerationS: 45, brakingS: 45, dwellS,...(calibrated?{physics:calibrated.physics}:{}) } });
+      if(calibrated)preciseEnergy.set(tid,{planId,route:found,policy:calibrated.energy});
 
       const baseIdle = entry.model.traction === 'electric' ? '25000' : '4000';
       const baseAux = entry.model.traction === 'electric' ? '45000' : '2500';
@@ -230,6 +262,11 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         });
       }
 
+      const quote=routeEconomy.commercialQuote(found.route.distanceM);
+      const dynamicPricing=choice.farePolicyRevision===PRIVATE_FARE_POLICY_REVISION?createPrivateFarePolicy({
+        claims,distanceM:found.route.distanceM,referenceTimeS:found.route.expectedDurationS+dwellS.reduce((a,b)=>a+b,0),
+        tripVariableCostMinor:quote.expectedCostMinor,passengerRefundMinor:isEasy?'2000':'4500',difficulty:choice.difficulty,
+      }):undefined;
       configTemplates.push({
         id: tid,
         movementPlanId: planId,
@@ -238,8 +275,9 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         route: found,
         claims,
         energyFactors,
-        ...routeEconomy.commercialQuote(found.route.distanceM),
-        ...(freightLoads&&entry.model.cargoCapacityKg>0?{freightLoad:freightLoads(modelId,spec.id,spec.freight===true)}:{}),
+        ...quote,
+        ...(dynamicPricing?{dynamicPricing}:{}),
+        ...(freightLoad?{freightLoad}:{}),
         risks: [],
       });
 
@@ -332,6 +370,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     { unit: 'mL' as const, quantity: '100000000' },
     { unit: 'Wh' as const, quantity: '1000000000' },
   ];
+  const marketHasDelivery=choice.marketPolicy===PRIVATE_REGIONAL_DELIVERY_REVISION;
   let market = createEnergyMarket({
     startSimS: 0,
     periodS: DAY_S,
@@ -339,20 +378,22 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxContractDurationS: 14 * DAY_S,
     // Opening market configuration lives in the authenticated book. A
     // previous save keeps and replays its original no-balance policy.
-    ...(choice.marketPolicy === PRIVATE_REGIONAL_MARKET_REVISION ? {
+    ...(choice.marketPolicy === PRIVATE_REGIONAL_MARKET_REVISION || marketHasDelivery ? {
       regionalDynamics: {
-        schemaVersion: 1,
+        schemaVersion: marketHasDelivery?2:1,
         regionId: PROVISIONAL_IN_REGION_ID,
         classification: 'CALIBRATED_GAME',
         seasonLengthTicks: 90,
         rules: [
           {
             unit: 'mL',
+            ...(marketHasDelivery?{deliveryCapacity:caps[0].quantity}:{}),
             seasonal: [10000, 12000, 10000, 8000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
             disruptions: [{ id: 'diesel-delivery-game-disruption', startTick: 135, endTick: 138, supplyRetainedBps: 5000 }],
           },
           {
             unit: 'Wh',
+            ...(marketHasDelivery?{deliveryCapacity:caps[1].quantity}:{}),
             seasonal: [10000, 8000, 10000, 12000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
             disruptions: [{ id: 'grid-capacity-game-disruption', startTick: 45, endTick: 47, supplyRetainedBps: 5000 }],
           },
@@ -738,6 +779,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifecycle = {
     schemaVersion: 1,
     templates: lifeTemplates,
+    ...(preciseEnergy.size?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 
