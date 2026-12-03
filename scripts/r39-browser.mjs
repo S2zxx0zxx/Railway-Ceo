@@ -69,6 +69,15 @@ try {
  await page.evaluate(async()=>{const x=r39,store=x.mod.createRailwayStore(x.f.runtime,{maxJournalEntries:1,maxBytes:16000000},{databaseName:'c29-checkpoint-evidence'}),v=await store.initialize(0,123,x.f.opening),q=x.cmd('quote-old','quote',{quoteId:'q1',trainId:'t1',templateId:'service-template'}),r=await store.execute(q,x.cursor(v));
   const cp=await store.checkpointJournal(x.cursor(r.view));x.check(cp.revision===r.view.revision+1&&cp.snapshot.checksum===r.view.snapshot.checksum,'checkpoint state invariant');
   const replay=await store.execute(q,x.cursor(v));x.check(replay.replayed&&replay.committedRevision===r.committedRevision&&JSON.stringify(replay.result)===JSON.stringify(r.result),'archived replay');
+  const sealed=await store.exportLatest(),conflict={...q,input:{...q.input,trainId:'t2'}};
+  const checked=await store.checkManagement(conflict,x.cursor(cp));x.check(!checked.ok&&checked.reason.includes('ID conflict'),'archive conflict rejected during review');
+  const duplicate=await store.checkManagement(q,x.cursor(cp));x.check(!duplicate.ok&&duplicate.reason.includes('already committed'),'already committed preview is not a new action');
+  const reconciled=await store.reconcileRequest(q);x.check(reconciled?.replayed&&JSON.stringify(reconciled.result)===JSON.stringify(r.result),'receipt readback');
+  await x.rejects(()=>store.reconcileRequest(conflict),'ID conflict');
+  const oversized=x.cmd('too-large','quote',{quoteId:'z'.repeat(1000001),trainId:'t1',templateId:'service-template'});
+  for(const invoke of [()=>store.checkManagement(oversized,x.cursor(cp)),()=>store.execute(oversized,x.cursor(cp)),()=>store.reconcileRequest(oversized)])await x.rejects(invoke,'payload limit');
+  x.check(JSON.stringify(await store.exportLatest())===JSON.stringify(sealed),'rejected reviews preserve identical authenticated head');
+
   await x.rejects(()=>store.execute({...q,input:{...q.input,trainId:'t2'}},x.cursor(cp)),'ID conflict');
   await x.rejects(()=>store.checkpointJournal(x.cursor(r.view)),'STALE_DURABLE_REVISION');
   const next=await store.execute(x.cmd('dispatch-new','dispatch',{commandId:'c1',quoteId:'q1'}),x.cursor(cp));x.check(next.view.snapshot.state.receipts.length===1,'continued after cap');
