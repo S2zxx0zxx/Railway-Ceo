@@ -1,7 +1,7 @@
 import {decodeFeederStorage,findFeederSettlement,type FeederStorage,type feederPolicy} from './feeder-storage';
 import {beginRailwayProfile} from '../profiling';
 import {immutableReplayCache} from '../immutable-replay';
-import { freezeTrustedArray, merkleHash, trustAndFreeze } from '../authenticated-state';
+import { appendTrustedArray, freezeTrustedArray, merkleHash, trustAndFreeze } from '../authenticated-state';
 import {canonicalSchedulerJson} from '../scheduler';
 import {
   compactAppendLog,
@@ -855,7 +855,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     frozenOut=s as AccountingBook;
   }else{
     freeze(newTransactions);
-    let outTransactions=seed?[...(s.transactions as Transaction[]),...newTransactions]:newTransactions;
+    let outTransactions=seed?appendTrustedArray(s.transactions as Transaction[],newTransactions) as Transaction[]:newTransactions;
     let archive=seed?(s.archive as DomainArchive<Transaction>|undefined):undefined;
     if(outTransactions.length>=DOMAIN_COMPACT_TRIGGER){
       const res=compactAppendLog(archive,outTransactions);

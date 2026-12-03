@@ -20,7 +20,7 @@ export async function stressFleet(n:number,eventBudget:number,seed=123,progress?
  clock=observeClock(clock,{wallMs:1000000000,sessionId:'stress-new',monotonicMs:0},0).clock;assert.equal(clock.targetSimS,120);
  let batches=0,events=0,settlements=0;
  while(pending(c,clock)){
-  assert.ok(++batches<=n*12+20,'bounded drain failed');const before=c.snapshot(),t=performance.now(),r=await runCatchupBatch(c,clock,policy);batchMs.push(performance.now()-t);
+  assert.ok(++batches<=n*12+20,'bounded drain failed');const before=c.snapshot(),t=performance.now(),r=await runCatchupBatch(c,clock,policy,check?{check,terminalProof:count=>{if(count%100===0)progress?.('terminal-sample',count,n);}}:undefined);batchMs.push(performance.now()-t);
   assert.ok(r.processed.length+r.settled.length<=eventBudget,'event budget exceeded');assert.ok(r.toSimS>before.simTimeS||r.processed.length+r.settled.length>0,'no progress');events+=r.processed.length;settlements+=r.settled.length;await audit();progress?.('settlements',settlements,n);check?.();
  }
  assert.equal(c.snapshot().simTimeS,120);assert.equal(settlements,n);assert.equal(c.snapshot().state.closures.length,n);

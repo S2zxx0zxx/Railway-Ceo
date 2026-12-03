@@ -5,7 +5,7 @@ const fail=(s:string):never=>{throw Error('R40: '+s);};
 const due=(c:Controller)=>c.snapshot().pendingEvents.some(e=>e.simTimeS<=c.snapshot().simTimeS);
 const arrived=(c:Controller)=>c.arrivedTripIds();
 export const pending=(c:Controller,clock:OfflineClock)=>c.snapshot().simTimeS<clock.targetSimS||due(c)||(clock.policy.autoSettleArrivals&&arrived(c).length>0);
-export async function runCatchupBatch(c:Controller,clock:OfflineClock,p:OfflinePolicy){
+export async function runCatchupBatch(c:Controller,clock:OfflineClock,p:OfflinePolicy,measurement?:{check:()=>void;terminalProof?:(total:number)=>void}){
     checkClock(clock,p,c.snapshot().simTimeS);
     const start=c.snapshot().simTimeS, target=start+Math.min(p.maxBatchSimS,clock.targetSimS-start);
     let remaining=p.maxBatchEvents;const processed:string[]=[],settled:string[]=[];
@@ -15,6 +15,7 @@ export async function runCatchupBatch(c:Controller,clock:OfflineClock,p:OfflineP
     let ready:readonly string[]|null=null,index=0,occupied:Set<string>|null=null;
     const invalidate=()=>{ready=null;index=0;occupied=null;};
     while(remaining>0){
+      measurement?.check();
       const s=c.snapshot(),next=s.pendingEvents[0];
       if(due(c)){
         invalidate();
@@ -30,7 +31,9 @@ export async function runCatchupBatch(c:Controller,clock:OfflineClock,p:OfflineP
           occupied??=new Set([...s.state.receipts,...s.state.closures,...s.state.fleetHistory].map(x=>x.commandId));
           const commandId=autoSettlementCommandId(trip,occupied);
           await c.settle({commandId,tripId:trip},s.checksum);
-          occupied.add(commandId);index++;settled.push(trip);remaining--;continue;
+          occupied.add(commandId);index++;settled.push(trip);remaining--;
+          if(measurement?.terminalProof)measurement.terminalProof(c.snapshot().state.closures.length);
+          measurement?.check();continue;
         }
       }
       if(s.simTimeS>=target)break;
