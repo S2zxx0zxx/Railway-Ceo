@@ -148,7 +148,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
 }
 
 export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;stations?:Template['stations'];onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
-  const {receipt,closure,revenue,energy,contribution,wagons}=trip;
+  const {receipt,closure,revenue,energy,contribution,wagons,commodityBanks}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
   const waiting=!closure&&receipt.quote.plannedDepartureSimS!==undefined&&atSimS!==undefined&&atSimS<receipt.quote.plannedDepartureSimS;
@@ -171,6 +171,10 @@ export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelRese
       {receipt.payloadSlotsKg&&<section className="rc-ticket-box" aria-label="Booked payload by leg">
         <h3>BOOKED PAYLOAD BY LEG</h3>
         {rows(receipt.payloadSlotsKg.map((kg,i)=>[stations?.[i+1]?`${i+1}. ${stations[i].name} → ${stations[i+1].name}`:`Leg ${i+1}`,kg===0?'Empty':count(kg)+' kg'] as const))}
+      </section>}
+      {commodityBanks&&<section className="rc-ticket-box" aria-label="Separate commodity bookings">
+        <h3>SEPARATE COMMODITY BOOKINGS</h3>
+        {rows(commodityBanks.map(b=>[b.commodityId.replaceAll('-',' ').replace(/^./,x=>x.toUpperCase()),count(b.bookedKg)+' kg booked · '+count(b.capacityKg)+' kg compartment limit'] as const))}
       </section>}
       {wagons&&<section className="rc-ticket-box" aria-label="Wagon load">
         <h3>BOOKED WAGON LOAD</h3>

@@ -42,10 +42,11 @@ export function tutorialStep(trips){return trips.length===0?'create':trips.some(
 export function stationBookingLabels(t){
  const terminal=t.stations.length-1;
  return t.claims.flatMap(c=>{
-  if(c.boardIndex===0&&c.alightIndex===terminal)return [];
+  const bank=t.freightCompartments?.find(x=>x.bucketId===c.bucketId);
+  if(!bank&&c.boardIndex===0&&c.alightIndex===terminal)return [];
   const origin=t.stations[c.boardIndex],destination=t.stations[c.alightIndex];
   if(!origin||!destination)return [];
-  return [`${c.pricing.kind==='passenger'?'Passengers':'Cargo'}: ${origin.name} to ${destination.name}`];
+  return [`${bank?bank.commodityId.replaceAll('-',' ').replace(/^./,x=>x.toUpperCase()):c.pricing.kind==='passenger'?'Passengers':'Cargo'}: ${origin.name} to ${destination.name}`];
  });
 }
 
