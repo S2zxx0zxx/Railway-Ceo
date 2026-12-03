@@ -28,6 +28,7 @@ import {
 export type IndianHubId = 's-hwh' | 's-ndls' | 's-csmt' | 's-sbc';
 export type IndianStarterModelId = 'rc-dp-01' | 'rc-ep-01';
 export type IndianDifficulty = 'easy' | 'realism';
+export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
 
 export interface IndianScenarioChoice {
   companyName: string;
@@ -37,6 +38,8 @@ export interface IndianScenarioChoice {
   seed?: number;
   /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
   economyStart?: 'starter-v2';
+  /** Missing on previous choices to preserve exact authenticated opening history. */
+  marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION;
 }
 
 const DAY_S = 86400;
@@ -328,7 +331,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxContractDurationS: 14 * DAY_S,
     // Opening market configuration lives in the authenticated book. A
     // previous save keeps and replays its original no-balance policy.
-    ...(choice.economyStart === 'starter-v2' ? {
+    ...(choice.marketPolicy === PRIVATE_REGIONAL_MARKET_REVISION ? {
       regionalDynamics: {
         schemaVersion: 1,
         regionId: PROVISIONAL_IN_REGION_ID,

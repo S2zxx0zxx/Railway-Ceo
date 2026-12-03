@@ -1,10 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { applyMarketAction, createEnergyMarket, decodeEnergyMarket, inspectEnergyMarket, type EnergyMarketBook } from '../src/rail/economy/market';
 import { createIndianPlayableScenario } from '../src/rail/guest/private-indian-scenarios';
+import { decodeStoredMarketPolicy, NEW_PRIVATE_MARKET_CHOICE } from '../private-play/market-start-policy';
 
 const dayS = 86400;
 const seed = 20261130;
 const choice = { companyName: 'RC17 balance', baseStationId: 's-hwh', starterModelId: 'rc-dp-01', difficulty: 'easy', economyStart: 'starter-v2', seed } as const;
+const newChoice = {...choice,...NEW_PRIVATE_MARKET_CHOICE};
 const marketRule = {unit:'mL',priceQuantity:'1000',minPriceMinor:'500',meanPriceMinor:'1000',maxPriceMinor:'1500',initialPriceMinor:'1000',
   reversionBps:10000,shockAmplitudeMinor:'100',contractDiscountBps:0};
 const balancedRule = { unit:'mL',seasonal:[{demandBps:10000,supplyBps:10000},{demandBps:20000,supplyBps:10000}],
@@ -54,8 +56,24 @@ describe('RC17 regional balance affects the live spot settlement path',()=>{
     expect(()=>make(override({disruptions:[...balancedRule.disruptions,{id:'another',startTick:2,endTick:4,supplyRetainedBps:1000}]}))).toThrow('overlapping');
   });
 
+  it('gates regional genesis on the separately persisted new-company marker, not starter-v2',async()=>{
+    const legacy=await createIndianPlayableScenario(choice);
+    const raw=clone(newChoice);
+    const fresh=await createIndianPlayableScenario({...choice,...decodeStoredMarketPolicy(raw.marketPolicy)});
+    try{
+      expect(decodeStoredMarketPolicy(undefined)).toEqual({});
+      expect(()=>decodeStoredMarketPolicy('future-policy')).toThrow('Unsupported');
+      expect(legacy.opening.market.config.regionalDynamics).toBeUndefined();
+      expect(fresh.opening.market.config.regionalDynamics?.classification).toBe('CALIBRATED_GAME');
+      const oldAuthority=await legacy.runtime.initialize(0,seed,legacy.opening);
+      const resumed=await fresh.runtime.open(clone(oldAuthority.snapshot()));
+      expect(resumed.snapshot()).toEqual(oldAuthority.snapshot());
+      expect((await resumed.inspectFinance()).marketPolicy?.regionalDynamics).toBeUndefined();
+    }finally{legacy.session.close();fresh.session.close();}
+  });
+
   it.each(['easy','realism'] as const)('advances from the real %s game clock, charges cash, and reopens both book versions',async difficulty=>{
-    const sc=await createIndianPlayableScenario({...choice,difficulty});
+    const sc=await createIndianPlayableScenario({...newChoice,difficulty});
     try{
       const a=await sc.runtime.initialize(0,seed,sc.opening);
       expect(sc.opening.market.config.regionalDynamics).toMatchObject({classification:'CALIBRATED_GAME'});
@@ -86,7 +104,7 @@ describe('RC17 regional balance affects the live spot settlement path',()=>{
   });
 
   it.each([1,7,30,90,365])('replays the production market profile for %i days independent of tick partition',async days=>{
-    const sc=await createIndianPlayableScenario(choice);
+    const sc=await createIndianPlayableScenario(newChoice);
     try{
       const regional=sc.opening.market, t=days*dayS;
       const batch=inspectEnergyMarket(advance(regional,t));

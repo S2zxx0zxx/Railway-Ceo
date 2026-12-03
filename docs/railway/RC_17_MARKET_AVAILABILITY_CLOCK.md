@@ -8,7 +8,10 @@ Private V6 regressions exercised the actual company finance authority: register 
 
 ## Regional spot policy, version 1
 
-Fresh V6 companies use a regional balance policy in the opening market book.
+New private company creation persists the explicit `regional-market-v1` choice
+and uses regional balance in the authenticated opening market book. Historical
+choices, including `starter-v2` without that distinct marker, keep their exact
+original genesis.
 The existing dispatch financial boundary advances the market on the global
 simulation clock, and that same market supplies the spot diesel purchase price
 and the prepaid-electricity contract's price basis. No second timer, UI calculation
