@@ -202,7 +202,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
         </section>
         <section className="rc-energy-card" aria-label="Energy price history">
           <OverlayBand>PRICE PER 1,000 {unitLabel(unit).toUpperCase()}</OverlayBand>
-          <dl className="rc-energy-split"><Pair label="Current price">{money(priceFor1000(price.priceMinor,price.priceQuantity))}</Pair><Pair label="Next price change">{market.nextUpdateSimS===null?'No further tick configured':displayTime(market.nextUpdateSimS-f.simTimeS)+' sim time'}</Pair></dl>
+          <dl className="rc-energy-split"><Pair label="Current price">{money(priceFor1000(price.priceMinor,price.priceQuantity))}</Pair><Pair label="Next price change">{market.secondsUntilUpdate===null?'No further tick configured':displayTime(market.secondsUntilUpdate)+' sim time'}</Pair></dl>
           {active?<p className="rc-energy-notice">Consultant active · {active.extraDiscountBps/100}% extra contract discount · {displayTime(active.expiresAtSimS-f.simTimeS)} sim time left.</p>:consultant?<><p>{money(consultant.feeMinor)} · {consultant.extraDiscountBps/100}% extra contract discount for {displayTime(consultant.durationS)} sim time.</p><button className="rc-energy-hire" type="button" disabled={busy||blocked} onClick={()=>check({type:'hire-consultant',unit},'Hire '+(unit==='mL'?'fuel':'spot')+' consultant')}>HIRE CONSULTANT</button></>:<p>No configured consultant.</p>}
           {unit==='mL'&&consultant&&<p className="rc-energy-chart-caption">The consultant affects configured fuel contracts, not an immediate fuel spot purchase.</p>}
           {history?<PriceHistory history={history} unit={unit}/>:<p>No saved price observations yet.</p>}
