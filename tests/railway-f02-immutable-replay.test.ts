@@ -1,7 +1,7 @@
 import {it,expect} from 'vitest';
 import {deeplyImmutable,immutableReplayCache} from '../src/rail/immutable-replay';
 import {fixture} from './fixtures/railway-r39';
-import {inspectAccountingBook,inspectAccountingTimeline,decodeAccountingBook} from '../src/rail/economy/accounting';
+import {inspectAccountingBook,inspectAccountingTimeline,inspectAccountingTimelineIndex,decodeAccountingBook} from '../src/rail/economy/accounting';
 import {installRailwayProfile} from '../src/rail/profiling';
 import {decodeOperatingBook,inspectOperatingBook,inspectMaintenanceAvailability} from '../src/rail/economy/operations';
 
@@ -59,4 +59,20 @@ it('operating projections preserve cold validation, availability time and mutati
  expect(()=>decodeOperatingBook(f.catalog,freeze({...structuredClone(input),unexpected:true}))).toThrow();
  expect(()=>{(view.trains as any).pop();}).toThrow();
  expect(inspectOperatingBook(f.catalog,input)).toEqual(view);
+});
+it('indexed governance timeline matches frozen public replay including later chunks',async()=>{
+ const f=await fixture({stressFleet:70, cash:'1000000'});
+ const s=f.authority.snapshot().state;
+ const c={catalog:f.catalog,demand:s.demand,revenue:s.revenue,energy:s.energy,operations:s.operations,incentives:s.incentives};
+ const full=await inspectAccountingTimeline(s.accounting,c),indexed=await inspectAccountingTimelineIndex(s.accounting,c);
+ expect(indexed.timeline.length).toBeGreaterThan(64);
+ expect(indexed.timeline.length).toBe(full.timeline.length);
+ for(let i=0;i<full.timeline.length;i++)expect(indexed.timeline.at(i)).toBe(full.timeline[i]);
+ expect(indexed.timeline.at(-1)).toBe(full.timeline.at(-1));
+ expect(indexed.timeline.at(Infinity)).toBeUndefined();
+ expect(indexed.timeline.at(full.timeline.length)).toBeUndefined();
+ expect(indexed.timeline.at(-1)?.before).toBeDefined();
+ expect(Object.isFrozen(indexed.timeline.at(-1)?.before)).toBe(true);
+ expect(structuredClone(indexed.view)).toEqual(structuredClone(full.view));
+ expect(indexed.view.journal).toBe(indexed.view.journal);
 });

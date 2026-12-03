@@ -20,6 +20,7 @@ const verifiedFrozen = new WeakSet<object>();
 const hashCache = new WeakMap<object, string>();
 const canonicalCache = new WeakMap<object, string>();
 
+const primitiveDigests=new Map<string,string>();
 const blockDigestCache = new Map<string, string>();
 // A verified append can reuse full prefix blocks by construction, even
 // after the recent-array hint ring switches to another economic domain.
@@ -181,7 +182,14 @@ export function merkleHashSync(v: unknown): string {
   }
   let digest: string;
   if (v === null || typeof v !== 'object') {
-    digest = sha256Sync(JSON.stringify(v));
+    const text=JSON.stringify(v);
+    if(typeof text==='string'&&text.length<=128){
+      const found=primitiveDigests.get(text);
+      if(found!==undefined)return found;
+      digest=sha256Sync(text);
+      if(primitiveDigests.size>=2048)primitiveDigests.delete(primitiveDigests.keys().next().value!);
+      primitiveDigests.set(text,digest);
+    }else digest=sha256Sync(text);
   } else if (Array.isArray(v)) {
     let hasObjectChild = false;
     if (v.length <= 16) {

@@ -46,19 +46,29 @@ const H0 = new Uint32Array([
 const utf8Encoder = new TextEncoder();
 const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, '0'));
 
-export function sha256Sync(text: string): string {
-  const bytes = utf8Encoder.encode(text);
-  const len = bytes.length;
-  const bitLen = BigInt(len) * 8n;
-  const totalLen = ((len + 9 + 63) >> 6) << 6;
-  const buf = new Uint8Array(totalLen);
-  buf.set(bytes);
-  buf[len] = 0x80;
-  const view = new DataView(buf.buffer);
-  view.setUint32(totalLen - 8, Number((bitLen >> 32n) & 0xffffffffn), false);
-  view.setUint32(totalLen - 4, Number(bitLen & 0xffffffffn), false);
+// This routine is synchronous and invokes no caller callback. Reuse bounded
+// scratch storage for short inputs; large input buffers are never retained.
+const SHA_SCRATCH_SIZE=65536;
+const scratch=new Uint8Array(SHA_SCRATCH_SIZE);
+const scratchView=new DataView(scratch.buffer);
+const words=new Uint32Array(64);
 
-  const w = new Uint32Array(64);
+export function sha256Sync(text: string): string {
+  let len:number,buf:Uint8Array,view:DataView;
+  if(typeof text==='string'&&typeof utf8Encoder.encodeInto==='function'&&text.length<=((SHA_SCRATCH_SIZE-72)/3)){
+    len=utf8Encoder.encodeInto(text,scratch).written;
+    buf=scratch;view=scratchView;
+  }else{
+    const bytes=utf8Encoder.encode(text);
+    len=bytes.length;
+    buf=new Uint8Array(Math.ceil((len+9)/64)*64);
+    buf.set(bytes);view=new DataView(buf.buffer);
+  }
+  const totalLen=Math.ceil((len+9)/64)*64;
+  buf[len]=0x80;buf.fill(0,len+1,totalLen-8);
+  view.setUint32(totalLen-8,Math.floor(len/0x20000000),false);
+  view.setUint32(totalLen-4,len*8,false);
+  const w=words;
   let h0 = H0[0], h1 = H0[1], h2 = H0[2], h3 = H0[3];
   let h4 = H0[4], h5 = H0[5], h6 = H0[6], h7 = H0[7];
 
@@ -83,15 +93,8 @@ export function sha256Sync(text: string): string {
     h0 = (h0 + a) | 0; h1 = (h1 + b) | 0; h2 = (h2 + c) | 0; h3 = (h3 + d) | 0;
     h4 = (h4 + e) | 0; h5 = (h5 + f) | 0; h6 = (h6 + g) | 0; h7 = (h7 + h) | 0;
   }
-  const out = new Uint8Array(32);
-  const outView = new DataView(out.buffer);
-  outView.setUint32(0, h0, false); outView.setUint32(4, h1, false);
-  outView.setUint32(8, h2, false); outView.setUint32(12, h3, false);
-  outView.setUint32(16, h4, false); outView.setUint32(20, h5, false);
-  outView.setUint32(24, h6, false); outView.setUint32(28, h7, false);
-  let hex = '';
-  for (let i = 0; i < 32; i++) hex += HEX[out[i]];
-  return hex;
+  const hex32=(x:number)=>HEX[x>>>24]+HEX[(x>>>16)&255]+HEX[(x>>>8)&255]+HEX[x&255];
+  return hex32(h0)+hex32(h1)+hex32(h2)+hex32(h3)+hex32(h4)+hex32(h5)+hex32(h6)+hex32(h7);
 }
 
 export function hashCanonicalSync(value: unknown): string {
