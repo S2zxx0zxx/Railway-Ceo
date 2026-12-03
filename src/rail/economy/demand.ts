@@ -117,9 +117,14 @@ function checkPurpose(t:{serviceId:string;claims:readonly unknown[]}){
   if(isRelocationService(t.serviceId)?t.claims.length!==0:t.claims.length===0)fail('only explicit empty relocation may omit demand claims');
 }
 function compareClaim(a:{boardIndex:number;alightIndex:number;bucketId:string},b:typeof a){return a.boardIndex-b.boardIndex||a.alightIndex-b.alightIndex||order(a.bucketId,b.bucketId);}
+/** Shared half-open admission window for booked demand and live projections.
+ * Inputs are authoritative, schema-validated bucket and simulation time. */
+export function isDemandWindowOpen(bucket:Readonly<Pick<Bucket['bucket'],'intervalStartS'|'intervalEndS'>>,atSimS:number):boolean{
+  return atSimS>=bucket.intervalStartS&&atSimS<bucket.intervalEndS;
+}
 function checkClaim(c:{boardIndex:number;alightIndex:number},b:Bucket,t:Pick<Trip,'stopIds'|'dispatchSimS'>){
   if(c.boardIndex>=c.alightIndex||c.alightIndex>=t.stopIds.length||t.stopIds[c.boardIndex]!==b.bucket.origin||t.stopIds[c.alightIndex]!==b.bucket.destination)fail('OD does not match ordered stops');
-  if(t.dispatchSimS<b.bucket.intervalStartS||t.dispatchSimS>=b.bucket.intervalEndS)fail('outside OD interval');
+  if(!isDemandWindowOpen(b.bucket,t.dispatchSimS))fail('outside OD interval');
 }
 function sorted(s:Book):Book{
   s.buckets.sort((a,b)=>order(a.bucket.id,b.bucket.id));s.trips.sort((a,b)=>order(a.tripId,b.tripId));

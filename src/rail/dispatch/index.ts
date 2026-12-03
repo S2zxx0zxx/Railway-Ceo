@@ -11,7 +11,7 @@ import { canonicalRequest, digest, freezeResult } from '../routing';
 import { validateRouteSnapshot, createTripQuote, validateTripQuote, type QuoteEnvelope } from '../quotes';
 import type { prepareMovement, MovementBook } from '../movement';
 import { createScheduler, type EventTransition, type SchedulerSnapshot } from '../scheduler';
-import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, type DemandBook } from '../economy/demand';
+import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, isDemandWindowOpen, type DemandBook } from '../economy/demand';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, type EnergyBook } from '../economy/energy';
 import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
@@ -1515,9 +1515,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       // the quantity is a bucket balance, not a guessed daily rate.
       const passengerDemand=Object.fromEntries((allowDynamicFares?templates:[]).flatMap(t=>{
         const claimIds=t.claims.filter(c=>c.pricing.kind==='passenger').map(c=>c.bucketId);
-        const balances=claimIds.map(id=>findDemandBucket(s.demand,id)?.bucket.available);
-        if(!balances.length||balances.some(n=>n===undefined))return [];
-        return [[t.id,balances.reduce<number>((total,n)=>checkedAdd(total,n!),0)]];
+        if(!claimIds.length)return [];
+        let available=0;
+        for(const id of claimIds){
+          const row=findDemandBucket(s.demand,id);
+          if(!row||row.kind!=='passenger')return [];
+          if(isDemandWindowOpen(row.bucket,current.simTimeS))available=checkedAdd(available,row.bucket.available);
+        }
+        return [[t.id,available]];
       })) as Readonly<Record<string,number|undefined>>;
       const yards=(fleet?.config.yards??[]).map(y=>{
         const rawBase=fleet!.config.bases.find(b=>b.id===y.baseId)!,nodeId=fleet!.config.anchors.find(a=>a.baseId===rawBase.id)!.nodeId;
