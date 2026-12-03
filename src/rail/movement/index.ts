@@ -10,6 +10,8 @@ import { validateRouteSnapshot } from '../quotes';
 import { createScheduler, type EventRequest, type EventTransition, type SchedulerSnapshot } from '../scheduler';
 import { isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
 import { physicsSpeedEnvelope } from './physics-envelope';
+import { sampleContinuousEdge, type ContinuousEdge } from './continuous-envelope';
+import { continuousRunningTimeline } from './continuous-timeline';
 
 const fail=(s:string):never=>{throw new Error('R33: '+s);};
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
@@ -35,12 +37,17 @@ const physicsEdge=object({
   gradientPermille:(v,p)=>integer(v,p,-1000,1000),
 });
 const physicsEdgeKey=(e:{edgeId:string;mode:string})=>e.edgeId+'\0'+e.mode;
-const physicsDynamics=object({...legacyDynamicsFields,physics:object({
+const physicsBindingFields={
   schemaVersion:version1,
   // Provenance is supplied by the trusted scenario; this digest alone does not certify the data.
   classification:enumeration(['CALIBRATED_GAME','REVIEWED_INPUT']),
   edges:distinct(list(physicsEdge,1,100000),physicsEdgeKey),
-})});
+};
+const physicsBinding=object(physicsBindingFields);
+const continuousBinding=object({...physicsBindingFields,solver:enumeration(['continuous-v1'])});
+const physicsDynamics=object({...legacyDynamicsFields,physics:(v:unknown,p='physics')=>
+  Object.hasOwn(record(v,p),'solver')?continuousBinding(v,p):physicsBinding(v,p),
+});
 type Dynamics=ReturnType<typeof legacyDynamics> & Partial<Pick<ReturnType<typeof physicsDynamics>,'physics'>>;
 const dynamics:Decoder<Dynamics>=(v,p='dynamics')=>Object.hasOwn(record(v,p),'physics')?physicsDynamics(v,p):legacyDynamics(v,p);
 
@@ -53,7 +60,8 @@ const tripDecoder=object({tripId:id,trainId:id,planId:id,departureSimS:integer,p
 const bookDecoder=object({schemaVersion:version1,trips:distinct(list(tripDecoder),t=>t.tripId)});
 type Trip=ReturnType<typeof tripDecoder>;
 export type MovementBook=ReturnType<typeof bookDecoder>;
-type Phase={kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;stationId:string|null;resourceId:string;startS:number;endS:number;distanceM:number;speedLimitKmh:number;accelerationS:number;brakingS:number;distanceBeforeM:number};
+type ContinuousPassage=ReturnType<typeof continuousRunningTimeline>['crossings'][number];
+type Phase={continuous?:ContinuousPassage;occupyStartS?:number;kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;stationId:string|null;resourceId:string;startS:number;endS:number;distanceM:number;speedLimitKmh:number;accelerationS:number;brakingS:number;distanceBeforeM:number};
 type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[];physicsSha256?:string};
 type Window={resourceId:string;lane:number;start:number;end:number};
 const overlap=(a:Window,b:Window)=>a.resourceId===b.resourceId&&a.lane===b.lane&&a.start<b.end&&b.start<a.end;
@@ -237,6 +245,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const binding=raw.dynamics.physics;
     const physicsRows=new Map(binding?.edges.map(e=>[physicsEdgeKey(e),e]));
     const encountered=new Set<string>();
+    const continuous=binding!==undefined&&'solver' in binding;
     const phases:Phase[]=[];let time=0,distance=0,nextStop=1;let previous:Traversal|undefined;
     const append=(x:Omit<Phase,'startS'|'endS'|'distanceBeforeM'>,duration:number)=>{
       const end=add(time,duration);
@@ -247,30 +256,61 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       if(duration===0)return;
       append({kind,from:node,to:node,edgeId:null,stationId,resourceId:requireResource(nodeResources.get(node)),distanceM:0,speedLimitKmh:0,accelerationS:0,brakingS:0},duration);
     };
-    for(const s of route.steps){
+    const movementSpecs=route.steps.map(s=>{
       const t:Traversal={edgeId:s.edgeId,from:s.from,to:s.to,operating:{...s.operating}};
       const a=previous?compat.evaluateTurn({incoming:previous,outgoing:t}):compat.evaluateEdge(t);
       if(!a.ok)throw new Error('R33: route compatibility lost');
       let cap=a.speedLimitKmh,accelerationS=raw.dynamics.accelerationS,brakingS=raw.dynamics.brakingS;
+      let continuousEdge:ContinuousEdge|undefined;
       if(binding){
         const key=physicsEdgeKey({edgeId:s.edgeId,mode:s.operating.mode});
         const row=physicsRows.get(key)??fail('missing physics evidence for route edge and traction mode');
         if(row.consistMassKg<profile.massKg)fail('physics consist mass below catalogue model mass');
         encountered.add(key);
         const {edgeId:_edgeId,mode:_mode,sourceSha256:_sourceSha256,...inputs}=row;
-        const envelope=physicsSpeedEnvelope({...inputs,trackSpeedKmh:cap});
+        const physics={...inputs,trackSpeedKmh:cap};
+        if(continuous)continuousEdge={distanceM:s.distanceM,physics};
+        const envelope=physicsSpeedEnvelope(physics);
         cap=Math.min(cap,envelope.speedLimitKmh);
         accelerationS=Math.max(accelerationS,envelope.accelerationS);
         brakingS=Math.max(brakingS,envelope.brakingS);
       }
-      wait('TURN',s.from,null,s.turnPenaltyS);
-      const duration=segmentDuration(s.distanceM,cap,accelerationS,brakingS);
-      append({kind:'MOVE',from:s.from,to:s.to,edgeId:s.edgeId,stationId:null,resourceId:requireResource(edgeResources.get(s.edgeId)),distanceM:s.distanceM,speedLimitKmh:cap,accelerationS,brakingS},duration);
-      if(s.to===route.stopAnchors[nextStop]){
-        if(nextStop<route.stopAnchors.length-1)wait('DWELL',s.to,route.route.stopIds[nextStop],raw.dynamics.dwellS[nextStop-1]);
-        nextStop++;
-      }
       previous=t;
+      return {s,cap,accelerationS,brakingS,continuousEdge};
+    });
+    for(let i=0;i<movementSpecs.length;){
+      const first=movementSpecs[i].s;
+      wait('TURN',first.from,null,first.turnPenaltyS);
+      let end=i+1;
+      if(continuous){
+        while(end<movementSpecs.length&&!movementSpecs[end].s.turnPenaltyS&&
+          movementSpecs[end-1].s.to!==route.stopAnchors[nextStop])end++;
+      }
+      const block=continuous?continuousRunningTimeline(movementSpecs.slice(i,end).map(x=>x.continuousEdge!)):undefined;
+      const blockStart=time;
+      for(let j=i;j<end;j++){
+        const {s,cap,accelerationS,brakingS}=movementSpecs[j], crossing=block?.crossings[j-i];
+        const duration=crossing?add(blockStart,crossing.occupyUntilS)-time:segmentDuration(s.distanceM,cap,accelerationS,brakingS);
+        // R33 dispatch and energy currently require every traversed edge to
+        // have a positive integer event interval. Never stretch a short edge
+        // or drop an energy posting to force unrepresentable routes through.
+        if(duration<1)fail('continuous crossing requires finer event resolution');
+        append({kind:'MOVE',from:s.from,to:s.to,edgeId:s.edgeId,stationId:null,resourceId:requireResource(edgeResources.get(s.edgeId)),distanceM:s.distanceM,speedLimitKmh:cap,accelerationS,brakingS,
+          ...(crossing?{continuous:crossing,occupyStartS:add(blockStart,crossing.occupyFromS)}:{})},duration);
+        if(s.to===route.stopAnchors[nextStop]){
+          if(nextStop<route.stopAnchors.length-1)wait('DWELL',s.to,route.route.stopIds[nextStop],raw.dynamics.dwellS[nextStop-1]);
+          nextStop++;
+        }
+      }
+      i=end;
+    }
+    if(continuous){
+      const lastEnd=new Map<string,number>();
+      for(const phase of phases){
+        if((lastEnd.get(phase.resourceId)??0)>(phase.occupyStartS??phase.startS))
+          fail('continuous occupancy overlap on the same resource needs grouped reservations');
+        lastEnd.set(phase.resourceId,phase.endS);
+      }
     }
     if(nextStop!==route.stopAnchors.length||distance!==route.route.distanceM||time<route.route.expectedDurationS)fail('movement plan continuity or totals mismatch');
     if(binding&&encountered.size!==physicsRows.size)fail('unused physics evidence outside exact route and traction mode');
@@ -284,7 +324,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   const getPlan=(key:string)=>planIndex.get(key)??fail('unknown movement plan');
   const getTrain=(key:string)=>trains.get(key)??fail('unknown owned train');
   const scenarioSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,infrastructure:infra,plans,roster,limits});
-  const window=(t:Trip,p:Phase,lane:number):Window=>({resourceId:p.resourceId,lane,start:add(t.departureSimS,p.startS),end:add(t.departureSimS,p.endS)});
+  const window=(t:Trip,p:Phase,lane:number):Window=>({resourceId:p.resourceId,lane,start:add(t.departureSimS,p.occupyStartS??p.startS),end:add(t.departureSimS,p.endS)});
   const windows=(t:Trip)=>getPlan(t.planId).phases.map((p,i)=>window(t,p,t.lanes[i]));
   // Per-resource/lane interval index. Sorting validates all conflicts, including
   // historical records, without quadratic pairwise validation.
@@ -364,7 +404,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     let byRes=verified.byRes;
     for(const [phaseIndex,phase] of p.phases.entries()){
       const cap=capacities.get(phase.resourceId)!,occ=byRes.get(phase.resourceId);
-      const start=add(t.departureSimS,phase.startS),end=add(t.departureSimS,phase.endS);
+      const start=add(t.departureSimS,phase.occupyStartS??phase.startS),end=add(t.departureSimS,phase.endS);
       const w={resourceId:phase.resourceId,lane:0,start,end};
       const lane=findFreeLane(occ,cap,w);
       if(lane===undefined){
@@ -476,13 +516,22 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   }
   /** Pure observation of the aggregate's already authenticated movement
    * state and authoritative simulation clock. No second scheduler. */
+  function samplePhase(phase:Phase,dt:number){
+    if(phase.kind!=='MOVE')return {distanceM:0,speedMmPerS:0};
+    if(!phase.continuous)return segmentPosition(phase.distanceM,phase.speedLimitKmh,phase.accelerationS,phase.brakingS,dt);
+    const cross=phase.continuous;
+    if(dt===phase.endS-phase.startS)return {distanceM:phase.distanceM,speedMmPerS:cross.profile.exitMmPerS};
+    const local=Math.max(0,Math.min(cross.profile.durationS,dt+(Math.ceil(cross.startS)-cross.startS)));
+    const motion=sampleContinuousEdge(cross.profile,local);
+    return {distanceM:Math.min(phase.distanceM,Math.floor(motion.distanceM)),speedMmPerS:Math.floor(motion.speedMmPerS)};
+  }
   function projectOneTrip(t:Trip,simTimeS:number){
     const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
     if(t.phaseIndex<0)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'RESERVED',nodeId:p.origin,edgeId:null,stationId:null,distanceM:0,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:null};
     if(t.phaseIndex===p.phases.length)return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:'ARRIVED',nodeId:p.destination,edgeId:null,stationId:null,distanceM:p.distanceM,edgeDistanceM:0,speedMmPerS:0,geometry:null,resourceId:null,lane:null,arrivalSimS:add(t.departureSimS,p.durationS)};
     const phase=p.phases[t.phaseIndex],dt=integer(Math.min(elapsed-phase.startS,phase.endS-phase.startS));
-    const motion=phase.kind==='MOVE'?segmentPosition(phase.distanceM,phase.speedLimitKmh,phase.accelerationS,phase.brakingS,dt):{distanceM:0,speedMmPerS:0};
-    return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:phase.kind==='MOVE'?'RUNNING':'DWELL',nodeId:phase.kind==='MOVE'?(dt===phase.endS-phase.startS?phase.to:dt===0?phase.from:null):phase.from,edgeId:phase.edgeId,stationId:phase.stationId,distanceM:add(phase.distanceBeforeM,motion.distanceM),edgeDistanceM:motion.distanceM,speedMmPerS:motion.speedMmPerS,geometry:phase.edgeId?graph.edge(phase.edgeId).geometry:null,resourceId:phase.resourceId,lane:t.lanes[t.phaseIndex],arrivalSimS:null};
+    const motion=samplePhase(phase,dt);
+    return {tripId:t.tripId,trainId:t.trainId,planId:t.planId,status:phase.kind==='MOVE'?'RUNNING':'DWELL',nodeId:phase.kind==='MOVE'?(dt===phase.endS-phase.startS?phase.to:(dt===0&&(!phase.continuous||Number.isInteger(phase.continuous.startS)))?phase.from:null):phase.from,edgeId:phase.edgeId,stationId:phase.stationId,distanceM:add(phase.distanceBeforeM,motion.distanceM),edgeDistanceM:motion.distanceM,speedMmPerS:motion.speedMmPerS,geometry:phase.edgeId?graph.edge(phase.edgeId).geometry:null,resourceId:phase.resourceId,lane:t.lanes[t.phaseIndex],arrivalSimS:null};
   }
   function checkTripClock(t:Trip,simTimeS:number){
     const p=getPlan(t.planId),elapsed=simTimeS-t.departureSimS;
@@ -518,9 +567,10 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const current=projectOneTrip(t,at),p=getPlan(t.planId);
     const elapsed=Math.max(0,Math.min(p.durationS,at-t.departureSimS));
     const phases=p.phases.flatMap((phase,phaseIndex)=>{
-      if(phaseIndex>t.phaseIndex||elapsed<=phase.startS)return [];
+      if(phaseIndex>t.phaseIndex||elapsed<phase.startS||
+        (elapsed===phase.startS&&(!phase.continuous||Number.isInteger(phase.continuous.startS))))return [];
       const durationS=Math.min(elapsed,phase.endS)-phase.startS;
-      const motion=phase.kind==='MOVE'?segmentPosition(phase.distanceM,phase.speedLimitKmh,phase.accelerationS,phase.brakingS,durationS):{distanceM:0,speedMmPerS:0};
+      const motion=samplePhase(phase,durationS);
       return [{phaseIndex,kind:phase.kind,edgeId:phase.edgeId,from:phase.from,to:phase.to,stationId:phase.stationId,resourceId:phase.resourceId,lane:t.lanes[phaseIndex],elapsedS:durationS,distanceM:motion.distanceM,runningS:phase.kind==='MOVE'?durationS:0,idleS:phase.kind==='MOVE'?0:durationS,complete:durationS===phase.endS-phase.startS}];
     });
     const distanceM=phases.reduce((n,x)=>add(n,x.distanceM),0);
