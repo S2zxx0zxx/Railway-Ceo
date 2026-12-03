@@ -1,3 +1,4 @@
+import {PRIVATE_CAPEX_INDEX,regionalCapitalIndex,indexedCapexMinor} from '../economy/region-index';
 import {DIVIDEND_POLICY,DIVIDEND_PERIOD_S,dividendLimit} from '../economy/equity';
 import {PRIVATE_MARKET_VALUATION,privateOperatingMultiplier} from '../economy/private-market-valuation';
 import {assessGameCreditRisk,GAME_CREDIT_RISK} from '../economy/game-credit-risk';
@@ -143,13 +144,14 @@ export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
 export const SALE_DATE_VALUATION='sale-date-valuation-v1' as const;
 export const BOOKING_LOAD_WEAR='booking-load-wear-v1' as const;
 const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{
-  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;stockValuation?:typeof PRIVATE_MARKET_VALUATION;dividends?:typeof DIVIDEND_POLICY;
+  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;stockValuation?:typeof PRIVATE_MARKET_VALUATION;dividends?:typeof DIVIDEND_POLICY;capexIndex?:typeof PRIVATE_CAPEX_INDEX;
 }=>{
- const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,stockValuation,dividends,...base}=record(v,p);
+ const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,stockValuation,dividends,capexIndex,...base}=record(v,p);
  // Exact decode rejects any other keys; absent policy bytes are unchanged.
  return {...legacyActualSettlement(base,p),...(passengerRefunds===undefined?{}:{passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])(passengerRefunds,p+'.passengerRefunds')}),
    ...(crewRestS===undefined?{}:{crewRestS:positive(crewRestS,p+'.crewRestS')}),
    ...(wearLoad===undefined?{}:{wearLoad:enumeration([BOOKING_LOAD_WEAR])(wearLoad,p+'.wearLoad')}),
+   ...(capexIndex===undefined?{}:{capexIndex:enumeration([PRIVATE_CAPEX_INDEX])(capexIndex,p+'.capexIndex')}),
    ...(dividends===undefined?{}:{dividends:enumeration([DIVIDEND_POLICY])(dividends,p+'.dividends')}),
    ...(stockValuation===undefined?{}:{stockValuation:enumeration([PRIVATE_MARKET_VALUATION])(stockValuation,p+'.stockValuation')}),
    ...(saleValuation===undefined?{}:{saleValuation:enumeration([SALE_DATE_VALUATION])(saleValuation,p+'.saleValuation')}),
@@ -1047,6 +1049,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       profitMinor:a.accountingProfitMinor,paidMinor:view.totalDividendsMinor??'0',payoffEquityMinor,unpostedInterestMinor:String(additionalInterest)});
     return {capMinor:cap,reserveMinor:String(reserve),pendingReason:reason??(cap==='0'?'No distributable retained profit or free cash.':null),payoffEquityMinor,overdueLoans:loan.defaultedLoans};
   }
+  function capitalPrice(baseMinor:string,stationId:string,at:number){
+    const index=life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?regionalCapitalIndex(stationId,at):null;
+    return {priceMinor:index?indexedCapexMinor(baseMinor,index.indexBps):baseMinor,index};
+  }
   async function runFinance(s:DispatchState,q:ReturnType<typeof financeCommand>,at:number){
     if(!life)fail('financial lifecycle not configured');
     const {g,a,due}=await financialBoundary(s);
@@ -1109,9 +1115,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(!('energyPerKm' in entry))return fail('powered rolling stock model required');
       const y=fleetCheckCapacity(next,action.yardId);
       if(y.base.companyId!==cfg.governance.companyId)fail('unowned yard');
-      if(BigInt(entry.model.purchasePriceMinor)>BigInt(a.liquidityView.availableCashMinor))fail('insufficient available cash');
+      const {priceMinor}=capitalPrice(entry.model.purchasePriceMinor,y.base.stationId,at);
+      if(BigInt(priceMinor)>BigInt(a.liquidityView.availableCashMinor))fail('insufficient available cash');
       const ref=catalog.reference(entry.model.id),{usefulLifeS,...serviceRule}=cm.serviceDefaults;
-      const operations=await appendDynamicTrain(catalog,next.operations,{train:{id:action.trainId,companyId:cfg.governance.companyId,modelId:entry.model.id,state:'PARKED',conditionBps:10000,baseId:y.base.id,routeId:null},catalogReference:ref,acquiredAtSimS:at,ageAtAcquisitionS:0,odometerM:0},{type:'configure-maintenance',trainId:action.trainId,atSimS:at,service:serviceRule,asset:{purchaseMinor:entry.model.purchasePriceMinor,residualMinor:String(BigInt(entry.model.purchasePriceMinor)/10n),usefulLifeS}});
+      const operations=await appendDynamicTrain(catalog,next.operations,{train:{id:action.trainId,companyId:cfg.governance.companyId,modelId:entry.model.id,state:'PARKED',conditionBps:10000,baseId:y.base.id,routeId:null},catalogReference:ref,acquiredAtSimS:at,ageAtAcquisitionS:0,odometerM:0},{type:'configure-maintenance',trainId:action.trainId,atSimS:at,service:serviceRule,asset:{purchaseMinor:priceMinor,residualMinor:String(BigInt(priceMinor)/10n),usefulLifeS}});
       const extraTrains=[...(next.extraTrains??[]),{trainId:action.trainId,catalogReference:ref,yardId:action.yardId,nodeId:y.nodeId}];
       movement.syncRoster(extraTrains);
       if(crewByTrain&&s.operations.policy.crew.length){
@@ -1154,9 +1161,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(y.base.companyId!==cfg.governance.companyId)fail('unowned yard');
       const curExtra=next.yardExtras?.[action.yardId]??0;
       if(y.yard.capacity+curExtra+cm.yardStepCapacity>cm.maxYardCapacity)fail('yard at maximum configured capacity');
-      if(BigInt(cm.yardExpandCostMinor)>BigInt(a.liquidityView.availableCashMinor))fail('insufficient available cash');
+      const {priceMinor}=capitalPrice(cm.yardExpandCostMinor,y.base.stationId,at);
+      if(BigInt(priceMinor)>BigInt(a.liquidityView.availableCashMinor))fail('insufficient available cash');
       const yardExtras={...(next.yardExtras??{}),[action.yardId]:curExtra+cm.yardStepCapacity};
-      next={...next,yardExtras,accounting:await post(next,{type:'yard-upgrade',atSimS:at,eventId:aid,yardId:action.yardId,costMinor:cm.yardExpandCostMinor},aid)};
+      next={...next,yardExtras,accounting:await post(next,{type:'yard-upgrade',atSimS:at,eventId:aid,yardId:action.yardId,costMinor:priceMinor},aid)};
     }else if(action.type==='dividend'){
       const d=dividendEligibility(s,a,g,at)??fail('game dividends not configured');
       if(d.pendingReason)fail(d.pendingReason);
@@ -1812,7 +1820,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const equityReceipt=q.action.type==='ipo-issue'||q.action.type==='ipo-trade'
           ?(s.equity&&inspectFictionalEquityBook(s.equity).receipts.find(r=>r.eventId===aid))??fail('missing equity receipt'):undefined;
         const dividendReceipt=q.action.type==='dividend'?(s.equity&&inspectFictionalEquityBook(s.equity).dividends?.find(r=>r.eventId===aid))??fail('missing dividend receipt'):undefined;
-        const result=freeze({commandId:q.commandId,accountingCommandId:aid,action:q.action,...(equityReceipt?{equityReceipt}:{}),...(dividendReceipt?{dividendReceipt}:{}),atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'||q.action.type==='repay-due'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
+        const capitalAction=q.action.type==='buy-train'||q.action.type==='expand-yard'?q.action:undefined;
+        const capex=capitalAction?capitalPrice(capitalAction.type==='buy-train'?catalog.entry(capitalAction.modelId).model.purchasePriceMinor:commerce!.yardExpandCostMinor,
+          fleet!.yard(capitalAction.yardId).base.stationId,snapshot.simTimeS):undefined;
+        const result=freeze({commandId:q.commandId,...(capex?.index?{capex}:{}),accountingCommandId:aid,action:q.action,...(equityReceipt?{equityReceipt}:{}),...(dividendReceipt?{dividendReceipt}:{}),atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'||q.action.type==='repay-due'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
         current=snapshot;return freeze({snapshot,result});
       });
     }
@@ -1909,7 +1920,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         return {receipt:r,closure,revenue,energy,postings,contribution};
       });
       const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,commerce,allowDynamicFares});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,capexIndexByYard:life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?Object.fromEntries(yards.map(y=>[y.id,regionalCapitalIndex(y.base.stationId,current.simTimeS)])):null,commerce,allowDynamicFares});
     });}
     async function advance(target:unknown,budget:unknown,expectedChecksum:unknown){
       const t=integer(target),n=limit(budget),expected=sha256(expectedChecksum);

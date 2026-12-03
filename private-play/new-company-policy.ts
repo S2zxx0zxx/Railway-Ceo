@@ -1,3 +1,4 @@
+import {PRIVATE_CAPEX_INDEX} from '../src/rail/economy/region-index';
 import {PRIVATE_MARKET_VALUATION} from '../src/rail/economy/private-market-valuation';
 import {PRIVATE_GAME_IPO,DIVIDEND_POLICY} from '../src/rail/economy/equity';
 import {PRIVATE_WEAR_LINER} from '../src/rail/economy/reliability-refit';
@@ -14,6 +15,7 @@ export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  ...NEW_PRIVATE_MARKET_CHOICE,economyStart:'starter-v2',
  freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,
  freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,
+ capexIndexRevision:PRIVATE_CAPEX_INDEX,
  dividendRevision:DIVIDEND_POLICY,
  stockValuationRevision:PRIVATE_MARKET_VALUATION,
  ipoRevision:PRIVATE_GAME_IPO.policyId,
