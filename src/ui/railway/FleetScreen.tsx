@@ -25,6 +25,7 @@ const minorOk=(v:string)=>/^\d+$/.test(v.trim());
 // Keep clock-only changes out of consent for the existing operations screens.
 // Changed fees, demand allocations, service terms or settlement evidence still
 // produce a new review rather than a commit.
+type SaleReview={bookValueMinor:string;noncashExpenseMinor:string;resaleProceedsMinor:string;disposalGainLossMinor:string};
 function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
  const x=value as Record<string,unknown>;
  switch(kind){
@@ -32,7 +33,7 @@ function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
    const o=value as Offer,{expiresAtSimS,stateVersion,...terms}=o.quote.quote;
    return [terms,o.allocationSha256,o.quote.risks];
   }
-  case 'finance':return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,x.debtBeforeMinor,x.debtAfterMinor,x.lot,x.contract,(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];
+  case 'finance':return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,x.debtBeforeMinor,x.debtAfterMinor,x.lot,x.contract,(()=>{const v=x.sale as SaleReview|undefined;return v&&[v.bookValueMinor,v.noncashExpenseMinor,v.resaleProceedsMinor,v.disposalGainLossMinor];})(),(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];
   case 'licensed-route':return [x.feeMinor,x.routesRevision];
   case 'fleet':{
    const j=(x.job??null) as Row['maintenance']['activeJob'];
@@ -211,7 +212,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
     {checked.command.kind==='quote'&&<QuoteCard offer={checked.result as Offer}/>}
     {checked.command.kind==='licensed-route'&&<div><Pair label="Exact licence fee">{money((checked.result as {feeMinor:string}).feeMinor)}</Pair><p>Only the validated configured route will change. Existing trip terms remain immutable.</p></div>}
     {checked.command.kind==='fleet'&&(()=>{const job=(checked.result as {job:Row['maintenance']['activeJob']}).job;return job?<div><Pair label="Actual service cost if committed">{money(job.job.costMinor)}</Pair><Pair label="Service duration">{duration(job.job.endS-job.job.startS)}</Pair><Pair label="Repair / scheduled cost">{money(job.repairCostMinor)} / {money(job.scheduledCostMinor)}</Pair></div>:null;})()}
-    {checked.command.kind==='finance'&&(()=>{const res=checked.result as {cashBeforeMinor:string;cashAfterMinor:string};return <div><Pair label="Cash before">{money(res.cashBeforeMinor)}</Pair><Pair label="Cash after">{money(res.cashAfterMinor)}</Pair></div>;})()}
+    {checked.command.kind==='finance'&&(()=>{const res=checked.result as {cashBeforeMinor:string;cashAfterMinor:string;sale?:SaleReview};return <div><Pair label="Cash before">{money(res.cashBeforeMinor)}</Pair><Pair label="Cash after">{money(res.cashAfterMinor)}</Pair>{res.sale&&<><Pair label="Train carrying value at sale">{money(res.sale.bookValueMinor)}</Pair><Pair label="Additional noncash depreciation">{money(res.sale.noncashExpenseMinor)}</Pair><Pair label="Sale proceeds">{money(res.sale.resaleProceedsMinor)}</Pair><Pair label="Disposal gain / loss">{money(res.sale.disposalGainLossMinor)}</Pair></>}</div>;})()}
     {checked.command.kind==='bulk'&&<div>{(checked.result as {commandId:string;ok:boolean;reason?:string}[]).map(x=><p key={x.commandId}>{x.commandId}: {x.ok?'Eligible':x.reason}</p>)}</div>}
     <button className="rf-primary" type="button" disabled={busy||!!blocked} onClick={()=>commit(checked)}>Confirm commit</button><button className="rf-danger" type="button" disabled={busy} onClick={()=>setChecked(undefined)}>Cancel preview</button>
   </section>}

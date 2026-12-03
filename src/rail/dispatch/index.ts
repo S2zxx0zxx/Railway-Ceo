@@ -20,7 +20,7 @@ import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, cal
 import { bookingLoadWearBps } from '../economy/booking-load-wear';
 import { decodeFreightLoad, freightPayloadLimitKg } from '../economy/freight-payload';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, decodeDieselBsfcPolicy, prepareBoundDieselModel, boundDieselRequirements, decodeContinuousElectricPolicy, prepareBoundElectricModel, boundElectricRequirements, type EnergyBook } from '../economy/energy';
-import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, selectRestedOperatingCrew, findTrainWearLiner, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
+import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, projectOperatingAssetAt, findOperatingDisposalReceipt, findOperatingDuty, selectRestedOperatingCrew, findTrainWearLiner, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, allAccountingTransactions, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
@@ -136,15 +136,17 @@ const boundEnergyConfig=(v:unknown,p='bound energy policy'):ReturnType<typeof le
 const actualSettlementShape={partialDelivery:enumeration(['reached-stations']),energyPlans:distinct(list(boundEnergyConfig,0,10000),x=>x.templateId)};
 const legacyActualSettlement=object(actualSettlementShape);
 export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
+export const SALE_DATE_VALUATION='sale-date-valuation-v1' as const;
 export const BOOKING_LOAD_WEAR='booking-load-wear-v1' as const;
 const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{
-  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;
+  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;
 }=>{
- const {passengerRefunds,crewRestS,wearLoad,wearLiner,...base}=record(v,p);
+ const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,...base}=record(v,p);
  // Exact decode rejects any other keys; absent policy bytes are unchanged.
  return {...legacyActualSettlement(base,p),...(passengerRefunds===undefined?{}:{passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])(passengerRefunds,p+'.passengerRefunds')}),
    ...(crewRestS===undefined?{}:{crewRestS:positive(crewRestS,p+'.crewRestS')}),
    ...(wearLoad===undefined?{}:{wearLoad:enumeration([BOOKING_LOAD_WEAR])(wearLoad,p+'.wearLoad')}),
+   ...(saleValuation===undefined?{}:{saleValuation:enumeration([SALE_DATE_VALUATION])(saleValuation,p+'.saleValuation')}),
    ...(wearLiner===undefined?{}:{wearLiner:enumeration([PRIVATE_WEAR_LINER.id])(wearLiner,p+'.wearLiner')})};
 };
 const legacyLifecycle=object(lifecycleShape),extendedLifecycle=object({...lifecycleShape,actualSettlement});
@@ -1081,11 +1083,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(!cm||cm.allowSellTrain!=='yes')return fail('train sale disabled');
       if(g.stage!=='HEALTHY')fail('train sale requires healthy company');
       const row=fleetRow(next,action.trainId);
-      if(row.state!=='PARKED'||row.yardId===null||row.tripId||row.jobId)fail('park unassigned train at owned yard before sale');
+      if(row.state!=='PARKED'||row.yardId===null||row.tripId||row.jobId||fleet!.yard(row.yardId).base.companyId!==cfg.governance.companyId)fail('park unassigned train at owned yard before sale');
       if(next.routes&&inspectLicensedRoutes(next.routes).assignments.some(x=>x.trainId===action.trainId))fail('unassign train route before sale');
       const maintAsset=findOperatingMaintenance(catalog,next.operations,action.trainId)?.asset;
       if(!maintAsset||maintAsset.disposedAtSimS!==null)return fail('missing or already disposed train asset');
-      const bv=BigInt(maintAsset.purchaseMinor)-BigInt(maintAsset.accumulatedDepreciationMinor);
+      const bv=BigInt(life?.actualSettlement?.saleValuation===SALE_DATE_VALUATION
+        ?projectOperatingAssetAt(catalog,next.operations,action.trainId,at).bookValueMinor:maintAsset.bookValueMinor);
       const proceeds=minor(String((bv>0n?bv:0n)*BigInt(cm.resaleRecoveryBps)/10000n));
       const operations=applyOperatingEvent(catalog,next.operations,{expectedRevision:next.operations.revision,event:{type:'dispose',trainId:action.trainId,atSimS:at,proceedsMinor:proceeds}});
       const retiredTrains=[...(next.retiredTrains??[]),action.trainId];
@@ -1741,7 +1744,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const out=await scheduler.advance(queued,current.simTimeS,1);if(!out.complete)fail('finance event budget exhausted');
         const snapshot=await verify(await syncBoundary(out.snapshot)),s=snapshot.state;
         const after=await inspectAccountingBook(s.accounting,src(s)),market=s.market?inspectEnergyMarket(s.market):null;
-        const result=freeze({commandId:q.commandId,accountingCommandId:aid,action:q.action,atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,debtBeforeMinor:q.action.type==='repay-full'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
+        const result=freeze({commandId:q.commandId,accountingCommandId:aid,action:q.action,atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
         current=snapshot;return freeze({snapshot,result});
       });
     }
