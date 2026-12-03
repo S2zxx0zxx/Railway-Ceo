@@ -1,5 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import {decodeFeederStorage,feederPolicy,recordFeederSettlement} from '../src/rail/economy/feeder-storage';
+import {inspectAccountingTimeline} from '../src/rail/economy/accounting';
+import {evaluateSolvency} from '../src/rail/economy/governance';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 
@@ -67,6 +69,17 @@ describe('shared provisional feeder meter',()=>{
    expect(gridPostings[0].creditMinor).toBe(proof.exportCreditMinor);
    expect((await a.inspectManagement()).trips.find(x=>x.receipt.tripId===d2.receipt.tripId)?.contribution?.gridExportMinor).toBe(proof.exportCreditMinor);
    expect(BigInt(row!.storedWh)+BigInt(proof.chargedWh)-BigInt(proof.exportedWh)).toBe(BigInt(proof.storedWh));
+   const state=a.snapshot().state,policy=feederPolicy(s.runtime.workerRecipe.config.feederStorage!);
+   const context={catalog:s.runtime.catalog,demand:state.demand,revenue:state.revenue,energy:state.energy,operations:state.operations,
+    incentives:state.incentives,market:state.market!,equity:state.equity!,routes:state.routes!,feeder:{policy,book:state.feederStorage!}};
+   const good=await inspectAccountingTimeline(state.accounting,context);
+   expect(good.view).toEqual(accounting);
+   expect(await inspectAccountingTimeline(clone(state.accounting),context)).toEqual(good);
+   await evaluateSolvency(state.accounting,context,s.runtime.workerRecipe.config.governance);
+   const noMeter={...context,feeder:{policy,book:decodeFeederStorage({schemaVersion:1,history:[]},policy)}};
+   await expect(inspectAccountingTimeline(state.accounting,noMeter)).rejects.toThrow();
+   await expect(evaluateSolvency(state.accounting,noMeter,s.runtime.workerRecipe.config.governance)).rejects.toThrow();
+   expect(await inspectAccountingTimeline(state.accounting,context)).toEqual(good);
    expect((await s.runtime.open(clone(a.snapshot()))).snapshot()).toEqual(a.snapshot());
   }finally{s.session.close();}
  },30000);

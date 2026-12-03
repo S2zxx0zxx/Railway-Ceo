@@ -313,6 +313,7 @@ type PendingViewMeta={
   unsyncedAssetIds:string[];
 };
 type ReplaySeed={
+  catalog:RollingStockCatalog;
   liquidity:ReturnType<typeof createLiquidityReplay>;
   balances:Map<Account,bigint>;
   journalChunks:(readonly JournalEntry[])[];
@@ -344,7 +345,7 @@ function reserveDepTuple(c:Pick<Sources,'d'|'r'|'e'>,tripId:string){
   return [t?.dispatchSimS??null,r?.terms??null,r?.binding??null,er?.allocations??null,b?.type==='reserve'&&b.planSha256?b:null];
 }
 function matchesIncrementalSources(seed:ReplaySeed,c:Sources):boolean{
-  if(!seed.depTrackedAll)return false;
+  if(!seed.depTrackedAll||seed.catalog!==c.catalog)return false;
   if(c.eq!==seed.sources.eq||c.rb!==seed.sources.rb)return false;
   if(c.g!==seed.sources.g){
     const old=seed.sources.g;
@@ -430,7 +431,7 @@ async function continuationKey(s:Book,c:Sources){
 }
 const trustedReplayByBook=new WeakMap<object,ReplaySeed>();
 function replaySourcesMatch(a:ReplaySeed['sources'],b:Sources){
-  return a.d===b.d&&a.r===b.r&&a.e===b.e&&a.o===b.o&&a.i===b.i&&a.m===b.m&&a.eq===b.eq&&a.rb===b.rb;
+  return a.d===b.d&&a.r===b.r&&a.e===b.e&&a.o===b.o&&a.i===b.i&&a.m===b.m&&a.eq===b.eq&&a.rb===b.rb&&a.g===b.g;
 }
 async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},captureTimeline=true,needView=true,precomputed?:{bookEvidence:string;sourcesEvidence:string;directSeed?:ReplaySeed}){
   const finishProfile=beginRailwayProfile('accounting.replay');
@@ -1029,7 +1030,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     endNeedView();
   }
   const nextSeed:ReplaySeed={
-    liquidity,balances,journalChunks,claims,commands,reversible,assets,lots,
+    catalog:c.catalog,liquidity,balances,journalChunks,claims,commands,reversible,assets,lots,
     energyInventorySum,activeBasisSum,activeAccumulatedSum,
     flows,now,initial,timelineChunks,depTrackedAll,reserveDeps,
     sources:{d:c.d,r:c.r,e:c.e,o:c.o,i:c.i,m:c.m,eq:c.eq,rb:c.rb,g:c.g},
@@ -1078,25 +1079,34 @@ const cachedReplay=immutableReplayCache<ReadonlyTree<Awaited<ReturnType<typeof r
 // Exact structural Merkle hashes bind every source and book; zero 4MB cutoff.
 const canonicalReplays=new WeakMap<RollingStockCatalog,Map<string,Promise<ReadonlyTree<Awaited<ReturnType<typeof replay>>>>>>();
 async function canonicalValidatedReplay(input:unknown,c:AccountingSources){
-  const finish=beginRailwayProfile('accounting.canonicalEvidence');let bookEvidence:string,sourcesEvidence:string,evidence:string;
   const isTrusted=typeof input==='object'&&input!==null&&trustedAccountingBooks.has(input);
   const decodedInput=isTrusted?(input as Book):book(input),decodedSources=sources(c,true);
+  // A module-issued book and its exact already validated source identities can
+  // reconstruct the same read projection directly. Imported copies and changed
+  // sources still go through full canonical evidence and dependency validation.
+  const seed=isTrusted?trustedReplayByBook.get(decodedInput):undefined;
+  if(seed?.catalog===c.catalog&&replaySourcesMatch(seed.sources,decodedSources)){
+    const end=beginRailwayProfile('accounting.exactTrustedProjection');
+    try{return freezeView(await replay(decodedInput,decodedSources,undefined,true,true,
+      {bookEvidence:'',sourcesEvidence:'',directSeed:seed}));}
+    finally{end();}
+  }
+  const finish=beginRailwayProfile('accounting.canonicalEvidence');let bookEvidence:string,sourcesEvidence:string,evidence:string;
   try{
     bookEvidence=await merkleHash(decodedInput);
-    sourcesEvidence=await merkleHash([decodedSources.d,decodedSources.r,decodedSources.e,decodedSources.o,decodedSources.i,decodedSources.m,decodedSources.eq,decodedSources.rb]);
+    const {d,r,e,o,i,m,eq,rb,g}=decodedSources;
+    sourcesEvidence=await merkleHash([d,r,e,o,i,m,eq,rb,...(g?[g]:[])]);
     evidence=bookEvidence+':'+sourcesEvidence;
   }finally{finish();}
   let cache=canonicalReplays.get(c.catalog);if(!cache){cache=new Map();canonicalReplays.set(c.catalog,cache);}
   const old=cache.get(evidence);
   if(old){const end=beginRailwayProfile('accounting.validatedEvidenceReuse');end();return old;}
-  const trustedPrev=isTrusted?trustedReplayByBook.get(decodedInput):undefined;
-  const matchedDirect=trustedPrev&&replaySourcesMatch(trustedPrev.sources,decodedSources)?trustedPrev:undefined;
-  const result=(async()=>freezeView(await replay(decodedInput,decodedSources,undefined,true,true,{bookEvidence,sourcesEvidence,...(matchedDirect?{directSeed:matchedDirect}:{})})) )();
+  const result=(async()=>freezeView(await replay(decodedInput,decodedSources,undefined,true,true,{bookEvidence,sourcesEvidence})))();
   cache.set(evidence,result);while(cache.size>2)cache.delete(cache.keys().next().value!);
   try{return await result;}catch(error){if(cache.get(evidence)===result)cache.delete(evidence);throw error;}
 }
 function validatedReplay(input:unknown,c:AccountingSources){
-  return cachedReplay(c.catalog,[input,c.demand,c.revenue,c.energy,c.operations,c.incentives,c.market,c.equity,c.routes],
+  return cachedReplay(c.catalog,[input,c.demand,c.revenue,c.energy,c.operations,c.incentives,c.market,c.equity,c.routes,c.feeder?.policy,c.feeder?.book],
     ()=>canonicalValidatedReplay(input,c));
 }
 export async function decodeAccountingBook(input:unknown,c:AccountingSources):Promise<AccountingBook>{return (await validatedReplay(input,c)).book;}
@@ -1106,7 +1116,7 @@ export async function inspectAccountingBook(input:unknown,c:AccountingSources){r
  * After = committed candidate effect. Never trusts externally supplied metrics. */
 export async function inspectAccountingTimeline(input:unknown,c:AccountingSources){
   const x=await validatedReplay(input,c);
-  return freeze({book:x.book,initial:x.initial??fail('missing initial snapshot'),timeline:x.timeline,view:x.view});
+  return freezeView({book:x.book,initial:x.initial??fail('missing initial snapshot'),timeline:x.timeline,view:x.view});
 }
 export async function applyAccountingCommand(input:unknown,c:AccountingSources,cmd:unknown):Promise<AccountingBook>{
   const isTrusted=typeof input==='object'&&input!==null&&trustedAccountingBooks.has(input);
