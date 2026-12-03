@@ -880,6 +880,13 @@ export function findOperatingTrain(catalog:RollingStockCatalog,input:unknown,tra
   if(!t)return undefined;
   return {trainId,conditionBps:t.conditionBps,odometerM:t.odometerM,lastArrivalSimS:t.lastArrivalSimS,lastActivitySimS:t.lastActivitySimS};
 }
+/** Use the same cumulative depreciation as a disposal at the given time. */
+export function projectOperatingAssetAt(catalog:RollingStockCatalog,input:unknown,trainId:string,atSimS:number){
+  const t=lookupOpTrain(readOperatingNode(catalog,input),trainId),m=t?.maintenance;
+  if(!t||!m||m.disposedAtSimS!==null||atSimS<m.depreciatedThroughSimS)fail('train asset is not available for valuation');
+  return calculateDepreciation({asset:m!.asset,fromElapsedS:m!.depreciatedThroughSimS-t!.opening.acquiredAtSimS,toElapsedS:atSimS-t!.opening.acquiredAtSimS});
+}
+
 export function findOperatingMaintenance(catalog:RollingStockCatalog,input:unknown,trainId:string){
   const node=readOperatingNode(catalog,input),t=lookupOpTrain(node,trainId);
   if(!t)return undefined;

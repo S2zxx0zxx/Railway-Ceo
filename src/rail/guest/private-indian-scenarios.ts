@@ -11,7 +11,7 @@ import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, prepareDispatch } from '../dispatch';
+import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
 import { createRevenueBook } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
@@ -57,6 +57,7 @@ export interface IndianScenarioChoice {
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
+  saleValuationRevision?: typeof SALE_DATE_VALUATION;
   wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id;
   passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
@@ -804,7 +805,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifecycle = {
     schemaVersion: 1,
     templates: lifeTemplates,
-    ...(preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined||choice.loadWearRevision===BOOKING_LOAD_WEAR||choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{actualSettlement:{partialDelivery:'reached-stations',...(choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{wearLiner:PRIVATE_WEAR_LINER.id}:{}),...(choice.loadWearRevision===BOOKING_LOAD_WEAR?{wearLoad:BOOKING_LOAD_WEAR}:{}),...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
+    ...(choice.saleValuationRevision===SALE_DATE_VALUATION||preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined||choice.loadWearRevision===BOOKING_LOAD_WEAR||choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{actualSettlement:{partialDelivery:'reached-stations',...(choice.saleValuationRevision===SALE_DATE_VALUATION?{saleValuation:SALE_DATE_VALUATION}:{}),...(choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{wearLiner:PRIVATE_WEAR_LINER.id}:{}),...(choice.loadWearRevision===BOOKING_LOAD_WEAR?{wearLoad:BOOKING_LOAD_WEAR}:{}),...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 
