@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from 'react';
 import { Lightbulb, ArrowRight, ArrowUp, ChevronDown } from 'lucide-react';
 import type { IndianDifficulty, IndianHubId } from '../src/rail/guest/private-indian-scenarios';
-import { STATIONS, SUGGESTED_NAMES, canContinue } from './company-setup-model.mjs';
+import { STATIONS, SUGGESTED_NAMES, SUPPORTED_COUNTRY, canContinue, nextSuggestion } from './company-setup-model.mjs';
 import './company-setup.css';
 
-export type CompanyDraft = { companyName: string; baseStationId: IndianHubId | ''; difficulty: IndianDifficulty | '' };
-export type CompanySetup = { companyName: string; baseStationId: IndianHubId; difficulty: IndianDifficulty };
+export type CompanyDraft = { companyName: string; country: typeof SUPPORTED_COUNTRY | ''; baseStationId: IndianHubId | ''; difficulty: IndianDifficulty | '' };
+export type CompanySetup = { companyName: string; country: typeof SUPPORTED_COUNTRY; baseStationId: IndianHubId; difficulty: IndianDifficulty };
 
 export function CompanyHeader() {
   return <><div className="rc-create-top"/><header className="rc-create-brand" aria-label="Railway CEO">
@@ -18,9 +18,9 @@ export function CompanySetupScreen({ draft, onChange, onNext }: { draft: Company
   const [difficultyHelp,setDifficultyHelp]=useState(false);
   const dialog=useRef<HTMLDialogElement>(null);
   const stationButton=useRef<HTMLButtonElement>(null);
-  const nameIndex=useRef(0);
+  const countrySelect=useRef<HTMLSelectElement>(null);
   const chosen=STATIONS.find(s=>s.id!==null&&s.id===draft.baseStationId);
-  const eligible=canContinue(draft.companyName,draft.baseStationId,draft.difficulty);
+  const eligible=canContinue(draft.companyName,draft.country,draft.baseStationId,draft.difficulty);
   useEffect(()=>{
     const el=dialog.current;
     if(!el)return;
@@ -29,20 +29,22 @@ export function CompanySetupScreen({ draft, onChange, onNext }: { draft: Company
   },[stationOpen]);
   const dismiss=()=>{setStationOpen(false);stationButton.current?.focus();};
   function suggestStation(){
-    const available=STATIONS.filter(s=>s.id!==null);
-    const next=available[(available.findIndex(s=>s.id===draft.baseStationId)+1)%available.length];
-    onChange({...draft,baseStationId:next.id as IndianHubId});
+    const available=STATIONS.flatMap(s=>s.id===null?[]:[s.id]);
+    const next=nextSuggestion<IndianHubId|''>(available,draft.baseStationId);
+    if(next)onChange({...draft,baseStationId:next});
   }
   return <main className="rc-create" aria-label="Create company">
     <CompanyHeader/>
     <div className="rc-create-language"><label><span className="rc-sr">Language</span><select aria-label="Language" defaultValue="en"><option value="en">English</option></select><ChevronDown size={16} aria-hidden="true"/></label></div>
-    <form className="rc-create-form" onSubmit={e=>{e.preventDefault();if(eligible)onNext({companyName:draft.companyName.trim(),baseStationId:draft.baseStationId as IndianHubId,difficulty:draft.difficulty as IndianDifficulty});}}>
+    <form className="rc-create-form" onSubmit={e=>{e.preventDefault();if(eligible&&draft.country)onNext({companyName:draft.companyName.trim(),country:draft.country,baseStationId:draft.baseStationId as IndianHubId,difficulty:draft.difficulty as IndianDifficulty});}}>
       <h1>CREATE COMPANY</h1>
       <p className="rc-create-intro">Do you have what it takes to own and run a railway company?</p>
       <div className="rc-create-fields">
-        <div className="rc-name-row"><input aria-label="Company name" placeholder="Company name" maxLength={40} required autoComplete="organization" value={draft.companyName} onChange={e=>onChange({...draft,companyName:e.target.value})}/><button type="button" aria-label="Suggest company name" onClick={()=>onChange({...draft,companyName:SUGGESTED_NAMES[nameIndex.current++%SUGGESTED_NAMES.length]})}><Lightbulb aria-hidden="true"/></button></div>
-        <div className="rc-country" aria-label="Country">India</div>
-        <div className="rc-station-row"><button type="button" ref={stationButton} aria-haspopup="dialog" aria-expanded={stationOpen} onClick={()=>setStationOpen(true)}>{chosen?.label??'Select station'}</button><button type="button" aria-label="Suggest available station" onClick={suggestStation}><Lightbulb aria-hidden="true"/></button></div>
+        <div className="rc-name-row"><input aria-label="Company name" placeholder="Company name" maxLength={40} required autoComplete="organization" value={draft.companyName} onChange={e=>onChange({...draft,companyName:e.target.value})}/><button type="button" aria-label="Suggest company name" onClick={()=>onChange({...draft,companyName:nextSuggestion(SUGGESTED_NAMES,draft.companyName)??draft.companyName})}><Lightbulb aria-hidden="true"/></button></div>
+        <select className="rc-country" ref={countrySelect} aria-label="Country" required value={draft.country} onChange={e=>onChange({...draft,country:e.target.value===SUPPORTED_COUNTRY?SUPPORTED_COUNTRY:'',baseStationId:''})}>
+          <option value="">Select country</option><option value={SUPPORTED_COUNTRY}>India</option>
+        </select>
+        <div className="rc-station-row"><button type="button" ref={stationButton} aria-haspopup="dialog" aria-expanded={stationOpen} onClick={()=>{if(draft.country)setStationOpen(true);else countrySelect.current?.reportValidity();}}>{chosen?.label??'Select station'}</button><button type="button" aria-label="Suggest available station" onClick={()=>{if(draft.country)suggestStation();else countrySelect.current?.reportValidity();}}><Lightbulb aria-hidden="true"/></button></div>
       </div>
       <fieldset className="rc-difficulty"><legend>Select difficulty</legend><div>
         <button type="button" aria-pressed={draft.difficulty==='easy'} onClick={()=>onChange({...draft,difficulty:'easy'})}>Easy</button>
@@ -53,7 +55,10 @@ export function CompanySetupScreen({ draft, onChange, onNext }: { draft: Company
     </form>
     <dialog className="rc-station-dialog" ref={dialog} aria-labelledby="rc-station-title" onCancel={e=>{e.preventDefault();dismiss();}} onClose={()=>setStationOpen(false)} onClick={e=>{if(e.target===dialog.current)dismiss();}}>
       <div className="rc-station-list"><h2 id="rc-station-title">Select station <span className="rc-radio" aria-hidden="true"/></h2>
-        {STATIONS.map(s=><button key={s.label} type="button" disabled={s.id===null} aria-pressed={s.id!==null&&s.id===draft.baseStationId} onClick={()=>{if(s.id!==null){onChange({...draft,baseStationId:s.id as IndianHubId});dismiss();}}}><span>{s.label}{s.id===null&&<small>Not available yet</small>}{s.detail&&<small>{s.detail}</small>}</span><span className="rc-radio" aria-hidden="true"/></button>)}
+        {STATIONS.map(s=>{const id=s.id;return id===null
+          ? <div className="rc-station-unavailable" key={s.label}><span>{s.label}<small>Not available yet</small></span><span className="rc-radio" aria-hidden="true"/></div>
+          : <button key={s.label} type="button" aria-pressed={id===draft.baseStationId} onClick={()=>{onChange({...draft,baseStationId:id});dismiss();}}><span>{s.label}{s.detail&&<small>{s.detail}</small>}</span><span className="rc-radio" aria-hidden="true"/></button>;
+        })}
       </div>
     </dialog>
   </main>;

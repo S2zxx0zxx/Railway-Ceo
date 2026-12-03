@@ -12,9 +12,13 @@ export const STATIONS = Object.freeze([
   { label: 'Ahmedabad', id: null },
 ]);
 export const SUGGESTED_NAMES = Object.freeze(['Bharat Express Rail','Eastern Railways Co.','Deccan Express Rail','Golden Corridor Rail']);
-export function canContinue(name, stationId, difficulty) {
+export const SUPPORTED_COUNTRY = 'IN';
+export function nextSuggestion(options, current) {
+  return options[(options.indexOf(current) + 1) % options.length];
+}
+export function canContinue(name, country, stationId, difficulty) {
   return typeof name === 'string' && name.trim().length > 0 && name.trim().length <= 40 &&
-    STATIONS.some(s => s.id !== null && s.id === stationId) &&
+    country === SUPPORTED_COUNTRY && STATIONS.some(s => s.id !== null && s.id === stationId) &&
     (difficulty === 'easy' || difficulty === 'realism');
 }
 export function startupEntry(presence, savedChoice) {

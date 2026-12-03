@@ -2,16 +2,16 @@ import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GuestSession } from '../src/rail/guest';
 import { initRailwayPwa } from '../src/rail/guest/pwa';
+import { hasRailwaySaveRecords } from '../src/rail/persistence';
 import { decodeArtManifest } from '../src/rail/catalog/artwork';
 import {
   createIndianPlayableScenario, INDIAN_HUB_CHOICES, INDIAN_STARTER_CHOICES,
   type IndianDifficulty, type IndianHubId, type IndianStarterModelId,
 } from '../src/rail/guest/private-indian-scenarios';
-import { RailwayGuestShell } from '../src/ui/railway/GuestShell';
-import { RailwayMapScreen } from '../src/ui/railway/MapScreen';
 import { PrivateArtManifestContext } from '../src/ui/railway/ModelArtwork';
 import { CompanySetupScreen, type CompanyDraft, type CompanySetup } from './CompanySetupScreen';
-import { startupEntry } from './company-setup-model.mjs';
+import { SUPPORTED_COUNTRY, startupEntry } from './company-setup-model.mjs';
+import { SaveRecoveryScreen } from './SaveRecoveryScreen';
 import { StarterSelectionScreen } from './StarterSelectionScreen';
 import { isStarter } from './starter-selection-model.mjs';
 import { PrivateGameplay } from './PrivateGameplay';
@@ -19,7 +19,7 @@ import { PrivateGameplay } from './PrivateGameplay';
 const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice {
-  companyName: string; difficulty: IndianDifficulty; baseStationId: IndianHubId;
+  companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
   starterModelId: IndianStarterModelId; seed: number;
 }
 type StartupStage = 'session' | 'save-check';
@@ -28,8 +28,7 @@ interface PrivateStartupProps {
 }
 type View = Awaited<ReturnType<GuestSession['store']['open']>>;
 type Scenario = Awaited<ReturnType<typeof createIndianPlayableScenario>>;
-type Entry = { mode: 'create' } | { mode: 'game'; scenario: Scenario; view: View } | { mode: 'recovery'; scenario: Scenario };
-const PROBE_CHOICE: SavedChoice = {companyName:'Bharat Express Rail',difficulty:'easy',baseStationId:'s-hwh',starterModelId:'rc-ep-01',seed:20261130};
+type Entry = { mode: 'create' } | { mode: 'game'; scenario: Scenario; view: View; choice: SavedChoice } | { mode: 'recovery'; session: GuestSession | null; message: string };
 
 function loadChoice(): SavedChoice | null {
   try {
@@ -37,32 +36,32 @@ function loadChoice(): SavedChoice | null {
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<SavedChoice>;
     if(typeof p.companyName !== 'string' || !p.companyName.trim() || p.companyName.length>40 ||
+      (p.country!==undefined && p.country!==SUPPORTED_COUNTRY) ||
       (p.difficulty!=='easy' && p.difficulty!=='realism') ||
       !INDIAN_HUB_CHOICES.some(h=>h.id===p.baseStationId) ||
       !INDIAN_STARTER_CHOICES.some(s=>s.modelId===p.starterModelId) ||
       (p.seed!==undefined && !Number.isSafeInteger(p.seed))) return null;
-    return {companyName:p.companyName,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130};
+    return {companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
 
 function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   const [entry,setEntry]=useState<Entry|null>(null);
-  const [draft,setDraft]=useState<CompanyDraft>({companyName:'',baseStationId:'',difficulty:''});
+  const [draft,setDraft]=useState<CompanyDraft>({companyName:'',country:'',baseStationId:'',difficulty:''});
   const [setup,setSetup]=useState<CompanySetup|null>(null);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
-  const [pwa,setPwa]=useState({offlineReady:false,updateReady:false});
   const [artManifest,setArtManifest]=useState<unknown>(null);
   const sessionRef=useRef<GuestSession|null>(null);
   const createLock=useRef(false);
   const startupFinished=useRef(false);
   const [mapReady,setMapReady]=useState(false);
-  const [recoveryOpen,setRecoveryOpen]=useState(false);
+  const [recoveryOpen,setRecoveryOpen]=useState<false|'menu'|'required'>(false);
 
   useEffect(()=>{
     let live=true;
-    void initRailwayPwa(setPwa).catch(e=>{if(live)setError(String(e));});
+    void initRailwayPwa(()=>{}).catch(e=>{if(live)setError(String(e));});
     void fetch('./private-art-manifest.json')
       .then(r=>{if(!r.ok)throw Error('Private art manifest unavailable');return r.json();})
       .then(m=>{const checked=decodeArtManifest(m);if(live)setArtManifest(checked);})
@@ -74,25 +73,31 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
     let live=true;
     void(async()=>{
       const saved=loadChoice();
-      const sc=await build(saved??PROBE_CHOICE);
-      if(!live){sc.session.close();return;}
-      sessionRef.current=sc.session;
+      const sc=saved?await build(saved):null;
+      if(!live){sc?.session.close();return;}
+      sessionRef.current=sc?.session??null;
       onStage('session');
-      const presence=await sc.session.store.presence();
+      const presence=sc?await sc.session.store.presence():'absent';
+      const hasOtherRecords=presence==='absent'&&await hasRailwaySaveRecords(DB_NAME);
       if(!live)return;
-      const mode=startupEntry(presence,saved);
-      if(mode==='resume'){
-        // Resume through existing authenticated store path. Never create or reset on failure.
-        const view=await sc.session.resume();
-        if(!live)return;
-        setEntry({mode:'game',scenario:sc,view});
+      const mode=startupEntry(hasOtherRecords?'incomplete':presence,saved);
+      if(mode==='resume'&&sc&&saved){
+        try {
+          const view=await sc.session.resume();
+          if(!live)return;
+          setEntry({mode:'game',scenario:sc,view,choice:saved});
+        } catch {
+          if(!live)return;
+          setEntry({mode:'recovery',session:sc.session,message:'Railway CEO could not open this local save.'});
+        }
       }else if(mode==='create'){
-        sc.session.close();sessionRef.current=null;
+        sc?.session.close();sessionRef.current=null;
         setEntry({mode:'create'});
+      }else if(!sc||hasOtherRecords){
+        sc?.session.close();sessionRef.current=null;
+        setEntry({mode:'recovery',session:null,message:'The local save needs its original company configuration. No replacement company will be created.'});
       }else{
-        // A save with missing configuration cannot safely be opened using a guessed company.
-        if(!saved)throw Error('Existing local save needs its original company configuration. No data has been reset.');
-        setEntry({mode:'recovery',scenario:sc});
+        setEntry({mode:'recovery',session:sc.session,message:'The local save is incomplete or could not be opened.'});
       }
       onStage('save-check');
     })().catch(e=>{if(live)onError(e);});
@@ -114,38 +119,48 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   async function createCompany(starter: IndianStarterModelId){
     if(!setup||!isStarter(starter)||createLock.current)return;
     createLock.current=true;setBusy(true);setError('');
-    let sc:Scenario|undefined;
-    let choiceWritten=false;
-    let oldRaw:string|null=null;
-    try {
-      const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130};
-      sc=await build(choice);
-      if(await sc.session.store.presence()!=='absent')throw Error('A local save already exists. Reopen the game to resume it.');
-      // Keep the configuration available before durable initialization, as required by legacy saves.
-      oldRaw=localStorage.getItem(CHOICE_KEY);
-      localStorage.setItem(CHOICE_KEY,JSON.stringify(choice));choiceWritten=true;
-      const view=await sc.session.startGuest();
-      sessionRef.current=sc.session;
-      setEntry({mode:'game',scenario:sc,view});
-    }catch(e){
-      // Do not overwrite configuration if initialization may have committed.
-      if(sc&&choiceWritten){
-        try {
-          if(await sc.session.store.presence()==='absent'){
-            if(oldRaw===null)localStorage.removeItem(CHOICE_KEY);else localStorage.setItem(CHOICE_KEY,oldRaw);
-          }
-        }catch{/* retain recovery configuration */}
+    const initialize=async()=>{
+      let sc:Scenario|undefined;
+      let choiceWritten=false;
+      let oldRaw:string|null=null;
+      try {
+        const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130};
+        sc=await build(choice);
+        if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
+        // Keep the configuration available before durable initialization, as required by legacy saves.
+        oldRaw=localStorage.getItem(CHOICE_KEY);
+        localStorage.setItem(CHOICE_KEY,JSON.stringify(choice));choiceWritten=true;
+        const view=await sc.session.startGuest();
+        sessionRef.current=sc.session;
+        setEntry({mode:'game',scenario:sc,view,choice});
+      }catch(e){
+        // Do not overwrite configuration if initialization may have committed.
+        if(sc&&choiceWritten){
+          try {
+            if(!(await hasRailwaySaveRecords(DB_NAME))){
+              if(oldRaw===null)localStorage.removeItem(CHOICE_KEY);else localStorage.setItem(CHOICE_KEY,oldRaw);
+            }
+          }catch{/* retain recovery configuration */}
+        }
+        sc?.session.close();
+        setError(e instanceof Error?e.message:String(e));
       }
-      sc?.session.close();
+    };
+    try {
+      // Prevent two tabs launching different companies against this single-player save.
+      if(navigator.locks)await navigator.locks.request(DB_NAME,initialize);
+      else await initialize();
+    } catch (e) {
       setError(e instanceof Error?e.message:String(e));
-    }finally{createLock.current=false;setBusy(false);}
+    } finally { createLock.current=false;setBusy(false); }
   }
 
   return <PrivateArtManifestContext.Provider value={artManifest}>
     {entry?.mode==='create'&&!setup&&<CompanySetupScreen draft={draft} onChange={setDraft} onNext={value=>{setSetup(value);setError('');}}/>}
     {entry?.mode==='create'&&setup&&<StarterSelectionScreen busy={busy} error={error} onBack={()=>{setSetup(null);setError('');}} onSelect={id=>void createCompany(id)}/>}
-    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&<PrivateGameplay session={entry.scenario.session} companyName={loadChoice()?.companyName??entry.scenario.session.companyId} baseStationId={loadChoice()?.baseStationId} onReady={()=>setMapReady(true)} onError={onError} onRecovery={()=>setRecoveryOpen(true)}/>}
-    {entry&&(entry.mode==='recovery'||entry.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen))&&<><button type="button" onClick={()=>location.reload()}>Return to game</button><RailwayGuestShell session={entry.scenario.session} privatePlay mapComponent={RailwayMapScreen} initialPrivateView={entry.mode==='game'&&!recoveryOpen?entry.view:undefined} {...pwa}/></>}
+    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&<PrivateGameplay session={entry.scenario.session} companyName={entry.choice.companyName} baseStationId={entry.choice.baseStationId} onReady={()=>setMapReady(true)} onError={onError} onRecovery={required=>setRecoveryOpen(required ? 'required' : 'menu')}/>}
+    {entry?.mode==='recovery'&&<SaveRecoveryScreen session={entry.session} needsRecovery message={entry.message} onReturn={()=>location.reload()}/>}
+    {entry?.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen)&&<SaveRecoveryScreen session={entry.scenario.session} needsRecovery={entry.view.recoveryRequired||recoveryOpen==='required'} onReturn={()=>{if(entry.view.recoveryRequired||recoveryOpen==='required')location.reload();else setRecoveryOpen(false);}}/>}
   </PrivateArtManifestContext.Provider>;
 }
 

@@ -130,6 +130,19 @@ const cursor=object({revision:pos,tag:sha256});
  * Only a read/write CAS transaction can publish it. Non-extractable local HMAC
  * detects untrusted imports and corruption, not a compromised same-origin script
  * or a full old database rollback. No remote anti-cheat claim. */
+// Private launch must detect existing records even when the original company
+// name/configuration is missing. A per-company probe can mistake them for a
+// fresh install. Never enumerate or expose save payloads from this check.
+export async function hasRailwaySaveRecords(databaseName:string):Promise<boolean>{
+  const db=new RailwayDB(databaseName);
+  try {
+    return await db.transaction('r',db.heads,db.slots,db.keys,db.archives,async()=>{
+      const counts=await Promise.all([db.heads.count(),db.slots.count(),db.keys.count(),db.archives.count()]);
+      return counts.some(count=>count>0);
+    });
+  } finally { db.close(); }
+}
+
 export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{databaseName?:string;offlinePolicy?:unknown}={}){
   const limits=limitDecoder(limitsInput),companyId=id(runtime.companyId),configurationSha256=sha256(runtime.configurationSha256);
   const offline=options.offlinePolicy===undefined?null:decodeOfflinePolicy(options.offlinePolicy);
