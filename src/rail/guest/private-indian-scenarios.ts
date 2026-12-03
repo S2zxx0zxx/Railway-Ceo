@@ -15,7 +15,7 @@ import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
-import { findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
+import { digest, findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
 import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
@@ -43,6 +43,13 @@ export type IndianDifficulty = 'easy' | 'realism';
 export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
 export const PRIVATE_CREW_REST_REVISION='rested-crew-v1' as const;
 export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
+export const PRIVATE_SUPPLIER_IMPORT_REVISION='regional-supplier-logistics-v1' as const;
+const GAME_SUPPLIER_REGIONS=[
+ {supplierId:'west-supply',leadTimeS:4800,priceMultiplierBps:9460,shippingMinorPerPriceQuantity:'460',capacity:[{unit:'mL',quantity:'30000000'},{unit:'Wh',quantity:'24000000'}]},
+ {supplierId:'east-supply',leadTimeS:14400,priceMultiplierBps:9070,shippingMinorPerPriceQuantity:'710',capacity:[{unit:'mL',quantity:'24000000'},{unit:'Wh',quantity:'33000000'}]},
+ {supplierId:'deccan-supply',leadTimeS:9600,priceMultiplierBps:9710,shippingMinorPerPriceQuantity:'390',capacity:[{unit:'mL',quantity:'20000000'},{unit:'Wh',quantity:'42000000'}]},
+];
+
 
 export interface IndianScenarioChoice {
   companyName: string;
@@ -63,6 +70,7 @@ export interface IndianScenarioChoice {
   commercialReservationRevision?: typeof PRIVATE_FUTURE_RESERVATION;
   feederRevision?:typeof PRIVATE_FEEDER_STORAGE;
   wagonLoadingRevision?:typeof PRIVATE_WAGON_LOADING_REVISION;
+  supplierImportRevision?:typeof PRIVATE_SUPPLIER_IMPORT_REVISION;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
@@ -404,11 +412,16 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     { unit: 'Wh' as const, quantity: '1000000000' },
   ];
   const marketHasDelivery=choice.marketPolicy===PRIVATE_REGIONAL_DELIVERY_REVISION;
+  const homeRegionId=['s-csmt','s-pune'].includes(choice.baseStationId)?'west-supply':
+    ['s-sbc','s-ngp'].includes(choice.baseStationId)?'deccan-supply':
+    ['s-hwh','s-dhn','s-tata'].includes(choice.baseStationId)?'east-supply':'north-supply';
   let market = createEnergyMarket({
     startSimS: 0,
     periodS: DAY_S,
     seed,
     maxContractDurationS: 14 * DAY_S,
+    ...(choice.supplierImportRevision===PRIVATE_SUPPLIER_IMPORT_REVISION?{supplierNetwork:{schemaVersion:1,homeRegionId,
+      suppliers:GAME_SUPPLIER_REGIONS.filter(x=>x.supplierId!==homeRegionId)}}:{}),
     // Opening market configuration lives in the authenticated book. A
     // previous save keeps and replays its original no-balance policy.
     ...(choice.marketPolicy === PRIVATE_REGIONAL_MARKET_REVISION || marketHasDelivery ? {
@@ -807,6 +820,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxReceipts:5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    ...(market.config.supplierNetwork?{supplierPolicySha256:await digest(market.config.supplierNetwork)}:{}),
     // Fictional, shared provisional regional bus. These are minute meter
     // allocations; no claim is made about the real corridor's substations.
     ...(choice.feederRevision===PRIVATE_FEEDER_STORAGE?{feederStorage:{schemaVersion:1,regionId:graph.regionId,
