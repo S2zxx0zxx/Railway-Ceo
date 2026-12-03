@@ -63,6 +63,7 @@ const template:Decoder<DispatchTemplate>=(v,p='dispatch template')=>{
   return {...decode(base,p),timetable:decodeDispatchTimetable(timetable,p+'.timetable')};
 };
 const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:(v,p)=>integer(v,p,1,100000),maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
+const decodeRecurringPassenger=object({schemaVersion:version1,periodS:positive,anchors:distinct(list(object({bucketId:id,total:positive}),1,1000),x=>x.bucketId)});
 const decodeRecurringFreight=object({schemaVersion:version1,anchorBucketIds:distinct(list(id,1,1000),x=>x)});
 const commerceServiceDefaults=object({intervalS:positive,repairThresholdBps:basisPoints,restoreToBps:basisPoints,scheduledCostMinor:minor,repairMinorPerBps:minor,scheduledDurationS:positive,repairBaseDurationS:positive,repairSecondsPerBps:integer,usefulLifeS:positive});
 const commercePolicyDecoder=object({allowBuyTrain:enumeration(['yes','no']),allowSellTrain:enumeration(['yes','no']),allowExpandYard:enumeration(['yes','no']),yardExpandCostMinor:minor,yardStepCapacity:positive,maxYardCapacity:positive,resaleRecoveryBps:basisPoints,serviceDefaults:commerceServiceDefaults});
@@ -218,17 +219,24 @@ const trustedMarketEnergyPairs=new WeakMap<object,WeakSet<object>>();
  * multi-process/tab CAS, authentication and quote registry persistence are R39. */
 export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalog,movement:Movement,configInput:unknown,lifecycleInput?:unknown,fleetInput?:unknown,ipoEligibilityInput?:unknown){
   const ipoEligibilityPolicy=ipoEligibilityInput===undefined?undefined:decodeIpoEligibilityPolicy(ipoEligibilityInput);
-  const {progressionEvents,progressionRivals,commerce:rawCommerce,allowDynamicFares:rawDynamicFares,recurringFreight:rawRecurringFreight,...baseConfig}=record(configInput,'dispatch configuration');
+  const {progressionEvents,progressionRivals,commerce:rawCommerce,allowDynamicFares:rawDynamicFares,recurringFreight:rawRecurringFreight,recurringPassenger:rawRecurringPassenger,...baseConfig}=record(configInput,'dispatch configuration');
   const commerce=rawCommerce===undefined?null:commercePolicyDecoder(rawCommerce);
   const allowDynamicFares=rawDynamicFares===true;
   const recurringFreight=rawRecurringFreight===undefined?null:decodeRecurringFreight(rawRecurringFreight);
   recurringFreight?.anchorBucketIds.sort(cmp);
   const freightAnchors=new Set(recurringFreight?.anchorBucketIds);
+  const recurringPassenger=rawRecurringPassenger===undefined?null:decodeRecurringPassenger(rawRecurringPassenger);
+  recurringPassenger?.anchors.sort((a,b)=>cmp(a.bucketId,b.bucketId));
+  const passengerAnchors=new Map(recurringPassenger?.anchors.map(x=>[x.bucketId,x.total]));
   if(rawDynamicFares!==undefined&&typeof rawDynamicFares!=='boolean')fail('invalid allowDynamicFares flag');
   const eventWindows=progressionEvents===undefined?null:decodeEventWindows(progressionEvents);
   if(eventWindows)for(const e of eventWindows)for(const stationId of e.stationIds)graph.station(stationId);
   const rivals=progressionRivals===undefined?null:decodeRivalPolicy(progressionRivals);
   const cfg=config(baseConfig),life=lifecycleInput===undefined?null:lifecycleConfig(lifecycleInput);
+  if(passengerAnchors.size){
+    const validPassenger=new Set(cfg.templates.flatMap(t=>t.claims.filter(c=>c.pricing.kind==='passenger').map(c=>c.bucketId)));
+    if([...passengerAnchors.keys()].some(k=>!validPassenger.has(k)||k.startsWith('pax-cohort:')))fail('invalid recurring passenger anchors');
+  }
   if(freightAnchors.size){
     const validFreight=new Set(cfg.templates.flatMap(t=>t.claims.filter(c=>c.pricing.kind==='freight').map(c=>c.bucketId)));
     if([...freightAnchors].some(k=>!validFreight.has(k)||k.startsWith('freight-cohort:')))fail('invalid recurring freight anchors');
@@ -666,7 +674,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     validateDispatchPricing(policy,priced);
     dynamicPricingClaims.set(p.settings.id,priced);
   }
-  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(recurringFreight?{recurringFreight}:{}),...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
+  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(recurringFreight?{recurringFreight}:{}),...(recurringPassenger?{recurringPassenger}:{}),...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
   const tripId=async(quoteId:string)=>'r34:trip:'+await digest({configurationSha256,quoteId});
   const accountingId=async(commandId:string)=>'r34:dispatch:'+await digest({configurationSha256,commandId});
   // Only internal scheduler states are deeply frozen. Reuse a successful
@@ -773,6 +781,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const row=findDemandBucket(source,bucketId);
     if(!row)return null;
     if(freightAnchors.has(bucketId))return recurringFreightCohort(source,row,at);
+    if(passengerAnchors.has(bucketId))return recurringPassengerCohort(source,row,at);
     return allowDynamicFares&&isPrivateRecurringPassengerAnchor(graph.regionId,row.kind,row.bucket)
       ?recurringPassengerCohort(source,row,at):{row,existing:true as const};
   }
@@ -1332,6 +1341,21 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(input!==null&&typeof input==='object'&&verifiedSnapshots.has(input))return input as Snapshot;
     const s=await scheduler.restore(input),b=s.state,idx=getIdx(b);
     if(verifiedSnapshots.has(s))return s;
+    if(recurringPassenger){
+      for(const [id,total] of passengerAnchors){
+        const {kind,bucket}=findDemandBucket(b.demand,id)??fail('missing opening gravity passenger anchor');
+        if(kind!=='passenger'||bucket.intervalStartS!==0||bucket.intervalEndS!==recurringPassenger.periodS||bucket.total!==total)fail('invalid gravity passenger anchor');
+      }
+      for(const row of b.demand.buckets){
+        const bucketId=row.bucket.id;
+        if(!bucketId.startsWith('pax-cohort:'))continue;
+        const anchorId=bucketId.slice('pax-cohort:'.length,bucketId.lastIndexOf(':'));
+        const anchor=findDemandBucket(b.demand,anchorId);
+        if(!passengerAnchors.has(anchorId)||!anchor||row.bucket.intervalStartS>s.simTimeS)return fail('untrusted gravity passenger cohort');
+        const expected=recurringPassengerCohort(b.demand,anchor,row.bucket.intervalStartS);
+        if(!expected.existing||expected.row.bucket.id!==bucketId)fail('gravity passenger cohort identity mismatch');
+      }
+    }
     if(freightAnchors.size){
       for(const id of freightAnchors){
         const anchor=findDemandBucket(b.demand,id);
@@ -1779,6 +1803,6 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return controller(s,offers,registry.retired);
     } finally { finishProfile(); }
   }
-  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(recurringFreight?{recurringFreight}:{})},lifecycle:life,fleet:fleet?.config??null,...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy})}));
+  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(recurringFreight?{recurringFreight}:{}),...(recurringPassenger?{recurringPassenger}:{})},lifecycle:life,fleet:fleet?.config??null,...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy})}));
   return Object.freeze({graph,catalog,workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});
 }

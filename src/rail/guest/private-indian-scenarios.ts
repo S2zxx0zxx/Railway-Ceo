@@ -1,4 +1,5 @@
-import {createPrivateFarePolicy, PRIVATE_FARE_POLICY_REVISION} from './private-fare-policy';
+import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
+import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateFreightTariffV2, privateFreightOutsideWeightV2, PRIVATE_TARIFF_FARE_POLICY_REVISION, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
 import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
 import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_TRACTION_REVISION} from './private-traction-policy';
@@ -50,7 +51,8 @@ export interface IndianScenarioChoice {
   /** Missing on previous choices to preserve exact authenticated opening history. */
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
   tractionRevision?: typeof PRIVATE_TRACTION_REVISION;
-  farePolicyRevision?: typeof PRIVATE_FARE_POLICY_REVISION;
+  farePolicyRevision?: PrivateFarePolicyRevision;
+  passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 
 const DAY_S = 86400;
@@ -145,7 +147,11 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const demandBuckets: Array<Record<string, unknown>> = [];
   const usedBuckets = new Set<string>();
   const industrialFreightAnchors = new Set<string>();
+  const weeklyPassengerAnchors: {bucketId:string;total:number}[]=[];
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
+  const calibratedTariff=choice.farePolicyRevision===PRIVATE_TARIFF_FARE_POLICY_REVISION;
+  const freightFare=calibratedTariff?privateFreightTariffV2(choice.difficulty):routeEconomy.freightFare;
+  const freightOutside=calibratedTariff?privateFreightOutsideWeightV2(choice.difficulty,routeEconomy.demand.freightKg,routeEconomy.demand.freightService):routeEconomy.demand.freightOutside;
   const returnFreight=choice.freightReturnRevision===PRIVATE_FREIGHT_RETURN_REVISION;
   if(returnFreight&&(choice.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION||
     choice.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))throw Error('Container return routes require the versioned industrial stock policy');
@@ -160,10 +166,12 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     const id = `od-${kind[0]}-${origin.slice(2)}-${dest.slice(2)}`;
     if (!usedBuckets.has(id)) {
       usedBuckets.add(id);
-      const total = kind === 'passenger' ? routeEconomy.demand.passengerSeats : routeEconomy.demand.freightKg;
+      const gravity=kind==='passenger'&&choice.passengerDemandRevision===PRIVATE_PASSENGER_DEMAND_REVISION;
+      const total=gravity?privateWeeklyPassengerDemand(origin,dest,choice.difficulty):kind==='passenger'?routeEconomy.demand.passengerSeats:routeEconomy.demand.freightKg;
+      if(gravity)weeklyPassengerAnchors.push({bucketId:id,total});
       demandBuckets.push({
         kind,
-        bucket: { id, origin, destination: dest, intervalStartS: 0, intervalEndS: routeEconomy.demand.windowS, total, available: total, reserved: 0, served: 0 },
+        bucket: { id, origin, destination: dest, intervalStartS: 0, intervalEndS: gravity?PRIVATE_PASSENGER_PERIOD_S:routeEconomy.demand.windowS, total, available: total, reserved: 0, served: 0 },
       });
     }
     return id;
@@ -256,14 +264,14 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
           boardIndex: oIdx,
           alightIndex: dIdx,
           requested: Math.floor(entry.model.cargoCapacityKg),
-          outsideWeight: routeEconomy.demand.freightOutside,
+          outsideWeight: freightOutside,
           services: [{ serviceId, weight: routeEconomy.demand.freightService }],
-          pricing: { kind: 'freight', ...routeEconomy.freightFare },
+          pricing: { kind: 'freight', ...freightFare },
         });
       }
 
       const quote=routeEconomy.commercialQuote(found.route.distanceM);
-      const dynamicPricing=choice.farePolicyRevision===PRIVATE_FARE_POLICY_REVISION?createPrivateFarePolicy({
+      const dynamicPricing=isPrivateFarePolicyRevision(choice.farePolicyRevision)?createPrivateFarePolicy({
         claims,distanceM:found.route.distanceM,referenceTimeS:found.route.expectedDurationS+dwellS.reduce((a,b)=>a+b,0),
         tripVariableCostMinor:quote.expectedCostMinor,passengerRefundMinor:isEasy?'2000':'4500',difficulty:choice.difficulty,
       }):undefined;
@@ -761,6 +769,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: 5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    ...(weeklyPassengerAnchors.length?{recurringPassenger:{schemaVersion:1,periodS:PRIVATE_PASSENGER_PERIOD_S,anchors:weeklyPassengerAnchors}}:{}),
     ...(choice.freightCohortRevision===PRIVATE_FREIGHT_COHORT_REVISION?{recurringFreight:{schemaVersion:1,anchorBucketIds:[...industrialFreightAnchors]}}:{}),
     commerce: {
       allowBuyTrain: 'yes',

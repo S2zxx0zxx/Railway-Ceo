@@ -3,7 +3,7 @@
 ## Identity and activation
 
 New companies carry the persisted `calibrated-traction-v1` and
-`contribution-fares-v1` choices. Existing unversioned and previously versioned
+`contribution-fares-v2` choices. Existing unversioned and previously versioned
 choices rebuild their prior recipe; authenticated balances, history and the
 ₹10,00,000 / one starter train opening rule are not migrated. No public signing
 or asset replacement is part of these changes.
@@ -88,6 +88,37 @@ directions use canonical container claims and shared demand rather than an
 empty teleport or an extra train grant. The previous recipe remains
 reconstructible and keeps its existing opening, demand and authenticated saves.
 These are game services, not published freight schedules. The funded freight
-verification makes one complete commercial loop with locked prices, electricity
-purchases and settled cargo; later save/reload horizons do not establish full
-year freight operations or default affordability.
+verification performs successive complete commercial loops with locked prices,
+electricity purchases, service jobs and settled cargo across the horizon. A separate
+starter-ledger check finances the first freight trip with two genuine in-game loans.
+Neither case proves debt service sustainability for a full year at starter capital.
+
+### Weekly passenger gravity
+
+New companies use `passenger-gravity-v1`: weekly directed OD inventory
+proportional to fictional origin and destination catchment indices and
+`(200 km + great-circle distance)^-2`. The scale is 14,000 seats (Easy)
+or 8,400 (Realism) for a 200 km reference with weights 1000/800. Other
+endpoints use named game weights 1000, 800 or 500 and bounded positive
+counts. These are gameplay parameters, not real station traffic data.
+Each week opens on the authoritative simulation clock. A quote can preview
+an unmaterialized weekly cohort; only dispatch writes its directional stock
+and reservations. Locked fares, bookings and settlement keep their original
+cohort ID. A reopened save verifies the anchor and derived cohort identities.
+Previous saves keep their old windows and checksums.
+
+### Freight monetary scale
+
+The [Indian Railways FY2024–25 statistical summary](https://rb.indianrailways.gov.in/public/cms/pdf/reports/Indian_Railways_Annual_Statistical_Statements%2C_2024-25_%28Bilingual%29/Statistical_Summary_Sheet%2C_2024-25_%28English%29/2026/06/1782387175503STATISTICAL_SUMMARY_SHEET%2C_2024-25_ENGLISH.pdf#page=1)
+reports 173 paise per net tonne-km for the national average. The new Realism
+baseline uses 173 and Easy uses a rounded 25% game uplift to 216, versus
+historical game baselines of 18,500 and 24,000 respectively. These are not
+claimed local tariffs. Candidate fares retain the bounded freight band and
+write actual rates into the locked contract. An initial tariff-only test was
+loss-making with the old 113 tonne allotment; the new outside-option calibration
+targets 280 tonnes at opening in Easy and 230 in Realism before adjustments.
+This is a fictional OD-market calibration, not measured load share.
+It does not change mass/volume caps or interpret these amounts as measured
+trip weight. Route competition, pooled booking and stock depletion still bound
+actual loaded quantities. The old policy is reconstructed unchanged when
+reopening existing companies.

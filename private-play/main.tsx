@@ -1,4 +1,6 @@
-import {PRIVATE_FARE_POLICY_REVISION} from '../src/rail/guest/private-fare-policy';
+import {NEW_PRIVATE_COMPANY_POLICY} from './new-company-policy';
+import {PRIVATE_PASSENGER_DEMAND_REVISION} from '../src/rail/guest/private-passenger-gravity';
+import {isPrivateFarePolicyRevision,type PrivateFarePolicyRevision} from '../src/rail/guest/private-fare-policy';
 import {PRIVATE_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -18,13 +20,13 @@ import { SaveRecoveryScreen } from './SaveRecoveryScreen';
 import { StarterSelectionScreen } from './StarterSelectionScreen';
 import { isStarter } from './starter-selection-model.mjs';
 import { PrivateGameplay } from './PrivateGameplay';
-import { decodeStoredMarketPolicy, NEW_PRIVATE_MARKET_CHOICE, type PrivateMarketChoice } from './market-start-policy';
+import { decodeStoredMarketPolicy, type PrivateMarketChoice } from './market-start-policy';
 
 const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: typeof PRIVATE_FARE_POLICY_REVISION;
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: PrivateFarePolicyRevision; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -48,12 +50,13 @@ function loadChoice(): SavedChoice | null {
       (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
       (p.economyStart!==undefined && p.economyStart!=='starter-v2') ||
       (p.freightLoadRevision!==undefined && !isPrivateFreightLoadRevision(p.freightLoadRevision)) ||
-      (p.farePolicyRevision!==undefined && p.farePolicyRevision!==PRIVATE_FARE_POLICY_REVISION) ||
+      (p.farePolicyRevision!==undefined && !isPrivateFarePolicyRevision(p.farePolicyRevision)) ||
+      (p.passengerDemandRevision!==undefined && p.passengerDemandRevision!==PRIVATE_PASSENGER_DEMAND_REVISION) ||
       (p.tractionRevision!==undefined && p.tractionRevision!==PRIVATE_TRACTION_REVISION) ||
       (p.freightCohortRevision!==undefined && p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION) ||
       (p.freightReturnRevision!==undefined && (p.freightReturnRevision!==PRIVATE_FREIGHT_RETURN_REVISION ||
         p.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION || p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))) return null;
-    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision};
+    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision,passengerDemandRevision:p.passengerDemandRevision};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
@@ -137,7 +140,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       let choiceWritten=false;
       let oldRaw:string|null=null;
       try {
-        const choice:SavedChoice={...NEW_PRIVATE_MARKET_CHOICE,...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2',freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,farePolicyRevision:PRIVATE_FARE_POLICY_REVISION};
+        const choice:SavedChoice={...NEW_PRIVATE_COMPANY_POLICY,...setup,starterModelId:starter,seed:20261130};
         sc=await build(choice);
         if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
         // Keep the configuration available before durable initialization, as required by legacy saves.

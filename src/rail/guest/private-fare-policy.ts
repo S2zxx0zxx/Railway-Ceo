@@ -6,6 +6,24 @@ import type { PrivateRuntimeDifficulty } from './private-runtime-policy';
 
 /** New-company recipe marker; saved markerless games remain on fixed prices. */
 export const PRIVATE_FARE_POLICY_REVISION = 'contribution-fares-v1' as const;
+export const PRIVATE_TARIFF_FARE_POLICY_REVISION = 'contribution-fares-v2' as const;
+export type PrivateFarePolicyRevision=typeof PRIVATE_FARE_POLICY_REVISION|typeof PRIVATE_TARIFF_FARE_POLICY_REVISION;
+export const isPrivateFarePolicyRevision=(value:unknown):value is PrivateFarePolicyRevision=>
+ value===PRIVATE_FARE_POLICY_REVISION||value===PRIVATE_TARIFF_FARE_POLICY_REVISION;
+/** Fictional policy derived from the Indian Railways FY2024–25 national
+ * weighted average, not a corridor or commodity-specific tariff.
+ * Easy rounds a 25% gameplay uplift, Realism takes the reference directly. */
+export const privateFreightTariffV2=(difficulty:PrivateRuntimeDifficulty)=>
+ ({rateMinorPerTonneKm:difficulty==='easy'?'216':'173',serviceFactorBps:10000} as const);
+/** Opening capture of the OD pool at reference service weight, before
+ * availability caps and price response. These are fictional target loads
+ * selected to make the cited monetary scale usable with the game's costs.
+ * The reservoir continues to deplete normally on actual bookings. */
+export function privateFreightOutsideWeightV2(difficulty:PrivateRuntimeDifficulty,initialKg:number,serviceWeight:number){
+ const targetKg=difficulty==='easy'?280_000:230_000;
+ if(!Number.isSafeInteger(initialKg)||initialKg<=targetKg||!Number.isSafeInteger(serviceWeight)||serviceWeight<=0)throw RangeError('Invalid freight baseline market size or service weight');
+ return Number(BigInt(serviceWeight)*BigInt(initialKg-targetKg)/BigInt(targetKg));
+}
 
 /**
  * A bounded gameplay policy, not traffic statistics or railway tariffs. Use the
