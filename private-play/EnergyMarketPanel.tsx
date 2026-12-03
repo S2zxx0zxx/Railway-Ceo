@@ -1,3 +1,4 @@
+import {confirmReviewed,type ClockReview,type RunSerialized} from '../src/ui/railway/confirm-reviewed';
 import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Fuel, Zap} from 'lucide-react';
 import type {GuestSession} from '../src/rail/guest';
@@ -90,7 +91,7 @@ function PriceHistory({history,unit}:{history:History;unit:Unit}){
   </>;
 }
 
-export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,onPause}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;onPause?:(paused:boolean)=>void}){
+export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSerialized,localClock}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;runSerialized?:RunSerialized;localClock?:ClockReview}){
   const [unit,setUnit]=useState<Unit>(initialUnit),[data,setData]=useState<Data>(),[qty,setQty]=useState('0'),[preview,setPreview]=useState<Preview>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const lock=useRef(false),live=useRef(false),generation=useRef(0),review=useRef<HTMLElement>(null);
   async function refresh(){
@@ -103,7 +104,6 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,onPau
     void refresh().catch(e=>{if(live.current)setError(textError(e));});
     return()=>{live.current=false;generation.current++;};
   },[store]);
-  useEffect(()=>{onPause?.(busy||!!preview);return()=>onPause?.(false);},[busy,preview,onPause]);
   useEffect(()=>{if(revision!==undefined&&!lock.current&&!preview&&data&&data.view.revision!==revision)void refresh().catch(e=>{if(live.current)setError(textError(e));});},[revision]);
   useEffect(()=>{
     if(!preview)return;
@@ -113,7 +113,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,onPau
   async function run(action:()=>Promise<void>){
     if(lock.current)return;
     lock.current=true;setBusy(true);setError('');setNotice('');
-    try{await action();}
+    try{await (runSerialized?runSerialized(action):action());}
     catch(e){if(live.current)setError(textError(e));}
     finally{lock.current=false;if(live.current)setBusy(false);}
   }
@@ -137,7 +137,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,onPau
   function check(action:Action,label:string){void run(async()=>{
     if(!data||blocked)return;
     setPreview(undefined);
-    const cursor={revision:data.view.revision,tag:data.view.tag},key='energy-ui:'+crypto.randomUUID();
+    const latest=await refresh(),cursor={revision:latest.view.revision,tag:latest.view.tag},key='energy-ui:'+crypto.randomUUID();
     const command:Command={requestId:key,kind:'finance',input:{commandId:key,action}};
     const checked=await store.checkManagement(command,cursor);
     if(!checked.ok){await refresh();throw new Error(checked.reason);}
@@ -151,8 +151,12 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,onPau
       setNotice((replayed?'Already recorded: ':'Saved: ')+p.label);
     };
     try{
-      const result=await store.execute(p.command,p.cursor);
-      finish(result.replayed);
+      const latest=await refresh();
+      const result=await confirmReviewed(store,p.command,p,latest.view,(a,b)=>
+        JSON.stringify([a.cashBeforeMinor,a.cashAfterMinor,a.availableAfterMinor,a.lot?.lot.id,a.lot?.lot.energy,a.lot?.source,a.lot?.originalCostMinor])===
+        JSON.stringify([b.cashBeforeMinor,b.cashAfterMinor,b.availableAfterMinor,b.lot?.lot.id,b.lot?.lot.energy,b.lot?.source,b.lot?.originalCostMinor]),localClock);
+      if(result.kind==='review'){setPreview({...p,cursor:result.cursor,result:result.result});setNotice('Market terms changed. Review the updated amounts before confirming.');return;}
+      finish(result.receipt.replayed);
     }catch(e){
       const receipt=await store.reconcileRequest(p.command).catch(()=>null);
       if(receipt){finish(true);return;}

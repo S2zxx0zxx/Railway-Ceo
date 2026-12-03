@@ -71,10 +71,10 @@ function parseTag(commandId:string){
   return {kind:parts[1],id:shortId(parts[2])};
 }
 function reasons(p:GovernancePolicy,x:Snapshot){
-  return [BigInt(x.availableCashMinor)<BigInt(p.minOperatingCashMinor)?'LOW_LIQUIDITY':null,BigInt(x.payoffAdjustedEquityMinor)<BigInt(p.minPayoffEquityMinor)?'LOW_EQUITY':null,x.overdueLoans?'OVERDUE_DEBT':null].filter((x):x is string=>x!==null);
+  return [BigInt(x.availableCashMinor)<BigInt(p.minOperatingCashMinor)?'LOW_LIQUIDITY':null,BigInt(x.payoffAdjustedEquityMinor)<BigInt(p.minPayoffEquityMinor)?'LOW_EQUITY':null,x.overdueLoans?'OVERDUE_DEBT':null,x.payrollPayableMinor?'PAYROLL_ARREARS':null].filter((x):x is string=>x!==null);
 }
 const graceBlocked=new Set(['acquire-asset','campaign','borrow','write-off-energy','disposal','equity-issue','route-licence']);
-const liquidationAllowed=new Set(['advance','repay','settle-trip','overhead','maintenance','depreciation','subsidy','fine','reclassify','reverse']);
+const liquidationAllowed=new Set(['advance','repay','settle-trip','overhead','accrue-payroll-arrears','pay-payroll-arrears','maintenance','depreciation','subsidy','fine','reclassify','reverse']);
 /** Replay the actual journal, not caller-submitted insolvency observations.
  * Require every periodic review boundary to be represented by an accounting
  * timestamp. Evaluate after automatic interest advance and after each action.
@@ -481,10 +481,11 @@ async function computeEvaluate(input:unknown,c:AccountingSources,p:GovernancePol
     return {id:u.id,eligible:missing.length===0,missing,fleetLimit:u.fleetLimit,canExpand:missing.length===0&&fleet<u.fleetLimit,remainingFleetCapacity:missing.length===0?Math.max(0,u.fleetLimit-fleet):0};
   });
   const stockEmpty=energy.inventory.every(t=>t.onHand==='0'),debt=BigInt(l.totalPayoffMinor),cash=BigInt(l.cashMinor);
+  const payrollPayableMinor=x.view.balanceSheet.payrollPayableMinor;
   const outstandingDuties=opSum.assignedDutyCount;
-  const terminal=fleet===0&&activeJobs===0&&outstandingDuties===0&&active.length===0&&l.reservedCashMinor==='0'&&stockEmpty&&(debt===0n||cash===0n);
+  const terminal=fleet===0&&activeJobs===0&&outstandingDuties===0&&active.length===0&&l.reservedCashMinor==='0'&&stockEmpty&&((debt===0n&&!payrollPayableMinor)||cash===0n);
   if(life.stage==='RESTART_AUTHORIZED'&&!terminal)fail('restart cannot abandon live assets or payable cash');
-  return {p,x,v,o,energy,life,policyHash,view:freeze({companyId:p.companyId,accountingRevision:x.book.revision,sourceVersions:x.view.sourceVersions,atSimS:l.simTimeS,...life,policySha256:policyHash,currentReasons:reasons(p,x.timeline.at(-1)?.after??x.initial),completedTrips:completedCount,closedTrips:closedCount,onTimeTrips:onTime,reliabilityBps:reliability,activeFleet:fleet,activeJobs,activeTripIds:active,missions,unlocks,availableCashMinor:v.availableCashMinor,netEquityMinor:v.netEquityMinor,payoffAdjustedEquityMinor:v.payoffAdjustedEquityMinor,remainingDebtMinor:l.totalPayoffMinor,stockEmpty,liquidationComplete:life.stage==='LIQUIDATION'&&terminal,restart:life.stage==='RESTART_AUTHORIZED'?{archivedCompanyId:p.companyId,authorizationId:life.restartId,archivedCashMinor:l.cashMinor,archivedDebtMinor:l.totalPayoffMinor,newOpeningCashMinor:'0',requiresSeparateScenarioAuthorization:true}:null})};
+  return {p,x,v,o,energy,life,policyHash,view:freeze({companyId:p.companyId,accountingRevision:x.book.revision,sourceVersions:x.view.sourceVersions,atSimS:l.simTimeS,...life,policySha256:policyHash,currentReasons:reasons(p,x.timeline.at(-1)?.after??x.initial),completedTrips:completedCount,closedTrips:closedCount,onTimeTrips:onTime,reliabilityBps:reliability,activeFleet:fleet,activeJobs,activeTripIds:active,missions,unlocks,availableCashMinor:v.availableCashMinor,netEquityMinor:v.netEquityMinor,payoffAdjustedEquityMinor:v.payoffAdjustedEquityMinor,remainingDebtMinor:l.totalPayoffMinor,...(payrollPayableMinor?{payrollPayableMinor}:{}),stockEmpty,liquidationComplete:life.stage==='LIQUIDATION'&&terminal,restart:life.stage==='RESTART_AUTHORIZED'?{archivedCompanyId:p.companyId,authorizationId:life.restartId,archivedCashMinor:l.cashMinor,archivedDebtMinor:l.totalPayoffMinor,...(payrollPayableMinor?{archivedPayrollPayableMinor:payrollPayableMinor}:{}),newOpeningCashMinor:'0',requiresSeparateScenarioAuthorization:true}:null})};
   }finally{endRest();}
 }
 async function evaluate(input:unknown,c:AccountingSources,policyInput:unknown){

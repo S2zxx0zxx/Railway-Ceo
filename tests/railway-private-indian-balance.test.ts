@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import {prepareDispatch} from '../src/rail/dispatch';
+import {prepareMovement} from '../src/rail/movement';
 import {
   createIndianPlayableScenario,
   INDIAN_HUB_CHOICES,
@@ -66,7 +68,14 @@ describe('Private Indian Railway Playable Scenarios & 100-Seed Balance', () => {
       starterModelId: 'rc-ep-01',
       seed: 4242,
     });
-    const auth = await sc.runtime.initialize(0, 4242, sc.opening);
+    // Explicit approval for this combined lifecycle fixture only; production
+    // scenarios and all other balance runs keep the absent-policy deny default.
+    const r=sc.runtime.workerRecipe, m=r.movement;
+    const movement=await prepareMovement(sc.graph,sc.catalog,m.infrastructure,m.plans,m.roster,m.limits);
+    const approved=await prepareDispatch(sc.graph,sc.catalog,movement,r.config,r.lifecycle??undefined,r.fleet??undefined,{
+      policyId:'balance-test-only-ipo',approval:'APPROVED',minCompanyAgeSimS:60,minCompletedTrips:2,maxUnpaidPayrollMinor:'0',
+    });
+    const auth = await approved.initialize(0, 4242, sc.opening);
 
     // 1. Dispatch & settle first trip
     const q1 = await auth.quoteTrip(
@@ -149,6 +158,7 @@ describe('Private Indian Railway Playable Scenarios & 100-Seed Balance', () => {
 
     // 5. Issue virtual IPO equity shares to fictional investors
     const finBeforeIpo = await auth.inspectFinance();
+    expect(finBeforeIpo.ipoEligibility).toMatchObject({eligible:true,code:'IPO_ELIGIBLE'});
     const investorId = finBeforeIpo.equityPolicy!.npcs[0].ownerId;
     const ipo = await auth.finance(
       { commandId: 'cmd-ipo-1', action: { type: 'ipo-issue', buyerId: investorId, shares: 100 } },

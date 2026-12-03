@@ -1,7 +1,8 @@
+import {createLocalClockTrail} from './local-clock-trail';
 import {App as NativeApp} from '@capacitor/app';
 import {nativePlatform} from '../../platform/native';
 import {integer} from '../../domain/units';
-import {createWakeCoalescer} from './wake-coalescer';
+import {createRailwayWorkQueue,createWakeCoalescer} from './wake-coalescer';
 import {decodeOfflinePolicy,decodeClockSample,type ClockSample} from './index';
 import {catchupResumeSample,isDefiniteStaleRevision} from './resume';
 import {createRailwayStore} from '../persistence';
@@ -17,7 +18,10 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
  if(mode!=='worker'&&mode!=='direct')throw Error('R40: invalid execution mode');
  const storeOptions={databaseName:options.databaseName,offlinePolicy:policy},savedLimits=structuredClone(limits);
  const store=createRailwayStore(runtime,savedLimits,storeOptions);
- let tail:Promise<unknown>=Promise.resolve(),closed=false,active:Worker|undefined,abort:(()=>void)|undefined;
+ const jobs=createRailwayWorkQueue();
+ const hostSample=createClockSampler();
+ const clockTrail=createLocalClockTrail();
+ let closed=false,active:Worker|undefined,abort:(()=>void)|undefined;
  async function batch(command:unknown,expected:unknown):Promise<Result>{
   if(closed)throw Error('R40: runner closed');
   if(mode==='direct')return store.execute(command,expected);
@@ -43,10 +47,9 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
  }
  /** One sample per wake; drain exact persisted target in bounded batches.
   * No automatic retries after unknown commit result. Reload durable head. */
- function wake(sampleInput:unknown,onProgress?:(view:View)=>void){
-  const sample=decodeClockSample(sampleInput);
-  const job=tail.then(async()=>{
+ async function drainWake(readSample:()=>ClockSample,onProgress?:(view:View)=>void){
    if(closed)throw Error('R40: runner closed');
+   const sample=readSample();
    let view=await store.open();if(view.recoveryRequired)throw Error('R40: recover save first');
    // Only a definite CAS rejection proves a proposal did not commit.
    // Recover at most once per wake; never retry an ambiguous worker outcome.
@@ -61,9 +64,11 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
       if(view.recoveryRequired)throw Error('R40: recover save first');
       // Existing R39 lossless checkpoint, only at the active entry cap.
       // Total history and byte limits remain authoritative and fail closed.
-      if(view.journalCheckpointRequired)view=await store.checkpointJournal(cursor(view));
+      if(view.journalCheckpointRequired){const before=cursor(view);view=await store.checkpointJournal(before);clockTrail.record(before,cursor(view));}
       if(closed)throw Error('R40: runner closed');
-      const r=await batch({requestId:'r40:'+crypto.randomUUID(),kind:'catchup',input:{sample:observed}},cursor(view));
+      const before=cursor(view);
+      const r=await batch({requestId:'r40:'+crypto.randomUUID(),kind:'catchup',input:{sample:observed}},before);
+      if(r.committedRevision===r.view.revision)clockTrail.record(before,cursor(r.view));
       view=r.view;break;
      }catch(e){
       if(closed||retried||!isDefiniteStaleRevision(e))throw e;
@@ -76,9 +81,43 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
     if(!closed)onProgress?.(view);
    }
    return view;
-  });tail=job.then(()=>undefined,()=>undefined);return job;
  }
- return Object.freeze({wake,open:()=>store.open(),close:()=>{closed=true;abort?.();active?.terminate();store.close();}});
+ function wake(sampleInput:unknown,onProgress?:(view:View)=>void){
+  const sample=decodeClockSample(sampleInput);
+  return jobs.enqueue(()=>drainWake(()=>sample,onProgress));
+ }
+ /** Capture live host time when the serial lane becomes available, not while
+  * an already-reviewed gameplay transaction is in progress. */
+ function wakeFromHost(onProgress?:(view:View)=>void){
+  return jobs.enqueue(async()=>{
+   // The host presents the latest verified view once. Explicit low-level
+   // wakes retain per-batch progress for diagnostics and existing callers.
+   let verified:View|undefined;
+   let view:View;
+   try{
+    view=await drainWake(hostSample,onProgress?batchView=>{verified=batchView;}:undefined);
+   }catch(error){
+    try{if(!closed&&verified)onProgress?.(verified);}finally{throw error;}
+   }
+   if(!closed)onProgress?.(view);
+   return view;
+  });
+ }
+ /** The callback may read/preview/commit using the save store directly. It
+  * must not recursively enqueue another runner action. Storage CAS remains
+  * authoritative across other tabs/processes; never replay uncertain writes. */
+ function runExclusive<T>(task:()=>T|Promise<T>,options?:{synchronizeClock?:boolean}){
+  return jobs.enqueue(async()=>{
+   if(closed)throw Error('R40: runner closed');
+   if(options?.synchronizeClock){
+    const view=await drainWake(hostSample);
+    if(view.recoveryRequired||view.catchupPending)throw Error('R40: finish durable catch-up before this action');
+   }
+   if(closed)throw Error('R40: runner closed');
+   return task();
+  });
+ }
+ return Object.freeze({wake,wakeFromHost,runExclusive,canRefreshReview:clockTrail.covers,open:()=>store.open(),close:()=>{closed=true;abort?.();active?.terminate();store.close();}});
 }
 export function createClockSampler(){
  const sessionId='clock:'+crypto.randomUUID();
@@ -87,10 +126,16 @@ export function createClockSampler(){
 /** Host lifecycle adapter. Does not run a forced background service. Pause
  * checkpoint is best effort; durable watermark handles abrupt process death.
  * Call on foreground heartbeat with the same sampler; rendering is not authority. */
-export async function bindRailwayLifecycle(runner:ReturnType<typeof createOfflineRunner>,hooks:{onProgress:(v:View)=>void;onError:(e:unknown)=>void;closeRunnerOnDispose?:boolean;foregroundHeartbeatMs?:number;canHeartbeat?:()=>boolean}){
+export async function bindRailwayLifecycle(runner:ReturnType<typeof createOfflineRunner>,hooks:{onProgress:(v:View)=>void;onError:(e:unknown)=>void;closeRunnerOnDispose?:boolean;foregroundHeartbeatMs?:number;canHeartbeat?:()=>boolean;shouldProject?:()=>boolean}){
  const sample=createClockSampler();let disposed=false;
  const heartbeatMs=hooks.foregroundHeartbeatMs===undefined?null:integer(hooks.foregroundHeartbeatMs,'foreground heartbeat',1000,60000);
- const wakes=createWakeCoalescer(()=>runner.wake(sample(),v=>{if(!disposed)hooks.onProgress(v);}),e=>{if(!disposed)hooks.onError(e);});
+ const report=(error:unknown)=>{if(!disposed)hooks.onError(error);};
+ const project=(v:View)=>{
+  if(disposed)return;
+  try{if(hooks.shouldProject?.()??true)hooks.onProgress(v);}
+  catch(error){report(error);} // Projection errors must not pause durable wake scheduling.
+ };
+ const wakes=createWakeCoalescer(()=>runner.wakeFromHost?runner.wakeFromHost(project):runner.wake(sample(),project),report);
  const wake=()=>wakes.request(true);
  let foreground=true;
  const visibility=()=>wake(),pagehide=()=>{foreground=false;wake();},pageshow=()=>{foreground=true;wake();};

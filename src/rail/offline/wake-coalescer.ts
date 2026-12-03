@@ -15,3 +15,17 @@ export function createWakeCoalescer(run:()=>Promise<unknown>,onError:(e:unknown)
   status:()=>({running,paused,disposed})
  });
 }
+
+/** One host owns one serial lane. A gameplay transaction and its intermediate
+ * reads share this lane with offline catch-up; nothing here advances time.
+ * A failed job releases the lane without changing how its result is observed. */
+export function createRailwayWorkQueue(){
+ let tail:Promise<void>=Promise.resolve();
+ return Object.freeze({
+  enqueue<T>(task:()=>T|Promise<T>):Promise<T>{
+   const job=tail.then(task);
+   tail=job.then(()=>undefined,()=>undefined);
+   return job;
+  },
+ });
+}

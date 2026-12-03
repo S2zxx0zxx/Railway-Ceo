@@ -654,3 +654,21 @@ export function prepareOrdinaryBorrow(input:unknown,request:unknown){
  const candidate=applyLiquidityEvent(s,{expectedRevision:s.revision,commandId,event:action});
  return freeze({action,expectedLiquidityRevision:s.revision,loan:inspectLiquidityBook(candidate).loans.find(x=>x.loan.id===q.loanId)??fail('missing preview loan')});
 }
+
+/** Look ahead within the current replay node without posting or moving its
+ * clock. A due installment or maturity is visible at the authoritative
+ * scheduler second, even before the next accounting reporting boundary. */
+export function inspectLoanDefaultsAt(input:unknown,targetSimS:unknown){
+ const {ctx,node}=getLiqCached(input);
+ const now=integer(targetSimS,'loan default assessment time',(node.core??node.delta!).now);
+ let maturedUnpaidLoans=0,overdueInstallments=0,defaultedLoans=0,totalPayoff=0n;
+ for(const loan of collectLoans(node).values()){
+  if(loan.closedAtSimS!==null)continue;
+  const mature=now>=loan.terms.maturityS,overdue=principalDue(loan,now)>loan.principalPaid;
+  if(mature)maturedUnpaidLoans++;
+  if(overdue)overdueInstallments++;
+  if(overdueAt(loan,now))defaultedLoans++;
+  totalPayoff+=loan.principal+loan.interest+stubInterest(loan,now,ctx.den);
+ }
+ return {maturedUnpaidLoans,overdueInstallments,defaultedLoans,totalPayoffMinor:money(totalPayoff)};
+}

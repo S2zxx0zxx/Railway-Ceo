@@ -112,6 +112,20 @@ describe('R35 one-clock mandatory boundaries',()=>{
  it('R24 scheduled market tick remains synchronized with R23 inventory',async()=>{const {authority:a}=await fixture({market:true});await advance(a,100);expect(inspectEnergyMarket(a.snapshot().state.market).tick).toBe(1);expect(inspectEnergyMarket(a.snapshot().state.market).energy).toEqual(a.snapshot().state.energy);});
  it('grace deadline at arrival enters liquidation first, existing trip may settle but new dispatch rejected',async()=>{const {authority:a,catalog}=await fixture({governance:{minOperatingCashMinor:'6200',gracePeriodS:110,reviewPeriodS:1000}}),id=await start(a);await advance(a,110);await settle(a,id);await expect(quote(a,'q2','t2')).rejects.toThrow('liquidation');expect((await financial(a,catalog)).liquidityView.reservedCashMinor).toBe('0');});
  it('budget partition and restore yield identical replay hashes with review/payroll/market and movement',async()=>{const x=await fixture({market:true,staff:'50',governance:{reviewPeriodS:110}}),y=await fixture({market:true,staff:'50',governance:{reviewPeriodS:110}});await start(x.authority);await start(y.authority);await advance(x.authority,250,20);let b=y.authority;for(let i=0;i<10;i++){const r=await advance(b,250,1);b=await y.runtime.open(copy(r.snapshot));if(r.complete)break;}expect(b.snapshot()).toEqual(x.authority.snapshot());});
- it('cannot cross unaffordable payroll boundary or commit partial prior events',async()=>{const {authority:a}=await fixture({staff:'999999'}),before=JSON.stringify(a.snapshot());await expect(advance(a,100)).rejects.toThrow();unchanged(a,before);});
+ it('accrues unaffordable payroll at its canonical boundary without consuming a live trip reservation',async()=>{
+  const {authority:a,catalog,runtime}=await fixture({staff:'999999'});
+  await start(a);
+  const before=await financial(a,catalog);
+  const result=await advance(a,100);
+  expect(result.complete).toBe(true);
+  expect(result.snapshot.simTimeS).toBe(100);
+  const after=await financial(a,catalog);
+  expect(after.balanceSheet.payrollPayableMinor).toBe('999999');
+  expect(after.liquidityView.cashMinor).toBe(before.liquidityView.cashMinor);
+  expect(after.liquidityView.reservedCashMinor).toBe(before.liquidityView.reservedCashMinor);
+  expect(BigInt(before.liquidityView.reservedCashMinor)).toBeGreaterThan(0n);
+  expect(result.snapshot.state.accounting.transactions.filter(t=>t.action.type==='accrue-payroll-arrears')).toHaveLength(1);
+  expect((await runtime.open(copy(result.snapshot))).snapshot()).toEqual(result.snapshot);
+ });
  it('corrupt or missing boundary queue rejected on restore',async()=>{const {authority:a,runtime}=await fixture(),s=a.snapshot();await expect(runtime.open({...s,pendingEvents:[]})).rejects.toThrow();});
 });

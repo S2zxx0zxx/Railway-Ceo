@@ -5,6 +5,7 @@ import {bindRailwayLifecycle} from '../src/rail/offline/lifecycle';
 import {boundedResearchGraph,projectMapTrain,type Management} from '../src/rail/map/projection';
 import {RailwayFleetScreen} from '../src/ui/railway/FleetScreen';
 import {RailwayFinanceScreen} from '../src/ui/railway/FinanceScreen';
+import {confirmReviewed} from '../src/ui/railway/confirm-reviewed';
 import {MissionChecklist} from './MissionChecklist';
 import {ServicePanel} from './ServicePanel';
 import {fleetBucket,serviceDestinations,destinationChoices,percentStock,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
@@ -44,9 +45,10 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const [battery,setBattery]=useState(()=>{try{return localStorage.getItem('rc-map-battery')==='on';}catch{return false;}});
  const setBatterySaver=(value:boolean)=>{setBattery(value);try{localStorage.setItem('rc-map-battery',value?'on':'off');}catch{/* keep in session */}};
  const indiaFramed=useRef(false),zoomAnimation=useRef(0);
- const [energyPaused,setEnergyPaused]=useState(false),[servicePaused,setServicePaused]=useState(false);
+ const [panelRevision,setPanelRevision]=useState<number>();
+ const activePanel=useRef(sub);activePanel.current=sub;
  const [camera,setCamera]=useState({x:0,y:0,zoom:1}),[size,setSize]=useState({w:390,h:844});
- const lock=useRef(false),active=useRef(true),generation=useRef(0),initial=useRef(false),ready=useRef(false),pause=useRef(false),wake=useRef<()=>void>(()=>{});
+ const lock=useRef(false),active=useRef(true),generation=useRef(0),initial=useRef(false),ready=useRef(false),wake=useRef<()=>void>(()=>{});
  const plane=useRef<HTMLDivElement>(null),pointers=useRef(new Map<number,{x:number;y:number}>()),drag=useRef(false);
  const source=session.mapSource;
  const graph=useMemo(()=>source?boundedResearchGraph(source.graph,source.graph.graphSha256,source.scope==='PROVISIONAL_CORRIDOR_MAP'):null,[source]);
@@ -64,12 +66,11 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const choices=useMemo(()=>destinationChoices(candidates),[candidates]);
  const chosen=candidates.find(t=>t.id===target);
  const registered=m?.licensedRoutes?.routes.find(r=>r.routeId===chosen?.route.id);
- const offer=m?.quotes.find(o=>o.quote.quote.id===quoteId);
+ const offer=m?.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.expiresAtSimS>m.simTimeS);
  const bucketFor=(train:Management['rows'][number])=>fleetBucket(train);
  const receipt=m?.trips.find(t=>t.receipt.tripId===receiptId);
  const tutorial=m?tutorialStep(m.trips):null;
  const canAct=!!data&&!data.view.recoveryRequired&&!!data.view.clock&&!data.view.catchupPending&&!busy;
- pause.current=busy||picking||!!target||!!quoteId||((sub==='energy'&&energyPaused)||(sub==='service'&&servicePaused)||sub==='shop'||sub==='yard'||sub==='company'||sub==='finance')||settings;
  useEffect(()=>{
    if(followDispatchTab&&row){const tab=bucketFor(row);setDrawer(tab);if(tab==='station'||(tab==='yarded'&&(!row.tripId||row.state==='BLOCKED'||row.state==='OUT_OF_SERVICE')))setFollowDispatchTab(false);}
  },[followDispatchTab,row]);
@@ -82,9 +83,13 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    const frame=requestAnimationFrame(()=>{ready.current=true;onReady();});
    return()=>cancelAnimationFrame(frame);
  },[data,source,graph,onReady,onError]);
- useEffect(()=>{let disposed=false,stop:(()=>Promise<void>)|undefined;void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,canHeartbeat:()=>!lock.current&&!pause.current,onProgress:()=>{if(!disposed)void load().catch(e=>setError(errorText(e)));},onError:e=>{if(!disposed)setError(errorText(e));}}).then(b=>{if(disposed)void b.dispose();else{stop=b.dispose;wake.current=b.wake;}}).catch(e=>setError(errorText(e)));return()=>{disposed=true;wake.current=()=>{};void stop?.();};},[session]);
+ useEffect(()=>{let disposed=false,stop:(()=>Promise<void>)|undefined;void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,onProgress:v=>{if(disposed)return;if(v.recoveryRequired){onRecovery(true);return;}
+   if(activePanel.current==='company'||activePanel.current==='shop'||activePanel.current==='yard'){setPanelRevision(v.revision);return;}
+   void load().catch(e=>{if(!disposed)setError(errorText(e));});
+ },onError:e=>{if(!disposed)setError(errorText(e));}}).then(b=>{if(disposed)void b.dispose();else{stop=b.dispose;wake.current=b.wake;}}).catch(e=>setError(errorText(e)));return()=>{disposed=true;wake.current=()=>{};void stop?.();};},[session]);
  useEffect(()=>{if(!plane.current)return;const el=plane.current;const measure=()=>{const viewport={w:el.clientWidth||390,h:el.clientHeight||844};setSize(viewport);if(indiaFramed.current)setCamera(frameIndia(viewport));};const observer=new ResizeObserver(measure);observer.observe(el);measure();return()=>observer.disconnect();},[sub,!!data]);
- const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await fn();}catch(e){setError(errorText(e)+' — saved state refreshed before any retry.');try{await load();}catch{}}finally{lock.current=false;setBusy(false);}};
+ const runAction=<T,>(fn:()=>Promise<T>)=>session.runner.runExclusive(fn,{synchronizeClock:true});
+ const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await runAction(fn);}catch(e){setError(errorText(e)+' — saved state refreshed before any retry.');try{await load();}catch{}}finally{lock.current=false;setBusy(false);}};
  const cancel=()=>{if(busy)return;setPicking(false);setTarget('');setPrepared(null);setQuoteId('');};
  const selectTrain=(id:string,openDetail=true)=>{if(busy)return;const t=m?.rows.find(x=>x.trainId===id);if(!t)return;setStarterSeen(true);cancel();setFollowDispatchTab(false);setSelected(id);setDrawer(bucketFor(t));setShowTrainDetail(openDetail);};
  const closeDrawer=()=>{setDrawer(null);setFollowDispatchTab(false);setShowTrainDetail(false);};
@@ -128,8 +133,16 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   const cmd={requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'create',templateId:t.id,expectedRouteRevision:reg.revision,name:draft.name,color:draft.color,...(d.management.allowDynamicFares&&draft.fares.length?{fares:draft.fares}:{})}};
   const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);const fee=(checked.result as {feeMinor?:string}).feeMinor;if(typeof fee!=='string')throw Error('Exact licence fee unavailable');setPrepared({command:cmd,cursor:cursor(d.view),fee});
  });
- const confirmLicence=()=>void run(async()=>{if(!prepared||!chosen||!row)return;await session.store.execute(prepared.command,prepared.cursor);setPrepared(null);await assignAndQuote(chosen,row.trainId,await load());});
- const depart=()=>void run(async()=>{if(!quoteId||!row)return;const d=await load();const offer=d.management.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.trainId===row.trainId);if(!offer)throw Error('Saved departure quote missing');await executeChecked({requestId:key(),kind:'dispatch',input:{commandId:key(),quoteId}},d);const next=await load();const t=next.management.trips.find(x=>x.receipt.quoteId===quoteId);if(!t)throw Error('Departure receipt not found; inspect saved history');setReceiptId(t.receipt.tripId);setPicking(false);setTarget('');setQuoteId('');setPrepared(null);setShowTrainDetail(false);setDrawer('enroute');setFollowDispatchTab(true);});
+ const confirmLicence=()=>void run(async()=>{
+  if(!prepared||!chosen||!row)return;
+  const d=await load(), result=await confirmReviewed(
+   session.store,prepared.command,{cursor:prepared.cursor,result:{feeMinor:prepared.fee}},cursor(d.view),
+   (before,after)=>before.feeMinor===after.feeMinor,session.runner.canRefreshReview,
+  );
+  if(result.kind==='review'){setPrepared({...prepared,cursor:result.cursor,fee:result.result.feeMinor});setError('The licence fee changed. Review the updated fee before confirming.');return;}
+  setPrepared(null);await assignAndQuote(chosen,row.trainId,await load());
+ });
+ const depart=()=>void run(async()=>{if(!quoteId||!row)return;const d=await load();const offer=d.management.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.trainId===row.trainId);if(!offer||offer.quote.quote.expiresAtSimS<=d.management.simTimeS){setQuoteId('');throw Error('Departure quote expired or is no longer valid. Prepare a new quote before departing.');}await executeChecked({requestId:key(),kind:'dispatch',input:{commandId:key(),quoteId}},d);const next=await load();const t=next.management.trips.find(x=>x.receipt.quoteId===quoteId);if(!t)throw Error('Departure receipt not found; inspect saved history');setReceiptId(t.receipt.tripId);setPicking(false);setTarget('');setQuoteId('');setPrepared(null);setShowTrainDetail(false);setDrawer('enroute');setFollowDispatchTab(true);});
  const changeParking=(action:'park'|'unpark')=>void run(async()=>{
   if(!row)return;
   const d=await load(),train=d.management.rows.find(t=>t.trainId===row.trainId);
@@ -166,8 +179,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  if(!data||openingError)return <main className="rc-create" aria-label="Opening railway map" aria-busy={!openingError}>
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
  </main>;
- if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
- if(sub==='company')return <RailwayFinanceScreen store={session.store} onExit={closeSub} initialSection="company"/>;
+ if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
+ if(sub==='company')return <RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection="company"/>;
  return <main className="rc-game" data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
  <div className="rc-map-plane" ref={plane}><svg role="img" aria-label={geography==='ready'?'Geographic map with configured railway corridors':'Provisional railway corridor diagram'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
  onPointerDown={e=>{if(e.button!==0&&e.pointerType==='mouse')return;if(!pointers.current.size){drag.current=false;stopZoom();}pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}}
@@ -226,10 +239,10 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart}/>}
  {receipt&&<DepartureReceiptPanel trip={receipt} onClose={()=>setReceiptId('')}/>}
  {mail&&<section className="rc-panel" aria-label="Notifications"><h2>Notifications</h2><p>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</p><button onClick={()=>setMail(false)}>Close</button></section>}
- {sub==='checklist'&&<MissionChecklist store={session.store} onExit={closeSub} revision={data.view.revision}/>}
- {sub==='service'&&m&&<ServicePanel store={session.store} management={m} onRefresh={load} onClose={closeSub} onBusyChange={setServicePaused}
+ {sub==='checklist'&&<MissionChecklist store={session.store} runSerialized={runAction} onExit={closeSub} revision={data.view.revision}/>}
+ {sub==='service'&&m&&<ServicePanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} management={m} onRefresh={load} onClose={closeSub}
    blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}
- {sub==='energy'&&<EnergyMarketPanel store={session.store} onClose={closeSub} initialUnit={energyUnit} revision={data.view.revision} onPause={setEnergyPaused}/>}
+ {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={closeSub} initialUnit={energyUnit} revision={data.view.revision}/>}
  {sub==='finance'&&m&&<FinancePreview cash={cash(m.liquidity.availableCashMinor)} stage={m.governance.stage} onClose={closeSub}/>}
  {settings&&<SettingsOverlay batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
  {data?.view.catchupPending&&<div className="rc-game-error">Offline catch-up pending. <button onClick={()=>wake.current()}>Continue</button></div>}

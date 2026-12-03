@@ -14,13 +14,13 @@ import { createScheduler, type EventTransition, type SchedulerSnapshot } from '.
 import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, type DemandBook } from '../economy/demand';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, type EnergyBook } from '../economy/energy';
-import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
+import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
-import {prepareOrdinaryBorrow, findLiquidityReservation, countActiveLiquidityReservations} from '../economy/liquidity';
+import {prepareOrdinaryBorrow, findLiquidityReservation, countActiveLiquidityReservations, inspectLoanDefaultsAt} from '../economy/liquidity';
 import {valueCompany, decodeFictionalStockBook, inspectFictionalStockBook, type FictionalStockBook} from '../economy/company';
-import {decodeFictionalEquityBook, inspectFictionalEquityBook, appendFictionalEquityEvent, type FictionalEquityBook} from '../economy/equity';
+import {decodeFictionalEquityBook, inspectFictionalEquityBook, appendFictionalEquityEvent, decodeIpoEligibilityPolicy, evaluateIpoEligibility, type FictionalEquityBook} from '../economy/equity';
 import { decodeEnergyMarket, inspectEnergyMarket, applyMarketAction, prepareMarketProcurement, marketSnapshotHash, reserveMarketTrip, settleMarketTrip, type EnergyMarketBook } from '../economy/market';
 
 import {decodeEventWindows,projectEventWindows,decodeRivalPolicy,projectRivalRankings} from '../progression';
@@ -53,8 +53,11 @@ const procurementUnit=enumeration(['mL','Wh','g']);
 const financePurchase=object({type:enumeration(['purchase']),unit:procurementUnit,quantity:energyQuantity,contractId:nullable(id)});
 const financeContract=object({type:enumeration(['contract']),unit:procurementUnit,quantity:energyQuantity,expiresAtSimS:integer});
 const financeRepay=object({type:enumeration(['repay']),loanId:id,amountMinor:minor});
-const financeRescue=object({type:enumeration(['rescue']),principalMinor:minor});
-const financeRefinance=object({type:enumeration(['refinance']),loanId:id,replacementPrincipalMinor:minor});
+const financePayrollPayment=object({type:enumeration(['pay-payroll-arrears']),amountMinor:minor});
+const financeRescueBase={type:enumeration(['rescue']),principalMinor:minor};
+const financeRefinanceBase={type:enumeration(['refinance']),loanId:id,replacementPrincipalMinor:minor};
+const financeRescue=object(financeRescueBase),financeRescueOffer=object({...financeRescueBase,offerId:id});
+const financeRefinance=object(financeRefinanceBase),financeRefinanceOffer=object({...financeRefinanceBase,offerId:id});
 const financeBorrow=object({type:enumeration(['borrow-offer']),offerId:id,principalMinor:minor});
 const financeUpgrade=object({type:enumeration(['upgrade-capacity','hire-consultant']),unit:procurementUnit});
 const financePrepaid=object({type:enumeration(['prepay-electricity']),quantity:energyQuantity,expiresAtSimS:integer});
@@ -71,8 +74,9 @@ const financeAction=(v:unknown,p='finance action')=>{
   switch(record(v,p).type){
     case 'purchase':return financePurchase(v,p);case 'contract':return financeContract(v,p);
     case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'liquidate-stock':return financeStock(v,p);case 'claim-reward':return financeReward(v,p);
-    case 'repay':return financeRepay(v,p);case 'rescue':return financeRescue(v,p);
-    case 'refinance':return financeRefinance(v,p);
+    case 'repay':return financeRepay(v,p);case 'pay-payroll-arrears':return financePayrollPayment(v,p);
+    case 'rescue':return Object.hasOwn(record(v,p),'offerId')?financeRescueOffer(v,p):financeRescue(v,p);
+    case 'refinance':return Object.hasOwn(record(v,p),'offerId')?financeRefinanceOffer(v,p):financeRefinance(v,p);
     case 'buy-train':return financeBuyTrain(v,p);case 'sell-train':return financeSellTrain(v,p);case 'expand-yard':return financeExpandYard(v,p);
     case 'ipo-issue':return financeIpoIssue(v,p);case 'ipo-trade':return financeIpoTrade(v,p);
     default:return fail('unsupported finance action');
@@ -183,7 +187,8 @@ const trustedMarketEnergyPairs=new WeakMap<object,WeakSet<object>>();
  * energy coefficients and the R33 infrastructure. User commands carry IDs only.
  * The controller serializes commands and uses a snapshot checksum CAS. Durable
  * multi-process/tab CAS, authentication and quote registry persistence are R39. */
-export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalog,movement:Movement,configInput:unknown,lifecycleInput?:unknown,fleetInput?:unknown){
+export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalog,movement:Movement,configInput:unknown,lifecycleInput?:unknown,fleetInput?:unknown,ipoEligibilityInput?:unknown){
+  const ipoEligibilityPolicy=ipoEligibilityInput===undefined?undefined:decodeIpoEligibilityPolicy(ipoEligibilityInput);
   const {progressionEvents,progressionRivals,commerce:rawCommerce,allowDynamicFares:rawDynamicFares,...baseConfig}=record(configInput,'dispatch configuration');
   const commerce=rawCommerce===undefined?null:commercePolicyDecoder(rawCommerce);
   const allowDynamicFares=rawDynamicFares===true;
@@ -598,7 +603,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return y;
   };
   const fleetLog=(s:DispatchState,e:FleetRecord)=>fleet?[...s.fleetHistory,fleetRecord(e)]:s.fleetHistory;
-  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
+  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
   const tripId=async(quoteId:string)=>'r34:trip:'+await digest({configurationSha256,quoteId});
   const accountingId=async(commandId:string)=>'r34:dispatch:'+await digest({configurationSha256,commandId});
   // Only internal scheduler states are deeply frozen. Reuse a successful
@@ -786,6 +791,17 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   const terminalId=async(commandId:string,kind:string)=>'r35:'+kind+':'+await digest({configurationSha256,commandId,kind});
   const financeId=async(q:string)=>'r44:'+await digest({configurationSha256,commandId:q});
+  function ipoBasis(s:DispatchState,a:Awaited<ReturnType<typeof inspectAccountingBook>>,g:Awaited<ReturnType<typeof evaluateSolvency>>,at:number){
+    const loan=inspectLoanDefaultsAt(a.liquidity,at),eq=s.equity;
+    const payoffEquityMinor=String(BigInt(a.equityMinor)+BigInt(a.liquidityView.totalDebtMinor)-BigInt(loan.totalPayoffMinor));
+    return {...loan,payoffEquityMinor,eligibility:evaluateIpoEligibility(ipoEligibilityPolicy,{
+      simTimeS:at,companyOpenedSimS:eq?.policy.startSimS??null,completedTrips:g.completedTrips,governanceStage:g.stage,
+      equityConfigured:!!eq,stockConfigured:!!s.stock,payoffEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,
+      minPayoffEquityMinor:eq?.policy.minPayoffEquityMinor??null,minAvailableCashMinor:eq?.policy.minAvailableCashMinor??null,
+      maturedUnpaidLoans:loan.maturedUnpaidLoans,overdueInstallments:loan.overdueInstallments,
+      unpaidPayrollMinor:a.balanceSheet.payrollPayableMinor??'0',
+    })};
+  }
   async function runFinance(s:DispatchState,q:ReturnType<typeof financeCommand>,at:number){
     if(!life)fail('financial lifecycle not configured');
     const {g,a,due}=await financialBoundary(s);
@@ -831,6 +847,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         next={...next,market,energy:inspectEnergyMarket(market).energy};
         next={...next,accounting:await post(next,{type:'advance',atSimS:at},aid)};
       }
+    }else if(action.type==='pay-payroll-arrears'){
+      next={...next,accounting:await post(next,{...action,atSimS:at},aid)};
     }else if(action.type==='repay'){
       next={...next,accounting:await post(next,{type:'repay',atSimS:at,loanId:action.loanId,amountMinor:action.amountMinor},aid)};
     }else if(action.type==='buy-train'){
@@ -879,12 +897,13 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const yardExtras={...(next.yardExtras??{}),[action.yardId]:curExtra+cm.yardStepCapacity};
       next={...next,yardExtras,accounting:await post(next,{type:'yard-upgrade',atSimS:at,eventId:aid,yardId:action.yardId,costMinor:cm.yardExpandCostMinor},aid)};
     }else if(action.type==='ipo-issue'||action.type==='ipo-trade'){
+      const basis=ipoBasis(s,a,g,at);
+      if(action.type==='ipo-issue'&&!basis.eligibility.eligible)fail(basis.eligibility.code+': '+basis.eligibility.reason);
       if(g.stage!=='HEALTHY')fail('equity action requires healthy company');
       const eqBook=next.equity??fail('fictional equity not configured');
       const stockBook=next.stock?inspectFictionalStockBook(next.stock):null;
       const acctHash=await accountingSnapshotHash(next.accounting,src(next));
-      const overdueLoans=a.liquidityView.loans.filter(l=>l.status==='matured-unpaid').length;
-      const equityBasis={accountingRevision:next.accounting.revision,accountingSha256:acctHash,bookEquityMinor:a.equityMinor,payoffEquityMinor:g.payoffAdjustedEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,overdueLoans,stockRevision:stockBook?.revision??0,multiplierBps:stockBook?.multiplierBps??10000};
+      const equityBasis={accountingRevision:next.accounting.revision,accountingSha256:acctHash,bookEquityMinor:a.equityMinor,payoffEquityMinor:basis.payoffEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,overdueLoans:basis.defaultedLoans,stockRevision:stockBook?.revision??0,multiplierBps:stockBook?.multiplierBps??10000};
       const eqEvent=action.type==='ipo-issue'?{type:'issue' as const,eventId:aid,atSimS:at,buyerId:action.buyerId,shares:action.shares,basis:equityBasis}:{type:'trade' as const,eventId:aid,atSimS:at,buyerId:action.buyerId,sellerId:action.sellerId,shares:action.shares,basis:equityBasis};
       const equity=appendFictionalEquityEvent(eqBook,eqBook.revision,eqEvent);
       next={...next,equity};
@@ -911,7 +930,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(b.payroll?.at===at){
       const periodIndex=b.payroll.periodIndex;
       const operations=applyOperatingEvent(catalog,next.operations,{expectedRevision:next.operations.revision,event:{type:'overhead',period:{periodIndex,settledAtSimS:at}}});
-      next={...next,operations};next={...next,accounting:await post(next,{type:'overhead',atSimS:at,periodIndex},await terminalId(String(periodIndex),'payroll'))};
+      const receipt=findOperatingOverheadReceipt(catalog,operations,periodIndex);
+      if(!receipt||receipt.type!=='overhead')return fail('canonical payroll receipt missing');
+      const type=BigInt(receipt.totalCostMinor)<=BigInt(b.a.liquidityView.availableCashMinor)?'overhead':'accrue-payroll-arrears';
+      next={...next,operations};next={...next,accounting:await post(next,{type,atSimS:at,periodIndex},await terminalId(String(periodIndex),'payroll'))};
     }
     if(next.market&&inspectEnergyMarket(next.market).simTimeS<at){
       const market=applyMarketAction(next.market,{expectedRevision:next.market.revision,action:{type:'advance',targetSimS:at}});
@@ -1466,7 +1488,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarket(s.market):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,commerce});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarket(s.market):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:ipoBasis(s,accounting,governance,current.simTimeS).eligibility,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
@@ -1585,6 +1607,6 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return controller(s,offers,registry.retired);
     } finally { finishProfile(); }
   }
-  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{})},lifecycle:life,fleet:fleet?.config??null}));
+  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{})},lifecycle:life,fleet:fleet?.config??null,...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy})}));
   return Object.freeze({graph,catalog,workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});
 }

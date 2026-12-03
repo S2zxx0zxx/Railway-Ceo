@@ -77,7 +77,7 @@ async function digest(v:unknown){return sha256(sha256Sync(JSON.stringify(v)));}
 const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense','route-licence'] as const;
 const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
-const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss'] as const;
+const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss','payroll-payable'] as const;
 type Account=typeof accounts[number];
 const financingPolicy=decodeFinancingPolicy;
 const advance=object({type:enumeration(['advance']),atSimS:seconds});
@@ -92,6 +92,8 @@ const marketFee=object({type:enumeration(['market-fee']),atSimS:seconds,feeId:id
 const writeoff=object({type:enumeration(['write-off-energy']),atSimS:seconds,reservationId:id});
 const asset=object({type:enumeration(['acquire-asset']),atSimS:seconds,trainId:id});
 const overhead=object({type:enumeration(['overhead']),atSimS:seconds,periodIndex:integer});
+const payrollAccrual=object({type:enumeration(['accrue-payroll-arrears']),atSimS:seconds,periodIndex:integer});
+const payrollPayment=object({type:enumeration(['pay-payroll-arrears']),atSimS:seconds,amountMinor:minor});
 const service=object({type:enumeration(['maintenance']),atSimS:seconds,jobId:id});
 const depreciation=object({type:enumeration(['depreciation']),atSimS:seconds,trainId:id,throughSimS:seconds});
 const dispose=object({type:enumeration(['disposal']),atSimS:seconds,trainId:id});
@@ -105,7 +107,7 @@ function action(v:unknown,path='action'){
   switch(record(v,path).type){
     case 'route-licence':return routeLicence(v,path);case 'equity-issue':return equityIssue(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
-    case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'maintenance':return service(v,path);
+    case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'accrue-payroll-arrears':return payrollAccrual(v,path);case 'pay-payroll-arrears':return payrollPayment(v,path);case 'maintenance':return service(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
     case 'fine':return fine(v,path);case 'campaign':return campaign(v,path);case 'reclassify':return reclassify(v,path);case 'reverse':return reverse(v,path);case 'yard-upgrade':return yardUpgrade(v,path);
     default:return fail('unknown accounting action');
@@ -211,7 +213,7 @@ type AssetRuntime={basis:bigint;accumulated:bigint;disposed:boolean};
 type LotRuntime={cost:bigint;quantity:bigint;usedCost:bigint;usedQuantity:bigint};
 type Flow='operating'|'investing'|'financing';
 const key=(...xs:(string|number)[])=>JSON.stringify(xs);
-type FinancialSnapshot={atSimS:number;availableCashMinor:string;reservedCashMinor:string;activeReservations:number;payoffAdjustedEquityMinor:string;overdueLoans:number};
+type FinancialSnapshot={atSimS:number;availableCashMinor:string;reservedCashMinor:string;activeReservations:number;payoffAdjustedEquityMinor:string;overdueLoans:number;payrollPayableMinor?:string};
 type FinancialPoint={revision:number;commandId:string;type:Action['type'];before:FinancialSnapshot;after:FinancialSnapshot;repaymentClosed:boolean|null};
 function firstIndex<T>(rows:readonly T[],identity:(row:T)=>string|undefined){
   const result=new Map<string,T>();for(const row of rows){const k=identity(row);if(k!==undefined&&!result.has(k))result.set(k,row);}return result;
@@ -390,14 +392,14 @@ async function dependencyFootprint(s:Book,c:Sources):Promise<string|null>{
   const txs=allAccountingTransactions(s);
   const rows:unknown[]=[];
   for(const {action:a} of txs){
-    if(a.type==='advance'||a.type==='borrow'||a.type==='repay'||a.type==='reclassify'||a.type==='reverse'||a.type==='yard-upgrade')rows.push([]);
+    if(a.type==='advance'||a.type==='borrow'||a.type==='repay'||a.type==='pay-payroll-arrears'||a.type==='reclassify'||a.type==='reverse'||a.type==='yard-upgrade')rows.push([]);
     else if(a.type==='acquire-asset')rows.push([findOperatingOpening(c.catalog,c.o,a.trainId)??null,findOperatingConfigEvent(c.catalog,c.o,a.trainId)??null]);
     else if(a.type==='buy-energy'){const l=findEnergyLotView(c.e,a.lotId);rows.push(l?[l.lot.id,l.lot.energy.unit,l.originalQuantity,l.originalCostMinor,l.source]:null);}
     else if(a.type==='reserve-trip')rows.push(reserveDepTuple(c,a.tripId));
     else if(a.type==='settle-trip'){const b=findEnergyCloseEvent(c.e,a.tripId);rows.push([findDemandTrip(c.d,a.tripId)??null,findRevenueRecord(c.r,a.tripId)??null,findEnergyReservation(c.e,a.tripId)??null,b?.type==='close'&&b.planSha256?b:null,findOperatingTripReceipt(c.catalog,c.o,a.tripId)??null,findOperatingTripEvent(c.catalog,c.o,a.tripId)??null]);}
     else if(a.type==='depreciation')rows.push(findOperatingDepreciationReceipt(c.catalog,c.o,a.trainId,a.throughSimS)??null);
     else if(a.type==='disposal')rows.push(findOperatingDisposalReceipt(c.catalog,c.o,a.trainId)??null);
-    else if(a.type==='overhead')rows.push(findOperatingOverheadReceipt(c.catalog,c.o,a.periodIndex)??null);
+    else if(a.type==='overhead'||a.type==='accrue-payroll-arrears')rows.push(findOperatingOverheadReceipt(c.catalog,c.o,a.periodIndex)??null);
     else if(a.type==='maintenance')rows.push(findOperatingServiceStartReceipt(c.catalog,c.o,a.jobId)??null);
     else return null;
   }
@@ -520,8 +522,8 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     try{await Promise.all(authentication.splice(0));}finally{end();}
   }
   function snapshot(l:ReturnType<ReturnType<typeof createLiquidityReplay>['summary']>):FinancialSnapshot{
-    const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
-    return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.activeReservations,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.overdueLoans};
+    const carryingEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable')+balance('payroll-payable');
+    return {atSimS:l.simTimeS,availableCashMinor:l.availableCashMinor,reservedCashMinor:l.reservedCashMinor,activeReservations:l.activeReservations,payoffAdjustedEquityMinor:signed(carryingEquity+BigInt(l.totalDebtMinor)-BigInt(l.totalPayoffMinor)),overdueLoans:l.overdueLoans,...(balance('payroll-payable')?{payrollPayableMinor:money(-balance('payroll-payable'))}:{})};
   }
   const initial=seed?.initial??snapshot(liquidity.summary());
   const newClaims:string[]=[];
@@ -561,7 +563,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       const source=c.eq??fail('missing fictional equity source'),event=source.events.find(e=>e.eventId===a.eventId),r=c.equity?.receipts.find(e=>e.eventId===a.eventId);
       if(!event||event.type!=='issue'||!r||r.type!=='issue')return fail('missing equity issuance receipt');
       const snap=snapshot(liquidity.summary()),b=event.basis;
-      const priorEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
+      const priorEquity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable')+balance('payroll-payable');
       if(event.atSimS!==now||b.accountingRevision!==idx||b.bookEquityMinor!==signed(priorEquity)||b.payoffEquityMinor!==snap.payoffAdjustedEquityMinor||b.availableCashMinor!==snap.availableCashMinor||b.overdueLoans!==snap.overdueLoans)fail('equity issuance basis mismatch');
       const prefixTxs=allPrefixTxs(s,commands.toMap(),idx);
       if(b.accountingSha256!==await digest({...s,schemaVersion:1,revision:idx,transactions:prefixTxs}))fail('equity issuance opening digest mismatch');
@@ -696,12 +698,22 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       const n=BigInt(conf.asset.purchaseMinor);
       cashOut('train-assets',n,'investing');assets.set(a.trainId,{basis:n,accumulated:0n,disposed:false});
       activeBasisSum+=n;
-    }else if(a.type==='overhead'){
+    }else if(a.type==='overhead'||a.type==='accrue-payroll-arrears'){
       use('overhead',a.periodIndex);
       const r=findOperatingOverheadReceipt(c.catalog,c.o,a.periodIndex);
       const e=allOperatingEvents(c.o).find(x=>x.type==='overhead'&&x.period.periodIndex===a.periodIndex);
       if(!r||r.type!=='overhead'||!e||e.type!=='overhead')return fail('missing staff overhead');
-      at(e.period.settledAtSimS);evidence.push(r,e);cashOut('staff',BigInt(r.totalCostMinor));
+      at(e.period.settledAtSimS);evidence.push(r,e);
+      const cost=BigInt(r.totalCostMinor);
+      if(a.type==='overhead') cashOut('staff',cost);
+      else {
+        if(now!==e.period.settledAtSimS||cost<=BigInt(liquidity.summary().availableCashMinor))fail('payroll arrears require a scheduled, underfunded payroll period');
+        post(legs,'staff','payroll-payable',cost);
+      }
+    }else if(a.type==='pay-payroll-arrears'){
+      const amount=BigInt(a.amountMinor);
+      if(amount<=0n||amount>-balance('payroll-payable'))fail('payroll payment exceeds arrears or is nonpositive');
+      cashOut('payroll-payable',amount);
     }else if(a.type==='maintenance'){
       use('maintenance',a.jobId);
       const r=findOperatingServiceStartReceipt(c.catalog,c.o,a.jobId);
@@ -785,9 +797,9 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   const revenues=-balance('passenger-revenue')-balance('cargo-revenue')-balance('subsidy-revenue')-balance('fine-revenue');
   const operatingCosts=expenseAccounts.reduce((n,x)=>n+balance(x),0n);
   const margin=revenues-operatingCosts,operating=margin-balance('depreciation'),profit=operating-balance('interest')-balance('disposal-gain')-balance('disposal-loss');
-  const equity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable');
+  const equity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable')+balance('payroll-payable');
   if(equity!==BigInt(s.openingCashMinor)+profit-balance('issued-equity'))fail('equity reconciliation mismatch');
-  const assetTotal=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation'),liabilityTotal=-balance('loan-principal')-balance('interest-payable');
+  const assetTotal=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation'),liabilityTotal=-balance('loan-principal')-balance('interest-payable')-balance('payroll-payable');
   if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
 
   let frozenOut:AccountingBook;
@@ -959,11 +971,11 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     const pendingRouteFees=c.routes?.fees.filter(x=>!claims.has(key('route-licence',x.eventId))).map(x=>x.eventId)??[];
     const pendingEquityIssues=c.equity?.receipts.filter(x=>x.type==='issue'&&!claims.has(key('equity-issue',x.eventId))).map(x=>x.eventId)??[];
     if(c.equity&&pendingEquityIssues.length===0&&-balance('issued-equity')!==BigInt(c.equity.companyContributionsMinor))fail('equity capital reconciliation mismatch');
-    const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
+    const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),...(balance('payroll-payable')?{payrollPayableMinor:money(-balance('payroll-payable'))}:{}),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
     const journal=flattenChunks(journalChunks);Object.freeze(journal);frozenViews.add(journal);
     timeline=flattenChunks(timelineChunks);Object.freeze(timeline);frozenViews.add(timeline);
     const liquiditySnap=liquidity.snapshot();frozenViews.add(liquiditySnap);
-    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
+    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>accountId!=='payroll-payable'||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
     endNeedView();
   }
   const nextSeed:ReplaySeed={

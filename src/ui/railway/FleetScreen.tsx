@@ -1,3 +1,4 @@
+import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {TrainFront,Route,Warehouse,Wrench,ClipboardList,RefreshCw,ShieldCheck} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
@@ -21,6 +22,33 @@ const err=(e:unknown)=>e instanceof Error?e.message:String(e);
 const routeName=(t:Template)=>t.stations.map(s=>s.name).join(' → ');
 const isLive=(o:Offer,m:M)=>o.quote.quote.stateVersion===m.stateRevision&&o.quote.quote.expiresAtSimS>m.simTimeS&&!m.trips.some(t=>t.receipt.quoteId===o.quote.quote.id);
 const minorOk=(v:string)=>/^\d+$/.test(v.trim());
+// Keep clock-only changes out of consent for the existing operations screens.
+// Changed fees, demand allocations, service terms or settlement evidence still
+// produce a new review rather than a commit.
+function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
+ const x=value as Record<string,unknown>;
+ switch(kind){
+  case 'quote':{
+   const o=value as Offer,{expiresAtSimS,stateVersion,...terms}=o.quote.quote;
+   return [terms,o.allocationSha256,o.quote.risks];
+  }
+  case 'finance':return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,x.debtBeforeMinor,x.debtAfterMinor,x.lot,x.contract,(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];
+  case 'licensed-route':return [x.feeMinor,x.routesRevision];
+  case 'fleet':{
+   const j=(x.job??null) as Row['maintenance']['activeJob'];
+   const event=x.receipt as Record<string,unknown>;
+   const {atSimS,...proof}=event;
+   return [proof,j&&[j.job.costMinor,j.job.endS-j.job.startS,j.targetConditionBps,j.repairCostMinor,j.scheduledCostMinor]];
+  }
+  case 'dispatch':return [x.quoteId,x.quoteSha256,x.allocationSha256,x.tripId];
+  case 'bulk':return (value as readonly Record<string,unknown>[]).map(r=>[r.commandId,r.ok,r.reason,r.receipt&&reviewedFleetTerms('dispatch',r.receipt)]);
+  case 'settle':case 'cancel':{
+   const {atSimS,...proof}=x;
+   return proof;
+  }
+ }
+}
+
 function Pair({label,children}:{label:string;children:ReactNode}){return <div className="rf-pair"><span>{label}</span><strong>{children}</strong></div>;}
 function Blocked({children}:{children:ReactNode}){return <p className="rf-blocked"><ShieldCheck size={16} aria-hidden="true"/>{children}</p>;}
 function Disabled({label,reason}:{label:string;reason:string}){return <div className="rf-disabled"><button type="button" disabled>{label}</button><small>{reason}</small></div>;}
@@ -74,19 +102,20 @@ function TerminalCard({t}:{t:M['trips'][number]}){
  {t.postings.length>0&&<details open><summary>Actual accounting postings</summary>{t.postings.map((p,i)=><Pair key={i} label={p.accountId}>{p.debitMinor!=='0'?'Dr '+money(p.debitMinor):'Cr '+money(p.creditMinor)}</Pair>)}</details>}
  </article>;
 }
-export function RailwayFleetScreen({store,runner,onExit,initialSection='fleet'}:{store:Store;runner?:Runner;onExit?:()=>void;initialSection?:'fleet'|'routes'|'yard'|'receipts'|'catalog'}){
+export function RailwayFleetScreen({store,runner,runSerialized,localClock,revision,onExit,initialSection='fleet'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;localClock?:ClockReview;revision?:number;onExit?:()=>void;initialSection?:'fleet'|'routes'|'yard'|'receipts'|'catalog'}){
  const [data,setData]=useState<Data>(),[tab,setTab]=useState<'fleet'|'routes'|'yard'|'receipts'|'catalog'>(initialSection),[train,setTrain]=useState(''),[template,setTemplate]=useState(''),[yard,setYard]=useState(''),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[checked,setChecked]=useState<Checked>(),[retry,setRetry]=useState<Checked>(),[feedback,setFeedback]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [routeNameInput,setRouteNameInput]=useState(''),[routeColor,setRouteColor]=useState('#295e99');
  const [fareBaseMinor,setFareBaseMinor]=useState('2500'),[fareRateMinorPerKm,setFareRateMinorPerKm]=useState('130'),[fareDiscountBps,setFareDiscountBps]=useState('0'),[fareCapMinor,setFareCapMinor]=useState('240000');
  const [buyYard,setBuyYard]=useState('');
  const gate=useRef(false),mounted=useRef(false),refreshGeneration=useRef(0),wakeRef=useRef<(()=>void)|undefined>(undefined);
- const refresh=async()=>{const gen=++refreshGeneration.current;const d=await store.management();if(mounted.current&&gen===refreshGeneration.current){setData(d);setChecked(old=>old&&old.cursor.tag===d.view.tag?old:undefined);}return d;};
+ const refresh=async()=>{const gen=++refreshGeneration.current;const d=await store.management();if(mounted.current&&gen===refreshGeneration.current){setData(d);}return d;};
  useEffect(()=>{mounted.current=true;let disposed=false,cleanup:(()=>Promise<void>)|undefined;
   void refresh().catch(e=>{if(!disposed)setError(err(e));});
   if(runner)void bindRailwayLifecycle(runner,{canHeartbeat:()=>!gate.current&&!document.querySelector('main[aria-busy="true"],.rf-confirm'),onProgress:()=>{if(!disposed&&!document.querySelector('.rf-confirm'))void refresh().catch(e=>{if(!disposed)setError(err(e));});},onError:e=>{if(!disposed)setError(err(e));}}).then(x=>{if(disposed)void x.dispose();else{cleanup=x.dispose;wakeRef.current=x.wake;}}).catch(e=>{if(!disposed)setError(err(e));});
   return()=>{disposed=true;mounted.current=false;refreshGeneration.current++;wakeRef.current=undefined;void cleanup?.();};
  },[store,runner]);
- const run=async(fn:()=>Promise<void>)=>{if(gate.current)return;gate.current=true;setBusy(true);setError('');try{await fn();}catch(e){if(mounted.current)setError(err(e));}finally{gate.current=false;if(mounted.current)setBusy(false);}};
+ useEffect(()=>{if(revision!==undefined&&!gate.current)void refresh().catch(e=>{if(mounted.current)setError(err(e));});},[revision]);
+ const run=async(fn:()=>Promise<void>)=>{if(gate.current)return;gate.current=true;setBusy(true);setError('');try{const serial=runSerialized??runner?.runExclusive;await(serial?serial(fn):fn());}catch(e){if(mounted.current)setError(err(e));}finally{gate.current=false;if(mounted.current)setBusy(false);}};
  const m=data?.management,r=m?.rows.find(x=>x.trainId===train),t=m?.templates.find(x=>x.id===template&&x.modelId===r?.model.model.id);
  const quote=m&&m.quotes.find(o=>o.templateId===template&&o.quote.quote.trainId===train&&isLive(o,m));
  const live=m?m.quotes.filter(o=>isLive(o,m)):[];
@@ -99,9 +128,11 @@ export function RailwayFleetScreen({store,runner,onExit,initialSection='fleet'}:
  const activeBuyYard=buyYard||(ownedYards.find(y=>y.occupied<y.capacity)?.id??ownedYards[0]?.id??'');
  const reset=()=>{setChecked(undefined);setFeedback('');};
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
- const preview=(label:string,cmd:Command)=>void run(async()=>{if(!data)return;setChecked(undefined);const e=cursor(data),result=await store.checkManagement(cmd,e);if(!result.ok){setError(result.reason);await refresh();return;}setChecked({label,command:cmd,cursor:e,result:result.result});setFeedback('Validation passed against saved revision '+e.revision+'. Confirm to commit.');});
+ const preview=(label:string,cmd:Command)=>void run(async()=>{if(!data)return;setChecked(undefined);const e=cursor(await refresh()),result=await store.checkManagement(cmd,e);if(!result.ok){setError(result.reason);await refresh();return;}setChecked({label,command:cmd,cursor:e,result:result.result});setFeedback('Validation passed against saved revision '+e.revision+'. Confirm to commit.');});
  const commit=(p:Checked)=>void run(async()=>{setChecked(undefined);setRetry(p);
-  try{const result=await store.execute(p.command,p.cursor);setRetry(undefined);const bulk=p.command.kind==='bulk'?(result.result as {results:{commandId:string;ok:boolean;reason?:string}[]}).results:null;
+  try{const latest=await refresh(),review=await confirmReviewed(store,p.command,p,cursor(latest),(a,b)=>JSON.stringify(reviewedFleetTerms(p.command.kind,a))===JSON.stringify(reviewedFleetTerms(p.command.kind,b)),localClock??runner?.canRefreshReview);
+   if(review.kind==='review'){setRetry(undefined);setChecked({...p,cursor:review.cursor,result:review.result});setFeedback('Saved terms changed. Review the updated preview before confirming.');return;}
+   const result=review.receipt;setRetry(undefined);const bulk=p.command.kind==='bulk'?(result.result as {results:{commandId:string;ok:boolean;reason?:string}[]}).results:null;
    setFeedback(bulk?bulk.map(x=>x.commandId+': '+(x.ok?'Dispatched':x.reason)).join('\n'):(result.replayed?'Already committed (replay): ':'Committed: ')+p.label);setSelected([]);await refresh();
   }catch(e){setError(err(e)+' — refresh and check the durable receipt before retrying.');try{await refresh();}catch{/* preserve original error */}}
  });

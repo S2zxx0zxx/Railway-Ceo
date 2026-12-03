@@ -1,3 +1,4 @@
+import type {RunSerialized} from '../src/ui/railway/confirm-reviewed';
 import {useCallback,useEffect,useId,useRef,useState} from 'react';
 import {Check,Crown,X} from 'lucide-react';
 import type {createRailwayStore} from '../src/rail/persistence';
@@ -15,7 +16,7 @@ const GROUPS=[
  ['finished','Finished tasks','No rewards claimed yet.'],
 ] as const;
 
-export function MissionChecklist({store,onExit,revision}:{store:Store;onExit:()=>void;revision?:number}){
+export function MissionChecklist({store,onExit,revision,runSerialized}:{store:Store;onExit:()=>void;revision?:number;runSerialized?:RunSerialized}){
  const [data,setData]=useState<Data|null>(null);
  const [error,setError]=useState('');
  const [notice,setNotice]=useState('');
@@ -55,7 +56,7 @@ export function MissionChecklist({store,onExit,revision}:{store:Store;onExit:()=
   if(lock.current)return;
   lock.current=true;
   setBusy(missionId);setError('');setNotice('');
-  try{
+  const work=async()=>{
    const fresh=await store.progressionView();
    const mission=missionForClaim(fresh,missionId);
    const command=missionCommand(mission,'checklist:'+crypto.randomUUID());
@@ -69,7 +70,8 @@ export function MissionChecklist({store,onExit,revision}:{store:Store;onExit:()=
     await commit(latest);
    }
    if(mounted.current)setNotice(mission.points===null?'Recognition saved.':n(mission.points)+' progression points claimed.');
-  }catch(cause){
+  };
+  try{await (runSerialized?runSerialized(work):work());}catch(cause){
    if(mounted.current)setError(errorText(cause));
   }finally{
    await refresh();

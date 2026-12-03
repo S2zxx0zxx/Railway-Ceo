@@ -1,3 +1,4 @@
+import {confirmReviewed,type ClockReview,type RunSerialized} from '../src/ui/railway/confirm-reviewed';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Clock,DraftingCompass,MapPin,TrainFront,Wrench,X} from 'lucide-react';
 import type {GuestSession} from '../src/rail/guest';
@@ -43,8 +44,8 @@ export function getServiceAction(m:Management,row:Row):{action:FleetCommand['inp
  return {reason:'Train cannot enter servicing from its current state.'};
 }
 
-export function ServicePanel({store,management,onRefresh,onClose,onBusyChange,blocked}: {
- store:Store;management:Management;onRefresh:()=>Promise<unknown>;onClose:()=>void;onBusyChange?:(busy:boolean)=>void;blocked?:string;
+export function ServicePanel({store,management,onRefresh,onClose,runSerialized,localClock,blocked}: {
+ store:Store;management:Management;onRefresh:()=>Promise<unknown>;onClose:()=>void;runSerialized?:RunSerialized;localClock?:ClockReview;blocked?:string;
 }){
  const dialog=useRef<HTMLDialogElement>(null),gate=useRef(false);
  const [tab,setTab]=useState<'servicing'|'modifications'>('servicing');
@@ -61,11 +62,10 @@ export function ServicePanel({store,management,onRefresh,onClose,onBusyChange,bl
   return actual;
  },[management.trips]);
  useEffect(()=>{const el=dialog.current;if(!el)return;el.showModal();return()=>el.close();},[]);
- useEffect(()=>{onBusyChange?.(busy||!!preview);return()=>onBusyChange?.(false);},[busy,preview,onBusyChange]);
  async function run(work:()=>Promise<void>){
   if(gate.current)return;
   gate.current=true;setBusy(true);setError('');setNotice('');
-  try{await work();}catch(e){setError(e instanceof Error?e.message:String(e));}finally{gate.current=false;setBusy(false);}
+  try{await (runSerialized?runSerialized(work):work());}catch(e){setError(e instanceof Error?e.message:String(e));}finally{gate.current=false;setBusy(false);}
  }
  function quote(id:string){void run(async()=>{
   setPreview(undefined);
@@ -85,7 +85,13 @@ export function ServicePanel({store,management,onRefresh,onClose,onBusyChange,bl
  });}
  function confirm(confirmed:Preview){void run(async()=>{
   if(blocked)throw Error(blocked);
-  try{await store.execute(confirmed.command,confirmed.cursor);setPreview(undefined);setNotice(confirmed.job?'Servicing started. See the live simulation countdown below.':'Train parked at its owned yard. It can now be reviewed for servicing.');await onRefresh();}
+  try{
+  const latest=await store.management();
+  const jobTerms=(j:Job|null|undefined)=>j&&[j.job.costMinor,j.job.endS-j.job.startS,j.targetConditionBps,j.repairCostMinor,j.scheduledCostMinor];
+  const result=await confirmReviewed(store,confirmed.command,{cursor:confirmed.cursor,result:{job:confirmed.job}},latest.view,
+    (a,b)=>JSON.stringify(jobTerms(a.job))===JSON.stringify(jobTerms(b.job)),localClock);
+  if(result.kind==='review'){setPreview({...confirmed,cursor:result.cursor,job:result.result.job??null});setNotice('Service terms changed. Review the updated quote before confirming.');return;}
+  setPreview(undefined);setNotice(confirmed.job?'Servicing started. See the live simulation countdown below.':'Train parked at its owned yard. It can now be reviewed for servicing.');await onRefresh();}
   catch(cause){setPreview(undefined);try{await onRefresh();}catch{/* preserve original action error */}throw cause;}
  });}
  return <dialog ref={dialog} className="rc-service-dialog" aria-labelledby="rc-service-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}} aria-busy={busy}>

@@ -476,7 +476,7 @@ try {
   }
   await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
 
-  // 4. Finance & Virtual IPO issue
+  // 4. Finance & fail-closed fictional IPO (no approved policy in private play)
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await game.waitFor();
   await game.getByRole('navigation',{name:'Game navigation'}).getByRole('button',{name:'COMPANY',exact:true}).click();
@@ -484,16 +484,11 @@ try {
   await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
   await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Company', exact: true }).click();
-  await page.getByRole('button', { name: 'Preview IPO share issue', exact: true }).click();
-  await page.getByRole('heading', { name: 'Confirm ipo-issue', exact: true }).waitFor();
-  await page.getByRole('button', { name: 'Confirm financial commit', exact: true }).click();
-  await page.waitForTimeout(1500);
-  await page.screenshot({ path: `${outDir}/05b_after_ipo.png`, fullPage: true });
-  {
-    const ipoAlerts = await page.getByRole('alert').allInnerTexts();
-    if (ipoAlerts.length) console.log('ALERTS after IPO commit:', ipoAlerts);
-  }
-  await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
+  const ipoPreview=page.getByRole('button', { name: 'Preview IPO share issue', exact: true });
+  await ipoPreview.waitFor();
+  assert.equal(await ipoPreview.isDisabled(),true,'No approved private-play IPO policy may issue shares');
+  await page.getByText('IPO approval policy is not configured for this save.',{exact:true}).waitFor();
+  assert.equal(await page.getByRole('heading',{name:'Confirm ipo-issue',exact:true}).count(),0);
   await page.screenshot({ path: `${outDir}/06_finance_ipo_390.png`, fullPage: true });
 
   // 5. Progression & high-density portrait (702x1536) + landscape (800x366) check
