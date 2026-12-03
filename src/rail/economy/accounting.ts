@@ -93,7 +93,10 @@ const equityDistribution=object({type:enumeration(['equity-distribution']),atSim
 const equityIssue=object({type:enumeration(['equity-issue']),atSimS:seconds,eventId:id});
 const borrow=decodeBorrowEvent;
 const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountMinor:minor});
-const reserve=object({type:enumeration(['reserve-trip']),atSimS:seconds,tripId:id,amountMinor:minor});
+const reservationFields={type:enumeration(['reserve-trip']),atSimS:seconds,tripId:id,amountMinor:minor};
+const immediateReserve=object(reservationFields),plannedReserve=object({...reservationFields,plannedDepartureSimS:seconds});
+const reserve=(v:unknown,p='trip cash reservation'):ReturnType<typeof immediateReserve>&{plannedDepartureSimS?:number}=>
+ Object.hasOwn(record(v,p),'plannedDepartureSimS')?plannedReserve(v,p):immediateReserve(v,p);
 const settle=object({type:enumeration(['settle-trip']),atSimS:seconds,tripId:id});
 const purchase=object({type:enumeration(['buy-energy']),atSimS:seconds,lotId:id});
 const marketFee=object({type:enumeration(['market-fee']),atSimS:seconds,feeId:id,kind:enumeration(['capacity','consultant'])});
@@ -609,7 +612,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       const r=(revenueIndex?revenueIndex.get(a.tripId):findRevenueRecord(c.r,a.tripId))??fail('missing revenue terms');
       const er=(energyIndex?energyIndex.get(a.tripId):findEnergyReservation(c.e,a.tripId))??fail('missing energy reservation');
       if(a.type==='reserve-trip'){
-        if(now!==t.dispatchSimS)fail('reservation must match dispatch time');
+        if((a.plannedDepartureSimS??now)!==t.dispatchSimS||(a.plannedDepartureSimS!==undefined&&a.plannedDepartureSimS<=now))fail('reservation must match the immediate or locked future dispatch time');
         if(row.payloadSha256===null&&(t.status!=='reserved'||r.closed||er.closed))fail('new reservation requires active source reservations');
         use('reserve',a.tripId);evidence.push(r.terms,r.binding,er.allocations);
         const bound=boundReserveIndex?boundReserveIndex.get(a.tripId):findEnergyReserveEvent(c.e,a.tripId);

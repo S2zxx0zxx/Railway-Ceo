@@ -17,7 +17,7 @@ import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, prepareDispatch } from '../dispatch';
+import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
 import { createRevenueBook } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
@@ -60,6 +60,7 @@ export interface IndianScenarioChoice {
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
   tractionRevision?: PrivateTractionRevision;
   farePolicyRevision?: PrivateFarePolicyRevision;
+  commercialReservationRevision?: typeof PRIVATE_FUTURE_RESERVATION;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
@@ -804,6 +805,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxReceipts:5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    ...(choice.commercialReservationRevision===PRIVATE_FUTURE_RESERVATION?{futureReservationMaxS:3600}:{}),
     ...(weeklyPassengerAnchors.length?{recurringPassenger:{schemaVersion:1,periodS:PRIVATE_PASSENGER_PERIOD_S,anchors:weeklyPassengerAnchors}}:{}),
     ...(choice.freightCohortRevision===PRIVATE_FREIGHT_COHORT_REVISION?{recurringFreight:{schemaVersion:1,anchorBucketIds:[...industrialFreightAnchors]}}:{}),
     commerce: {

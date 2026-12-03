@@ -1,6 +1,6 @@
 import { decodeRoute, decodeTripQuote, decodeEnergyAmount } from '../../domain/models';
 import { integer, metres, seconds, speedKmh, secondsForDistance, checkedAdd, minor } from '../../domain/units';
-import { object, id, sha256, coord, list, distinct, text, enumeration, booleanValue, version1, refine, type Decoded } from '../../domain/validation';
+import { object, id, sha256, record, coord, list, distinct, text, enumeration, booleanValue, version1, refine, type Decoded } from '../../domain/validation';
 import { RailGraph, type ReadonlyTree } from '../graph';
 import { RailCompatibility, type Traversal, type InferenceNotice } from '../compatibility';
 import { canonicalRequest, decodeOperating, digest, profileHash, policyHash, freezeResult, type RouteSuccess } from '../routing';
@@ -63,8 +63,15 @@ export async function validateRouteSnapshot(graph:RailGraph,request:unknown,inpu
 
 const risk=object({id,reason:text(240)});
 const terms=object({expectedRevenueMinor:minor,expectedCostMinor:minor,reserveMinor:minor,energy:distinct(list(decodeEnergyAmount,0,3),e=>e.unit),demandBucketIds:distinct(list(id),v=>v),risks:distinct(list(risk,0,128),r=>r.id)});
-const issuance=refine(object({id,trainId:id,stateVersion:integer,issuedAtSimS:seconds,expiresAtSimS:seconds,configurationSha256:sha256,terms}),v=>v.expiresAtSimS>v.issuedAtSimS,'expiry must follow issue time');
-const envelope=object({schemaVersion:version1,issuedAtSimS:seconds,configurationSha256:sha256,risks:distinct(list(risk,0,128),r=>r.id),routeSnapshot:snapshot,routeSnapshotSha256:sha256,quote:decodeTripQuote,quoteSha256:sha256});
+const issuanceFields={id,trainId:id,stateVersion:integer,issuedAtSimS:seconds,expiresAtSimS:seconds,configurationSha256:sha256,terms};
+const immediateIssuance=refine(object(issuanceFields),v=>v.expiresAtSimS>v.issuedAtSimS,'expiry must follow issue time');
+const futureIssuance=refine(object({...issuanceFields,plannedDepartureSimS:seconds}),v=>v.expiresAtSimS>v.issuedAtSimS&&v.plannedDepartureSimS>v.issuedAtSimS,'planned departure and expiry must follow issue time');
+const issuance=(v:unknown,p='quote issuance'):Decoded<typeof immediateIssuance>&{plannedDepartureSimS?:number}=>
+ Object.hasOwn(record(v,p),'plannedDepartureSimS')?futureIssuance(v,p):immediateIssuance(v,p);
+const envelopeFields={schemaVersion:version1,issuedAtSimS:seconds,configurationSha256:sha256,risks:distinct(list(risk,0,128),r=>r.id),routeSnapshot:snapshot,routeSnapshotSha256:sha256,quote:decodeTripQuote};
+const immediateEnvelope=object({...envelopeFields,quoteSha256:sha256}),futureEnvelope=object({...envelopeFields,plannedDepartureSimS:seconds,quoteSha256:sha256});
+const envelope=(v:unknown,p='quote envelope'):Decoded<typeof immediateEnvelope>&{plannedDepartureSimS?:number}=>
+ Object.hasOwn(record(v,p),'plannedDepartureSimS')?futureEnvelope(v,p):immediateEnvelope(v,p);
 const context=object({quoteSha256:sha256,trainId:id,stateVersion:integer,simTimeS:seconds,configurationSha256:sha256});
 export type QuoteEnvelope=ReadonlyTree<Decoded<typeof envelope>>;
 function canonicalTerms(input:Decoded<typeof terms>){input.energy.sort((a,b)=>order(a.unit,b.unit));input.demandBucketIds.sort(order);input.risks.sort((a,b)=>order(a.id,b.id));return input;}
@@ -75,7 +82,7 @@ export async function createTripQuote(graph:RailGraph,request:unknown,route:unkn
   const i=issuance(input),t=canonicalTerms(i.terms),r=await validateRouteSnapshot(graph,request,route);
   const quote=decodeTripQuote({id:i.id,trainId:i.trainId,route:r.route,policySha256:r.policySha256,stateVersion:i.stateVersion,expiresAtSimS:i.expiresAtSimS,expectedRevenueMinor:t.expectedRevenueMinor,expectedCostMinor:t.expectedCostMinor,reserveMinor:t.reserveMinor,energy:t.energy,demandBucketIds:t.demandBucketIds});
   const routeSnapshot= snapshot(r),routeSnapshotSha256=await digest(routeSnapshot);
-  const body={schemaVersion:1 as const,issuedAtSimS:i.issuedAtSimS,configurationSha256:i.configurationSha256,risks:t.risks,routeSnapshot,routeSnapshotSha256,quote};
+  const body={schemaVersion:1 as const,issuedAtSimS:i.issuedAtSimS,configurationSha256:i.configurationSha256,risks:t.risks,routeSnapshot,routeSnapshotSha256,quote,...(i.plannedDepartureSimS===undefined?{}:{plannedDepartureSimS:i.plannedDepartureSimS})};
   return freezeResult({...body,quoteSha256:await digest(body)});
 }
 
@@ -88,7 +95,8 @@ export async function validateTripQuote(graph:RailGraph,request:unknown,input:un
   if(e.configurationSha256!==c.configurationSha256)fail('STALE_CONFIGURATION','Fare/terms configuration mismatch');
   if(c.simTimeS<e.issuedAtSimS)fail('INVALID_QUOTE','Quote not yet issued');
   if(c.simTimeS>=q.expiresAtSimS)fail('EXPIRED_QUOTE','Quote expired');
-  const expected=await createTripQuote(graph,request,e.routeSnapshot,{id:q.id,trainId:q.trainId,stateVersion:q.stateVersion,issuedAtSimS:e.issuedAtSimS,expiresAtSimS:q.expiresAtSimS,configurationSha256:e.configurationSha256,terms:{expectedRevenueMinor:q.expectedRevenueMinor,expectedCostMinor:q.expectedCostMinor,reserveMinor:q.reserveMinor,energy:q.energy,demandBucketIds:q.demandBucketIds,risks:e.risks}});
+  if(e.plannedDepartureSimS!==undefined&&c.simTimeS>=e.plannedDepartureSimS)fail('EXPIRED_DEPARTURE','Future departure already due');
+  const expected=await createTripQuote(graph,request,e.routeSnapshot,{id:q.id,trainId:q.trainId,stateVersion:q.stateVersion,issuedAtSimS:e.issuedAtSimS,expiresAtSimS:q.expiresAtSimS,configurationSha256:e.configurationSha256,...(e.plannedDepartureSimS===undefined?{}:{plannedDepartureSimS:e.plannedDepartureSimS}),terms:{expectedRevenueMinor:q.expectedRevenueMinor,expectedCostMinor:q.expectedCostMinor,reserveMinor:q.reserveMinor,energy:q.energy,demandBucketIds:q.demandBucketIds,risks:e.risks}});
   if(!same(e,expected)||e.quoteSha256!==c.quoteSha256)fail('INVALID_QUOTE','Quote or trusted issuance digest mismatch');
   return expected;
 }

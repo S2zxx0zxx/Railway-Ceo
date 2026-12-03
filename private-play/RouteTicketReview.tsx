@@ -45,10 +45,10 @@ function energyUnit(unit:string,quantity:string){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,suggestedName,remainingDemand,availableCashMinor}:{
+export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,suggestedName,remainingDemand,availableCashMinor}:{
   template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
-  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;
+  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;
   suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
 }){
   const configured=new Map(template.claims.flatMap(c=>c.pricing.kind==='passenger'?[[c.pricing.classId,c.pricing.policy] as const]:[]));
@@ -111,26 +111,28 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
       </section>
       {quote&&<section className="rc-ticket-box" aria-label="Issued departure quote">
         <h3>DEPARTURE QUOTE</h3>
+        {offer.quote.plannedDepartureSimS!==undefined&&<p>Scheduled to depart {duration(offer.quote.plannedDepartureSimS-offer.quote.issuedAtSimS)} after this quote on the game clock. Confirm to hold cash, energy, crew and track capacity.</p>}
         {rows([['Projected gross sales',money(quote.expectedRevenueMinor)],['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Required '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
         {hold&&<p>{hold.kind==='available'?'Cash left after the hold: '+money(hold.remainingMinor):'Cash shortfall for this hold: '+money(hold.shortfallMinor)}. The estimate is not a settlement or profit figure.</p>}
         {offer.quote.risks.length>0&&<ul>{offer.quote.risks.map(r=><li key={r.id}>{r.reason}</li>)}</ul>}
       </section>}
       {busy&&<p className="rc-ticket-loading" role="status">Checking saved route and ticket terms…</p>}
     </div>
-    <footer className="rc-ticket-footer"><button type="button" disabled={busy||blocked||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?'DEPART':isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
+    <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
   </section>;
 }
 
-export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void}){
+export function DepartureReceiptPanel({trip,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
   const {receipt,closure,revenue,energy,contribution}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
+  const waiting=!closure&&receipt.quote.plannedDepartureSimS!==undefined&&atSimS!==undefined&&atSimS<receipt.quote.plannedDepartureSimS;
   const actual=closure?projectBaseTripSettlement(trip.postings):null;
   return <section className="rc-ticket-review" aria-label="Departure summary">
     <header className="rc-ticket-header"><button type="button" aria-label="Close departure summary" onClick={onClose}><X size={21}/></button><h2>{settled?'ARRIVAL SUMMARY':closure?.outcome==='cancelled'?'TRIP CANCELLED':'DEPARTURE SUMMARY'}</h2></header>
     <div className="rc-ticket-scroll">
       <section className="rc-ticket-box"><h3>TRIP RECEIPT</h3>
-        {rows([['Train',receipt.trainId.replace(/^trn-0*/,'TRAIN-')],['Departed','1'],['Status',settled?'Arrived and settled':closure?.outcome==='cancelled'?'Cancelled':'En route'],['Track length',distance(quote.route.distanceM)]])}
+        {rows([['Train',receipt.trainId.replace(/^trn-0*/,'TRAIN-')],['Departed',waiting||closure?.outcome==='cancelled'&&closure.distanceM===0?'0':'1'],['Status',settled?'Arrived and settled':closure?.outcome==='cancelled'?'Cancelled':waiting?'Reserved, not yet departed':'En route'],['Track length',distance(quote.route.distanceM)]])}
       </section>
       <section className="rc-ticket-box"><h3>{revenue?'ACTUAL SALES':'ESTIMATED SALES'}</h3>
         {revenue?rows([['Passenger sales',money(revenue.passengerGrossMinor)],['Passenger refunds',money(revenue.passengerRefundMinor)],['Unpaid fare value',money(revenue.unpaidFaceValueMinor)],['Cargo sales',money(revenue.cargoGrossMinor)],['Delay penalties',money(revenue.delayPenaltyMinor)],['Net ticket and cargo revenue',money(revenue.netRevenueMinor)]]):rows([['Projected gross sales',money(quote.expectedRevenueMinor)],['Actual revenue',closure?.outcome==='cancelled'?'No settled revenue record':'Pending settlement']])}
@@ -149,5 +151,6 @@ export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void
         <p>Trip contribution includes used energy inventory. It excludes company overhead, financing and depreciation.</p>
       </section>}
     </div>
+    {waiting&&onCancelReservation&&<footer className="rc-ticket-footer"><button type="button" disabled={busy} onClick={onCancelReservation}>CANCEL ADVANCE RESERVATION</button></footer>}
   </section>;
 }
