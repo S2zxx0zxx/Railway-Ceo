@@ -52,3 +52,56 @@ describe('regional procurement options',()=>{
   }finally{s.session.close();}
  },30000);
 });
+
+it('keeps separate supplier calendars and locked prices during shortages, recovery, and replay',async()=>{
+ const choice={...NEW_PRIVATE_COMPANY_POLICY,companyName:'Regional balancing proof',difficulty:'easy',baseStationId:'s-csmt',starterModelId:'rc-dp-01',seed} as const;
+ const s=await createIndianPlayableScenario(choice);
+ const old=await createIndianPlayableScenario({...choice,supplierImportRevision:'regional-supplier-logistics-v1'});
+ const hour=3600,day=24*hour;
+ try{
+  const a=await s.runtime.initialize(0,seed,s.opening), legacy=await old.runtime.initialize(0,seed,old.opening);
+  const pinned=await old.runtime.open(clone(legacy.snapshot()));
+  expect(pinned.snapshot()).toEqual(legacy.snapshot());
+  expect(s.opening.market.config.supplierNetwork?.schemaVersion).toBe(2);
+  expect(old.opening.market.config.supplierNetwork?.schemaVersion).toBe(1);
+  const options=async()=>{const f=await a.inspectFinance();return {f,get:(id:string)=>f.market!.suppliers!
+   .find(y=>y.supplierId===id)!.offers.find(y=>y.unit==='mL')!};};
+  await a.advance(31*day,500,a.snapshot().checksum);
+  const normal=await options();
+  expect(normal.get('east-supply').availableThisTick).toBe('25200000');
+  expect(normal.f.market?.suppliers?.map(x=>x.supplierId)).toEqual(['deccan-supply','east-supply','north-supply']);
+  const lock=await a.finance({commandId:'before-shortage',action:{type:'contract',supplierId:'east-supply',unit:'mL',quantity:'14000000',expiresAtSimS:40*day}},a.snapshot().checksum);
+  const term=lock.result.contract!;
+  expect(term.totalPriceMinor).toBe(((BigInt(normal.get('east-supply').landedIndicativePriceMinor)*14000000n+BigInt(normal.get('east-supply').priceQuantity)-1n)/BigInt(normal.get('east-supply').priceQuantity)).toString());
+  await a.advance(32*day,500,a.snapshot().checksum);
+  const outage=await options(),before=a.snapshot();
+  expect(outage.get('east-supply').availableThisTick).toBe('12600000');
+  expect(outage.get('deccan-supply').availableThisTick).toBe(normal.get('deccan-supply').availableThisTick);
+  expect(outage.f.market!.contracts.find(x=>x.id===term.id)).toMatchObject({totalPriceMinor:term.totalPriceMinor,drawableQuantity:'12600000'});
+  // Isolate the supply premium from the independently moving common index.
+  const indicative=(f:typeof outage)=>{
+   const p=BigInt(f.f.market!.prices.find(x=>x.unit==='mL')!.priceMinor);
+   return BigInt(f.get('east-supply').landedIndicativePriceMinor)-(p*9070n+9999n)/10000n-710n;
+  };
+  expect(indicative(outage)).toBeGreaterThan(indicative(normal));
+  await expect(a.finance({commandId:'blocked-oversize',action:{type:'purchase',unit:'mL',quantity:'12600001',contractId:term.id}},before.checksum)).rejects.toThrow('quota exceeded');
+  expect(a.snapshot()).toEqual(before);
+  await a.advance(36*day,500,a.snapshot().checksum);
+  expect((await options()).get('east-supply').availableThisTick).toBe('25200000');
+  const current=a.snapshot().state.market!;
+  const config=current.config;
+  const net=config.supplierNetwork!;
+  if(net.schemaVersion!==2)throw Error('expected dynamic supplier network');
+  const withFirstRules=(rules:unknown[])=>({...net,suppliers:[{...net.suppliers[0],rules},...net.suppliers.slice(1)]});
+  const rules=net.suppliers[0].rules;
+  expect(()=>createEnergyMarket({...config,supplierNetwork:withFirstRules([...rules.slice(1)])},current.capacity)).toThrow('cover supplier units');
+  const outages=rules[0].disruptions;
+  const overlap=[{...rules[0],disruptions:[...outages,{...outages[0],id:'second-same-window'}]},...rules.slice(1)];
+  expect(()=>createEnergyMarket({...config,supplierNetwork:withFirstRules(overlap)},current.capacity)).toThrow('overlapping supplier');
+  const draw=await a.finance({commandId:'after-recovery',action:{type:'purchase',unit:'mL',quantity:'1000000',contractId:term.id}},a.snapshot().checksum);
+  expect(BigInt(draw.result.cashBeforeMinor)-BigInt(draw.result.cashAfterMinor)).toBe(BigInt(draw.result.lot!.originalCostMinor));
+  const reopened=await s.runtime.open(clone(a.snapshot()));
+  expect(reopened.snapshot()).toEqual(a.snapshot());
+  expect((await reopened.inspectFinance()).market).toEqual((await options()).f.market);
+ }finally{s.session.close();old.session.close();}
+},30000);

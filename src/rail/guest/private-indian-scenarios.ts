@@ -45,6 +45,8 @@ export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
 export const PRIVATE_CREW_REST_REVISION='rested-crew-v1' as const;
 export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
 export const PRIVATE_SUPPLIER_IMPORT_REVISION='regional-supplier-logistics-v1' as const;
+export const PRIVATE_DYNAMIC_SUPPLIER_REVISION='regional-supplier-balance-v2' as const;
+export type PrivateSupplierRevision=typeof PRIVATE_SUPPLIER_IMPORT_REVISION|typeof PRIVATE_DYNAMIC_SUPPLIER_REVISION;
 export const PRIVATE_INDUSTRY_REVISION='mineral-steel-throughput-v1' as const;
 export const PRIVATE_SEGMENT_PAYLOAD_REVISION='station-booked-payload-v1' as const;
 export const PRIVATE_MIXED_FREIGHT_REVISION='sealed-commodity-wagon-banks-v1' as const;
@@ -53,6 +55,17 @@ const GAME_SUPPLIER_REGIONS=[
  {supplierId:'east-supply',leadTimeS:14400,priceMultiplierBps:9070,shippingMinorPerPriceQuantity:'710',capacity:[{unit:'mL',quantity:'24000000'},{unit:'Wh',quantity:'33000000'}]},
  {supplierId:'deccan-supply',leadTimeS:9600,priceMultiplierBps:9710,shippingMinorPerPriceQuantity:'390',capacity:[{unit:'mL',quantity:'20000000'},{unit:'Wh',quantity:'42000000'}]},
 ];
+
+// Gameplay calendar, not observations about actual railway supply. Each
+// supplier operates independently with its own peak and disruption window.
+const GAME_DYNAMIC_SUPPLIERS=[...GAME_SUPPLIER_REGIONS,
+ {supplierId:'north-supply',leadTimeS:12000,priceMultiplierBps:9580,shippingMinorPerPriceQuantity:'540',capacity:[{unit:'mL',quantity:'26000000'},{unit:'Wh',quantity:'30000000'}]},
+].map((supplier,i)=>({...supplier,rules:supplier.capacity.map(({unit},j)=>{
+ const phase=(i+j)%3;
+ const seasonal=Array.from({length:3},(_,k)=>k===phase?{demandBps:11500,supplyBps:9000}:{demandBps:9700,supplyBps:10500});
+ const startTick=13+19*i+7*j;
+ return {unit,seasonal,disruptions:[{id:'game-region-slowdown',startTick,endTick:startTick+4,supplyRetainedBps:5000}]};
+})}));
 
 
 export interface IndianScenarioChoice {
@@ -77,7 +90,7 @@ export interface IndianScenarioChoice {
   fairTimetableRevision?:typeof PRIVATE_FAIR_TIMETABLE;
   feederRevision?:typeof PRIVATE_FEEDER_STORAGE;
   wagonLoadingRevision?:typeof PRIVATE_WAGON_LOADING_REVISION;
-  supplierImportRevision?:typeof PRIVATE_SUPPLIER_IMPORT_REVISION;
+  supplierImportRevision?:PrivateSupplierRevision;
   industryRevision?:typeof PRIVATE_INDUSTRY_REVISION;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
@@ -496,7 +509,9 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     periodS: DAY_S,
     seed,
     maxContractDurationS: 14 * DAY_S,
-    ...(choice.supplierImportRevision===PRIVATE_SUPPLIER_IMPORT_REVISION?{supplierNetwork:{schemaVersion:1,homeRegionId,
+    ...(choice.supplierImportRevision===PRIVATE_DYNAMIC_SUPPLIER_REVISION?{supplierNetwork:{schemaVersion:2,homeRegionId,
+      classification:'CALIBRATED_GAME',seasonLengthTicks:90,suppliers:GAME_DYNAMIC_SUPPLIERS.filter(x=>x.supplierId!==homeRegionId)}}:
+      choice.supplierImportRevision===PRIVATE_SUPPLIER_IMPORT_REVISION?{supplierNetwork:{schemaVersion:1,homeRegionId,
       suppliers:GAME_SUPPLIER_REGIONS.filter(x=>x.supplierId!==homeRegionId)}}:{}),
     // Opening market configuration lives in the authenticated book. A
     // previous save keeps and replays its original no-balance policy.
