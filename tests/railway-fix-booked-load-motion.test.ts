@@ -59,7 +59,7 @@ describe('private booked load at the movement and energy boundary',()=>{
  it('does not silently enable new physics on the exact prior traction recipe',async()=>{
   const legacy=await createIndianPlayableScenario({...settings,companyName:'Active campaign verification',
    difficulty:'realism',baseStationId:'s-ndls',starterModelId:'rc-ep-01',tractionRevision:PRIVATE_TRACTION_REVISION,
-   farePolicyRevision:PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION,commercialReservationRevision:undefined,feederRevision:undefined,wagonLoadingRevision:undefined,supplierImportRevision:undefined});
+   farePolicyRevision:PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION,commercialReservationRevision:undefined,feederRevision:undefined,wagonLoadingRevision:undefined,supplierImportRevision:undefined,industryRevision:undefined});
   try{
    // Independently captured by RC39 before the loaded movement changes.
    expect(legacy.runtime.configurationSha256).toBe('2c0e9e86253161695672d18ccd7680dbfc6040ed4c3bff2693e95657d15cee2d');

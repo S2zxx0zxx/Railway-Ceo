@@ -240,7 +240,12 @@ export function continuousDieselConsumption(wheels: readonly MechanicalWork[], p
     // only stated auxiliaries, irrespective of its potential regeneration.
     const traction = part.tractionJ > 0;
     const force = (v: number) => traction ? Math.max(0, baseN + v * (B + C * v)) : 0;
-    const power = (v: number) => finite(aux + v * force(v) / efficiency, 'shaft power');
+    // Evaluation of the same rated boundary via force*speed and the
+    // transmission inverse can differ by one binary floating-point ULP.
+    // Only snap representational overshoot; real over-rating still fails.
+    const ratedBoundary=knots[knots.length-1].power;
+    const normalizePower=(w:number)=>w>ratedBoundary&&w-ratedBoundary<=4*Number.EPSILON*ratedBoundary?ratedBoundary:w;
+    const power = (v: number) => normalizePower(finite(aux + v * force(v) / efficiency, 'shaft power'));
     const low = power(lo), high = power(hi);
     if (high === 0) {
       if (policy.zeroShaftMode === 'idle') {
@@ -278,7 +283,7 @@ export function continuousDieselConsumption(wheels: readonly MechanicalWork[], p
           (2 * start * f1 + end * f0) / 3,
           (start * f2 + 2 * end * f1) / 3,
           end * f2,
-        ].map(x => x / efficiency + aux);
+        ].map(x => normalizePower(x / efficiency + aux));
         const coefficients = powerCoefficients.map(p => {
           const fraction = Math.max(0, Math.min(1, (p - a.power) / (b.power - a.power)));
           return a.bsfc + (b.bsfc - a.bsfc) * fraction;
