@@ -6,9 +6,11 @@ import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 
-assert.ok([3,4].includes(process.argv.length),'Usage: verify_rc11_20_production.mjs <sealed private bundle> [expected new-company fare revision]');
+assert.ok([3,4,5].includes(process.argv.length),'Usage: verify_rc11_20_production.mjs <sealed private bundle> [expected new-company fare revision] [expected new-company traction revision]');
 const expectedFare=process.argv[3]??'contribution-fares-v4';
 assert.match(expectedFare,/^contribution-fares-v[234]$/);
+const expectedTraction=process.argv[4]??'calibrated-traction-loaded-v2';
+assert.match(expectedTraction,/^calibrated-traction-(v1|loaded-v2)$/);
 const candidate=await realpath(process.argv[2]);
 const build=JSON.parse(await readFile(resolve(candidate,'build-id.json'),'utf8'));
 const profile=await mkdtemp(resolve(tmpdir(),'rcep0-playwright-'));
@@ -87,7 +89,7 @@ try{
  assert.equal(await cash(p),'₹10,00,000.00');
  assert.equal(before.receipts.length,0);
  const creation=JSON.parse(before.choice);
- assert.equal(creation.tractionRevision,'calibrated-traction-v1');
+ assert.equal(creation.tractionRevision,expectedTraction);
  assert.equal(creation.farePolicyRevision,expectedFare);
  assert.equal(creation.marketPolicy,'regional-market-v2');
  assert.equal(creation.freightReturnRevision,'container-returns-v1');

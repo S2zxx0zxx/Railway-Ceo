@@ -9,7 +9,7 @@ import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWe
 import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateCampaignFreightTariff, privateFreightOutsideWeightV2, privateCampaignPassengerFare, usesPrivateCalibratedTariff, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
 import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
-import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_TRACTION_REVISION} from './private-traction-policy';
+import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_LOADED_TRACTION_REVISION, isPrivateTractionRevision, type PrivateTractionRevision} from './private-traction-policy';
 import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
@@ -58,7 +58,7 @@ export interface IndianScenarioChoice {
   freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION;
   /** Missing on previous choices to preserve exact authenticated opening history. */
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
-  tractionRevision?: typeof PRIVATE_TRACTION_REVISION;
+  tractionRevision?: PrivateTractionRevision;
   farePolicyRevision?: PrivateFarePolicyRevision;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
@@ -212,7 +212,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   }
 
   const preciseEnergy=new Map<string,{planId:string;route:RouteSuccess;policy:NonNullable<Awaited<ReturnType<typeof buildPrivateTraction>>>['energy']}>();
-  const calibratedTraction=choice.tractionRevision===PRIVATE_TRACTION_REVISION;
+  const calibratedTraction=isPrivateTractionRevision(choice.tractionRevision);
   const trackReceptive=(id:string)=>graph.edge(id).voltageV?.some(v=>v===25000)??false;
   for (const spec of corridorSpecs) {
     for (const modelId of spec.modelIds) {
@@ -246,7 +246,8 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const maximumCargo=freightLoad?freightPayloadLimitKg(entry.model.cargoCapacityKg,freightLoad):entry.model.cargoCapacityKg;
       const nominal=entry.energyPerKm.find(n=>n.mode===entry.model.traction)?.quantityPerKm;
       const calibrated=calibratedTraction&&nominal?await buildPrivateTraction(entry.model,found.steps,nominal,maximumCargo,trackReceptive):undefined;
-      rawPlans.push({ id: planId, catalogReference: ref, request: req, route: found, dynamics: { accelerationS: 45, brakingS: 45, dwellS,...(calibrated?{physics:calibrated.physics}:{}) } });
+      const payloadCapacityKg=choice.tractionRevision===PRIVATE_LOADED_TRACTION_REVISION&&calibrated?85*entry.model.capacitySeats+maximumCargo:0;
+      rawPlans.push({ id: planId, catalogReference: ref, request: req, route: found, dynamics: { accelerationS: 45, brakingS: 45, dwellS,...(calibrated?{physics:calibrated.physics}:{}),...(payloadCapacityKg>0?{payloadCapacityKg}:{}) } });
       if(calibrated)preciseEnergy.set(tid,{planId,route:found,policy:calibrated.energy});
 
       const baseIdle = entry.model.traction === 'electric' ? '25000' : '4000';

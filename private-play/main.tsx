@@ -9,7 +9,7 @@ import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION } from '../
 import {NEW_PRIVATE_COMPANY_POLICY} from './new-company-policy';
 import {PRIVATE_PASSENGER_DEMAND_REVISION} from '../src/rail/guest/private-passenger-gravity';
 import {isPrivateFarePolicyRevision,type PrivateFarePolicyRevision} from '../src/rail/guest/private-fare-policy';
-import {PRIVATE_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
+import {isPrivateTractionRevision,type PrivateTractionRevision} from '../src/rail/guest/private-traction-policy';
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import type { GuestSession } from '../src/rail/guest';
@@ -34,7 +34,7 @@ const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: PrivateFarePolicyRevision; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION; loadWearRevision?: typeof BOOKING_LOAD_WEAR; longSaveRevision?:typeof PRIVATE_LONG_SAVE; paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS; fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS; capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX; dividendRevision?:typeof DIVIDEND_POLICY; stockValuationRevision?:typeof PRIVATE_MARKET_VALUATION; ipoRevision?: typeof PRIVATE_GAME_IPO.policyId; saleValuationRevision?: typeof SALE_DATE_VALUATION; wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: PrivateTractionRevision; farePolicyRevision?: PrivateFarePolicyRevision; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION; loadWearRevision?: typeof BOOKING_LOAD_WEAR; longSaveRevision?:typeof PRIVATE_LONG_SAVE; paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS; fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS; capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX; dividendRevision?:typeof DIVIDEND_POLICY; stockValuationRevision?:typeof PRIVATE_MARKET_VALUATION; ipoRevision?: typeof PRIVATE_GAME_IPO.policyId; saleValuationRevision?: typeof SALE_DATE_VALUATION; wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -72,7 +72,7 @@ function loadChoice(): SavedChoice | null {
       (p.passengerRefundRevision!==undefined && p.passengerRefundRevision!==LOCKED_PAID_REFUNDS) ||
       (p.farePolicyRevision!==undefined && !isPrivateFarePolicyRevision(p.farePolicyRevision)) ||
       (p.passengerDemandRevision!==undefined && p.passengerDemandRevision!==PRIVATE_PASSENGER_DEMAND_REVISION) ||
-      (p.tractionRevision!==undefined && p.tractionRevision!==PRIVATE_TRACTION_REVISION) ||
+      (p.tractionRevision!==undefined && !isPrivateTractionRevision(p.tractionRevision)) ||
       (p.freightCohortRevision!==undefined && p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION) ||
       (p.freightReturnRevision!==undefined && (p.freightReturnRevision!==PRIVATE_FREIGHT_RETURN_REVISION ||
         p.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION || p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))) return null;

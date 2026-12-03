@@ -1,6 +1,9 @@
 import {digest, type RouteSuccess} from '../routing';
 
 export const PRIVATE_TRACTION_REVISION='calibrated-traction-v1' as const;
+export const PRIVATE_LOADED_TRACTION_REVISION='calibrated-traction-loaded-v2' as const;
+export type PrivateTractionRevision=typeof PRIVATE_TRACTION_REVISION|typeof PRIVATE_LOADED_TRACTION_REVISION;
+export const isPrivateTractionRevision=(v:unknown):v is PrivateTractionRevision=>v===PRIVATE_TRACTION_REVISION||v===PRIVATE_LOADED_TRACTION_REVISION;
 
 // Fictional operating envelopes, not identities or observed test data of real
 // locomotives. Integer ratings are fixed by this revision; see the calibration
