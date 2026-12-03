@@ -81,3 +81,31 @@ describe('R33 additional numerical and location boundaries',()=>{
   const x=await runtime.advance(q,11,5);expect((await runtime.inspect(x.snapshot)).trips[0]).toMatchObject({status:'RUNNING',edgeId:'ab',edgeDistanceM:0,nodeId:null});
  });
 });
+
+describe('RC-13 opted-in continuous authority',()=>{
+ it('projects a nonzero speed across a rounded crossing and restores identical arrival',async()=>{
+  const g=new RailGraph(pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b',1001),edge('bc','b','c')],[turn('ab','bc',0)]));
+  const c=await catalog(),p=await plan(g,c,'forward',['s-a','s-c']);
+  const bind=(edgeId:string)=>({edgeId,mode:'diesel',sourceSha256:'f'.repeat(64),
+    adhesionBps:10000,poweredMassKg:1000,brakedMassKg:1000,consistMassKg:1000,powerW:100000,
+    maximumTractiveEffortN:1000,maximumServiceBrakeN:1000,davisA_N:0,davisB_NPerMps:0,
+    davisC_NPerMpsSquared:0,curveResistanceN:0,gradientPermille:0});
+  const world={...infra(),edges:infra().edges.filter(e=>e.edgeId!=='ba')};
+  const exact={...p,dynamics:{...p.dynamics,physics:{schemaVersion:1,classification:'CALIBRATED_GAME',solver:'continuous-v1',edges:[bind('ab'),bind('bc')]}}};
+  const train={trainId:'t1',catalogReference:c.reference('engine'),nodeId:'a'},limits={maxTrips:20,maxPending:20};
+  const r=await prepareMovement(g,c,world,[exact],[train],limits),legacy=await prepareMovement(g,c,world,[p],[train],limits);
+  expect(r.scenarioSha256).not.toBe(legacy.scenarioSha256);
+  const phases=r.plans[0].phases;
+  expect(phases.map(x=>[x.edgeId,x.occupyStartS,x.startS,x.endS])).toEqual([['ab',0,0,106],['bc',105,106,211]]);
+  const reserved=await r.reserve(await r.initialize(0,123),reservation('trip','t1','forward',0));
+  const mid=(await r.advance(reserved,106,10)).snapshot, view=await r.inspect(mid);
+  expect(view.trips[0]).toMatchObject({edgeId:'bc',speedMmPerS:10000,edgeDistanceM:9,distanceM:1010,nodeId:null});
+  expect(await r.actualJourney(r.decodeFleetBook(mid.state),106,'trip')).toMatchObject({distanceM:1010,elapsedS:106});
+  const direct=await r.advance(reserved,211,10),resumed=await r.advance(await r.restore(clone(mid)),211,10);
+  expect(resumed.snapshot).toEqual(direct.snapshot);
+  expect((await r.inspect(resumed.snapshot)).trips[0]).toMatchObject({status:'ARRIVED',distanceM:2001,arrivalSimS:211,speedMmPerS:0});
+  await expect(legacy.restore(mid)).rejects.toThrow('version mismatch');
+  await expect(prepareMovement(g,c,{...world,edges:world.edges.map(e=>({...e,resourceId:'ab-block'}))},[exact],[train],limits))
+    .rejects.toThrow('grouped reservations');
+ });
+});

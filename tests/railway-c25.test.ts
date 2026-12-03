@@ -31,7 +31,7 @@ const syntheticPhysics={schemaVersion:1,classification:'CALIBRATED_GAME',edges:[
   powerW:15000,maximumTractiveEffortN:1300,maximumServiceBrakeN:900,davisA_N:75,davisB_NPerMps:35,
   davisC_NPerMpsSquared:4,curveResistanceN:5,gradientPermille:10,
 }]};
-type Options={physics?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
+type Options={physics?:boolean;continuous?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
 async function fixture(o:Options={}){
  const catalog=await cat(),g=new RailGraph(o.multi?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b'),edge('bc','b','c')],[turn('ab','bc',5)]):pack({a:[0,0],b:[1,0]},[edge('ab','a','b')]));
  const stops=o.multi?['s-a','s-b','s-c']:['s-a','s-b'],destination=o.multi&&!o.earlyDelivery?'s-c':'s-b';
@@ -39,7 +39,7 @@ async function fixture(o:Options={}){
  const request={routeId:'route',graphSha256:g.graphSha256,trainProfileSha256:await profileHash(profile),policySha256:await policyHash(pol),profile,policy:pol,stopIds:stops,objective:'time',initialOperating:diesel,maxLabels:1000,maxWork:10000};
  const route=await findRoute(g,request);if(!route.ok)throw Error(route.reason);
  const roster=['t1','t2','t3'].map(trainId=>({trainId,catalogReference:reference,nodeId:'a'}));
- const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:[{edgeId:'ab',resourceId:'block'},...(o.multi?[{edgeId:'bc',resourceId:'block2'}]:[])],nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi?[20]:[],...(o.physics?{physics:syntheticPhysics}:{})}}],roster,{maxTrips:10,maxPending:20});
+ const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:[{edgeId:'ab',resourceId:'block'},...(o.multi?[{edgeId:'bc',resourceId:'block2'}]:[])],nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi?[20]:[],...(o.physics?{physics:o.continuous?{...syntheticPhysics,solver:'continuous-v1'}:syntheticPhysics}:{})}}],roster,{maxTrips:10,maxPending:20});
  const demand=createDemandBook([bucket('p','passenger',o.passengers??100),bucket('f','freight',100)].map(b=>({...b,bucket:{...b.bucket,destination:o.mixedDelivery&&b.kind==='passenger'?'s-b':destination}}))),revenue=createRevenueBook();
  const cap=[{unit:'mL',quantity:'1000'}],qty=o.energy??'300';
  let market:EnergyMarketBook|null=null,energy=createEnergyBook(cap);
@@ -83,8 +83,8 @@ const settle=(a:Authority,tripId:string,commandId='finish')=>a.settle({commandId
 const cancel=(a:Authority,tripId:string,commandId='cancel')=>a.cancel({commandId,tripId},a.snapshot().checksum);
 
 describe('C25 actual station-delivery and energy lifecycle',()=>{
- it('settles a synthetic physics-constrained journey on its actual duration and energy after reopening',async()=>{
-  const {authority:a,runtime,movement,catalog}=await fixture({actual:true,bound:true,market:true,physics:true});
+ it.each([false,true])('settles a synthetic physics-constrained journey after reopening (continuous=%s)',async(continuous)=>{
+  const {authority:a,runtime,movement,catalog}=await fixture({actual:true,bound:true,market:true,physics:true,continuous});
   const duration=movement.plans[0].durationS;
   expect(duration).toBeGreaterThan(110);
   const id=await start(a);
