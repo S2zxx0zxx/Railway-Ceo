@@ -10,7 +10,19 @@
     <meta name="theme-color" content="#000000" />
     <style>
       #studio-intro { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #000; color: #fff; }
-      #studio-intro img { display: block; width: min(66vw, 620px); height: auto; }
+      .studio-wordmark { position: relative; width: min(66vw, 620px); }
+      #studio-intro img { display: block; width: 100%; height: auto; }
+      .studio-mark { clip-path: inset(0 0 30% 0); }
+      .studio-labs { position: absolute; inset: 0; clip-path: inset(73% 0 0 0); transform-origin: 86% 90%; }
+      @media (prefers-reduced-motion: no-preference) {
+        #studio-intro[data-animate] .studio-labs { animation: studio-labs-in 620ms 90ms both; }
+      }
+      @keyframes studio-labs-in {
+        0% { opacity: 0; transform: translateY(8px) scale(.94); }
+        58% { opacity: 1; transform: translateY(-4px) scale(1.04); }
+        80% { transform: translateY(1px) scale(.99); }
+        100% { opacity: 1; transform: none; }
+      }
     </style>
     <link rel="stylesheet" href="./loading-screen.css" />
     <link rel="manifest" href="./railway.webmanifest" />
@@ -18,7 +30,10 @@
   </head>
   <body style="margin:0;background:#000;color:#f4f1e8">
     <div id="studio-intro" role="status" aria-label="SATZZXZXX LABS">
-      <img src="./studio-wordmark.webp" width="500" height="109" alt="SATZZXZXX LABS" fetchpriority="high" decoding="sync" />
+      <div class="studio-wordmark">
+        <img class="studio-mark" src="./studio-wordmark.webp" width="500" height="109" alt="" fetchpriority="high" decoding="sync" />
+        <img class="studio-labs" src="./studio-wordmark.webp" width="500" height="109" alt="" decoding="sync" />
+      </div>
     </div>
     <section id="game-loader" hidden aria-label="Railway CEO loading screen">
       <img class="loading-scene" data-src="./branding/loading-scene.webp" alt="" width="600" height="1066" />

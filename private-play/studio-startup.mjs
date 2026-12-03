@@ -3,8 +3,10 @@ import { runStartupSequence } from './startup-progress.mjs';
 export const STUDIO_MIN_MS = 900;
 
 const paint = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-async function afterBrandPaint(image) {
-  if (typeof image.decode === 'function') await image.decode().catch(() => {});
+async function afterBrandPaint(intro) {
+  const images = Array.from(intro.querySelectorAll('img'));
+  await Promise.all(images.map(img=>typeof img.decode==='function'?img.decode().catch(()=>{}):undefined));
+  intro.dataset.animate = '';
   await paint();
   await new Promise(resolve => setTimeout(resolve, STUDIO_MIN_MS));
 }
@@ -29,7 +31,7 @@ if (typeof document !== 'undefined') {
   })).then(() => ({ ok: true }), error => ({ ok: false, error }));
 
   void runStartupSequence({
-    studioReady: afterBrandPaint(intro.querySelector('img')),
+    studioReady: afterBrandPaint(intro),
     showLoading() {
       loader.hidden = false;
       theme.setAttribute('content', '#17243d');

@@ -12,16 +12,12 @@
 .rc-loco-art{display:grid;place-items:center;min-width:0;min-height:clamp(165px,23vh,350px)}
 .rc-loco-art img{width:100%;height:auto;max-height:clamp(160px,23vh,350px);object-fit:contain;display:block}
 .rc-loco-art p{font-size:13px;color:#a53427}
-.rc-loco-target{font-size:clamp(10px,2.45vw,14px);color:#666b70;margin:0 0 6px}
 .rc-loco-stats{margin:0;text-align:left}
 .rc-loco-stat{display:flex;align-items:center;justify-content:space-between;gap:6px;min-height:clamp(32px,3.75vh,58px);padding:4px 4px;border-bottom:1px solid #d9dbdc;font-size:clamp(14px,3.65vw,26px);line-height:1.2}
 .rc-loco-stat dt{display:flex;align-items:center;gap:5px;color:#2e2e56;min-width:0}
 .rc-loco-stat dt svg{flex-shrink:0;width:clamp(15px,3.6vw,25px);height:auto;stroke-width:1.8}
 .rc-loco-stat dd{margin:0;white-space:nowrap;font-weight:750;color:#242629;font-variant-numeric:tabular-nums}
 .rc-loco-gap{height:clamp(22px,3.8vh,60px)}
-.rc-loco-current{font-size:clamp(10px,2.6vw,14px);color:#60666c;text-align:left;margin:9px 4px 0}
-.rc-loco-current summary{cursor:pointer}
-.rc-loco-current p{margin:5px 0}
 .rc-loco-select{display:block;margin:clamp(24px,3.5vh,54px) auto 0;padding:clamp(10px,1.15vh,18px) clamp(14px,3.6vw,25px);font-size:clamp(18px,4.4vw,31px)!important;background:#16751c;color:#fff!important;border:1px solid #247e34;border-radius:7px}
 .rc-loco-select:disabled{opacity:.55}
 .rc-loco-free{color:#69736a;font-size:clamp(11px,2.8vw,15px);margin:5px 0 0}

@@ -24,3 +24,9 @@
 .rc-game-error{position:absolute;z-index:8;bottom:12vh;left:5%;right:5%;background:white;color:#a22;border:1px solid #a22;border-radius:6px;padding:8px}.rc-game-error button{background:none;border:0;color:#a22;float:right}
 @media(prefers-reduced-motion:reduce){.rc-teach-highlight{animation:none}}
 @media(orientation:landscape) and (max-height:500px){.rc-side-nav{grid-template-columns:repeat(2,1fr);width:110px;bottom:4px;gap:2px}.rc-hex{width:38px}.rc-side-nav button span:last-child{font-size:8px}.rc-hud{padding-top:3px}.rc-company-strip,.rc-drawer{top:46px}.rc-map-note{top:80px}.rc-drawer{width:48%}.rc-panel{top:50px;max-height:75vh}.rc-summary{top:auto}.rc-map-tools{bottom:4px}}
+.rc-first-map-coach{top:max(18vh,calc(env(safe-area-inset-top) + 85px));left:max(10px,8%);right:max(10px,8%);max-width:31rem;margin:auto;display:grid;gap:3px}
+.rc-first-map-coach strong{font-weight:700}
+.rc-first-map-coach span{font-size:.9em}
+.rc-game[data-welcome] .rc-side-nav,.rc-game[data-welcome] .rc-map-tools{visibility:hidden}
+@media(orientation:landscape) and (max-height:500px){.rc-first-map-coach{top:88px}}
+.rc-game[data-welcome] .rc-map-note{top:auto;bottom:max(12px,env(safe-area-inset-bottom));max-width:calc(100% - 12px)}

@@ -1,15 +1,26 @@
 import { chromium } from 'playwright';
 import http from 'node:http';
 import assert from 'node:assert/strict';
-import { mkdirSync, readFileSync, statSync } from 'node:fs';
+import { Buffer } from 'node:buffer';
+import { mkdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { extname, resolve } from 'node:path';
 import { parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
 const cli = parseCliArgs();
 if (cli.help) {
-  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>]');
+  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>] [--launch-only] [--hub delhi|kolkata|mumbai] [--difficulty easy|realism] [--starter diesel|electric] [--reduced-motion]');
   process.exit(0);
 }
+const launchOnly=cli['launch-only']==='1';
+const hub=({
+  delhi:{button:'New Delhi',id:'s-ndls',label:'New Delhi'},
+  kolkata:{button:/Kolkata/,id:'s-hwh',label:'Howrah Junction'},
+  mumbai:{button:/Mumbai/,id:'s-csmt',label:'Mumbai CSMT'},
+})[cli.hub||'delhi'];
+const difficulty=cli.difficulty||'easy';
+const starter=cli.starter||'diesel';
+assert.ok(hub&&['easy','realism'].includes(difficulty)&&['diesel','electric'].includes(starter),'Invalid launch matrix argument');
+const expectedTrain=starter==='electric'?'COPPER SKYLARK':'RIVER FINCH';
 const { bundleDir: distDir, screenshotsDir: outDir } = resolvePrivatePaths(cli);
 mkdirSync(outDir, { recursive: true });
 
@@ -25,8 +36,21 @@ const MIME = {
   '.txt': 'text/plain; charset=utf-8',
 };
 
-const server = http.createServer((req, res) => {
+// Gate the two startup responses in the local server, not in Playwright's
+// request router. Removing an in-flight route can race its deferred continue.
+function responseGate() {
+  let release;
+  const wait = new Promise(resolve => { release = resolve; });
+  return { wait, release };
+}
+const scripts = responseGate();
+const artManifest = responseGate();
+
+const server = http.createServer(async (req, res) => {
   const urlPath = decodeURIComponent((req.url || '/').split('?')[0]);
+  if (urlPath.endsWith('.js')) await scripts.wait;
+  if (urlPath === '/private-art-manifest.json') await artManifest.wait;
+  if (res.destroyed) return;
   let filePath = resolve(distDir, urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, ''));
   if (!filePath.startsWith(distDir)) {
     res.writeHead(403).end();
@@ -47,7 +71,7 @@ const { port } = server.address();
 const origin = `http://127.0.0.1:${port}/`;
 
 const browser = await chromium.launch({ headless: true });
-const context = await browser.newContext({ viewport: { width: 390, height: 844 } });
+const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile:true, hasTouch:true, reducedMotion:cli['reduced-motion']?'reduce':'no-preference' });
 const page = await context.newPage();
 const pageErrors = [];
 const externalRequests = [];
@@ -67,30 +91,29 @@ const assertNoOverflow = async label => {
 
 try {
   // UI-01: verify the studio wordmark can paint before any game script executes.
-  let releaseManifest;
-  const manifestReleased = new Promise(resolve => { releaseManifest = resolve; });
-  const holdManifest = async route => { await manifestReleased; await route.continue(); };
-  await page.route('**/private-art-manifest.json', holdManifest);
-  let releaseScripts;
-  const scriptsReleased = new Promise(resolve => { releaseScripts = resolve; });
-  const holdScript = async route => {
-    await scriptsReleased;
-    await route.continue();
-  };
-  await page.route('**/*.js', holdScript);
   try {
     await page.goto(origin, { waitUntil: 'commit' });
     const intro = page.locator('#studio-intro');
     await intro.waitFor({ state: 'visible' });
-    await intro.locator('img').evaluate(img => img.decode());
-    assert.equal(await intro.locator('img').evaluate(img => img.naturalWidth), 500);
+    await intro.locator('.studio-mark').evaluate(img => img.decode());
+    assert.equal(await intro.locator('.studio-mark').evaluate(img => img.naturalWidth), 500);
     assert.equal(await intro.evaluate(el => getComputedStyle(el).backgroundColor), 'rgb(0, 0, 0)');
     assert.equal(await page.locator('#root').evaluate(el => el.inert), true);
-    await page.screenshot({ path: `${outDir}/00_studio_intro_390.png` });
+    // document.fonts.ready can wait for the blocked module script. Capture
+    // from Chromium after the expected image decodes, without waiting for it.
+    const cdp = await context.newCDPSession(page);
+    try {
+      const { data } = await cdp.send('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(`${outDir}/00_studio_intro_390.png`, Buffer.from(data, 'base64'));
+    } finally {
+      await cdp.detach();
+    }
   } finally {
-    releaseScripts();
-    await page.unroute('**/*.js', holdScript);
+    scripts.release();
   }
+  const labs=page.locator('#studio-intro[data-animate] .studio-labs');
+  await labs.waitFor({state:'attached'});
+  assert.equal(await labs.evaluate(el=>getComputedStyle(el).animationName),cli['reduced-motion']?'none':'studio-labs-in');
   await page.locator('#studio-intro').waitFor({ state: 'detached', timeout: 30000 });
   // Hold an actual required resource only in QA to capture the loader before completion.
   try {
@@ -103,8 +126,7 @@ try {
     assert.ok(Number(await page.locator('#loading-progress').getAttribute('aria-valuenow')) < 100);
     await page.screenshot({ path: `${outDir}/00_game_loading_390.png` });
   } finally {
-    releaseManifest();
-    await page.unroute('**/private-art-manifest.json', holdManifest);
+    artManifest.release();
   }
   await page.locator('#game-loader').waitFor({ state: 'detached', timeout: 30000 });
   assert.equal(await page.locator('#root').evaluate(el => el.inert), false);
@@ -114,16 +136,45 @@ try {
   await assertNoOverflow('company-create-390');
   const nextButton=page.getByRole('button',{name:'Select locomotive',exact:true});
   assert.equal(await nextButton.isDisabled(),true);
-  assert.equal(await page.getByLabel('Company name').inputValue(),'');
-  await page.getByLabel('Company name').fill('Deccan Express Rail');
-  await page.getByRole('button',{name:'Select station',exact:true}).click();
+  const company=page.getByRole('textbox',{name:'Company name',exact:true});
+  const country=page.getByRole('combobox',{name:'Country',exact:true});
+  const station=page.getByRole('button',{name:'Select station',exact:true});
+  const applicationChoice='railway_private_choice_v1';
+  assert.equal(await company.inputValue(),'');
+  assert.equal(await country.inputValue(),'');
+  assert.equal(await page.getByRole('button',{name:'Easy',exact:true}).getAttribute('aria-pressed'),'false');
+  assert.equal(await page.getByRole('button',{name:'Realism',exact:true}).getAttribute('aria-pressed'),'false');
+  await page.getByRole('button',{name:'Suggest company name'}).click();
+  const suggestion=await company.inputValue();
+  assert.ok(suggestion);
+  await page.getByRole('button',{name:'Suggest company name'}).click();
+  assert.notEqual(await company.inputValue(),suggestion);
+  await company.fill('Deccan Express Rail');
+  await country.selectOption('IN');
+  await station.click();
   const stations=page.getByRole('dialog',{name:'Select station'});
   await stations.waitFor();
-  assert.equal(await stations.getByRole('button').count(),10);
-  assert.equal(await stations.getByRole('button',{name:/Chennai/}).isDisabled(),true);
+  assert.equal(await stations.getByRole('button').count(),3);
+  assert.equal(await stations.getByRole('button',{name:/Chennai/}).count(),0);
+  assert.ok((await stations.getByText('Chennai').innerText()).includes('Not available yet'));
   await page.screenshot({path:`${outDir}/01_station_modal_390.png`});
-  await stations.getByRole('button',{name:'New Delhi',exact:true}).click();
-  await page.getByRole('button',{name:'Easy',exact:true}).click();
+  await stations.getByRole('button',{name:hub.button}).click();
+  const generateStation=page.getByRole('button',{name:'Suggest available station'});
+  await generateStation.click();
+  const firstReplacement=await page.locator('.rc-station-row button').first().innerText();
+  await generateStation.click();
+  assert.notEqual(await page.locator('.rc-station-row button').first().innerText(),firstReplacement);
+  await page.locator('.rc-station-row button').first().click();
+  await stations.getByRole('button',{name:hub.button}).click();
+  const easy=page.getByRole('button',{name:'Easy',exact:true});
+  const realism=page.getByRole('button',{name:'Realism',exact:true});
+  await easy.click();await realism.click();
+  assert.equal(await realism.getAttribute('aria-pressed'),'true');
+  assert.equal(await easy.getAttribute('aria-pressed'),'false');
+  if(difficulty==='easy')await easy.click();
+  await page.getByRole('button',{name:'Difficulty information'}).click();
+  await page.getByText(/starting capital/).waitFor();
+  await page.getByRole('button',{name:'Difficulty information'}).click();
   assert.equal(await nextButton.isEnabled(),true);
   await page.screenshot({path:`${outDir}/01_onboarding_390.png`});
   await nextButton.click();
@@ -143,15 +194,47 @@ try {
   await assertNoOverflow('starter-electric-390');
   await page.screenshot({path:`${outDir}/01_starter_electric_390.png`});
   await loco.getByRole('button',{name:'Back to company setup'}).click();
-  assert.equal(await page.getByLabel('Company name').inputValue(),'Deccan Express Rail');
+  assert.equal(await page.getByRole('textbox',{name:'Company name',exact:true}).inputValue(),'Deccan Express Rail');
+  assert.equal(await country.inputValue(),'IN');
+  assert.equal(await page.evaluate(key=>localStorage.getItem(key),applicationChoice),null);
   await nextButton.click();
   await loco.getByRole('heading',{name:'RIVER FINCH',exact:true}).waitFor();
+  assert.match(await loco.getByRole('definition').first().innerText(),/^110 kph$/);
+  if(starter==='electric') {
+    await loco.getByRole('button',{name:'Next locomotive'}).click();
+    await loco.getByRole('heading',{name:expectedTrain,exact:true}).waitFor();
+    assert.match(await loco.getByRole('definition').first().innerText(),/^125 kph$/);
+  }
   await loco.getByRole('button',{name:'Select locomotive',exact:true}).click();
   const game=page.getByRole('main',{name:'Railway CEO gameplay'});
   await game.waitFor({timeout:30000});
   await assertNoOverflow('gameplay-390');
+  const starterMarker=game.getByTestId('ui05-marker-trn-01');
+  await starterMarker.waitFor();
+  await game.getByText('Welcome to Railway CEO',{exact:true}).waitFor();
+  assert.equal(await game.getByRole('complementary',{name:'Train list'}).count(),0);
+  await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).waitFor({state:'attached'});
+  const savedRaw=await page.evaluate(key=>localStorage.getItem(key),applicationChoice);
+  const saved=JSON.parse(savedRaw);
+  assert.deepEqual([saved.companyName,saved.country,saved.baseStationId,saved.difficulty,saved.starterModelId],
+    ['Deccan Express Rail','IN',hub.id,difficulty,starter==='electric'?'rc-ep-01':'rc-dp-01']);
+  const markerAtBase=await starterMarker.evaluate(el=>({x:Number(el.getAttribute('data-x')),y:Number(el.getAttribute('data-y'))}));
+  const baseAt=await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).evaluate(el=>{
+    const m=el.transform.baseVal.getItem(0).matrix;return {x:m.e,y:m.f};
+  });
+  assert.ok(Math.hypot(markerAtBase.x-baseAt.x,markerAtBase.y-baseAt.y)<0.001,'Starter marker must be at the persisted base');
+  await page.screenshot({path:`${outDir}/02_first_map_390.png`});
+  await page.setViewportSize({width:320,height:640});
+  await assertNoOverflow('first-map-320');
+  await starterMarker.waitFor({state:'visible'});
+  await page.screenshot({path:`${outDir}/02_first_map_320.png`});
+  await page.setViewportSize({width:390,height:844});
+  await starterMarker.click();
+  await game.getByRole('complementary',{name:'Train list'}).waitFor();
+  await game.getByText(expectedTrain,{exact:true}).waitFor();
   await game.getByRole('button',{name:'CREATE NEW ROUTE'}).waitFor();
   await page.screenshot({path:`${outDir}/02_gameplay_tutorial_390.png`});
+  if(!launchOnly){
   await game.getByRole('button',{name:'CREATE NEW ROUTE'}).click({timeout:90000});
   await game.getByRole('button',{name:'SUGGEST ROUTE'}).click();
   await game.getByRole('button',{name:'PREPARE DEPARTURE'}).click({timeout:90000});
@@ -207,7 +290,7 @@ try {
   // 4. Finance & Virtual IPO issue
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await game.waitFor();
-  await page.getByRole('button', { name: 'Finance', exact: true }).click();
+  await game.getByRole('navigation',{name:'Game navigation'}).getByRole('button',{name:'FINANCE',exact:true}).click();
   await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
   await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Company', exact: true }).click();
@@ -234,6 +317,31 @@ try {
   await page.setViewportSize({ width: 800, height: 366 });
   await assertNoOverflow('progression-800');
 
+  } else {
+    await game.getByRole('button',{name:'Game settings'}).click();
+    await game.getByRole('button',{name:'Save & recovery'}).click();
+    const recovery=page.getByRole('main',{name:'Save and recovery'});
+    await recovery.waitFor();
+    const download=page.waitForEvent('download');
+    await recovery.getByRole('button',{name:'Export recovery file'}).click();
+    const checkpoint=await download;
+    const checkpointPath=await checkpoint.path();
+    await recovery.getByLabel('Restore matching recovery file').setInputFiles({name:'wrong.json',mimeType:'application/json',buffer:globalThis.Buffer.from('{}')});
+    await recovery.getByRole('alert').waitFor();
+    await recovery.getByLabel('Restore matching recovery file').setInputFiles(checkpointPath);
+    await game.waitFor();
+    assert.equal(await page.locator('#studio-intro').count(),0,'In-app return must not replay splash');
+    await page.evaluate(key=>localStorage.removeItem(key),applicationChoice);
+    await page.reload();
+    await page.getByRole('heading',{name:'Recover local save'}).waitFor();
+    assert.equal(await page.getByRole('heading',{name:'CREATE COMPANY',exact:true}).count(),0,'Missing config must not offer a replacement company');
+    assert.equal(await page.getByRole('main',{name:'Railway guest entry'}).count(),0);
+    assert.equal(await page.getByRole('button',{name:/reset save/i}).count(),0);
+    await page.evaluate(([key,raw])=>localStorage.setItem(key,raw),[applicationChoice,savedRaw]);
+    await page.getByRole('button',{name:'Retry opening saved company'}).click();
+    await starterMarker.waitFor();
+  }
+
   // 6. Reload & Resume verification
   await page.setViewportSize({ width: 390, height: 844 });
   await page.reload();
@@ -244,8 +352,11 @@ try {
 
   assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
   assert.deepEqual(externalRequests, [], 'Unexpected external requests: ' + externalRequests.join('; '));
-  console.log('PRIVATE_PLAY_UI_QA PASS (390x844, 702x1536, 800x366, splash+WebPs, dispatch, clock, buy-train, expand-yard, IPO, reload)');
+  if(launchOnly)console.log(`LAUNCH_UI PASS (${hub.id}, ${difficulty}, ${starter}; 390×844 and 320×640; recovery round trip, missing config preserved; no route action)`);
+  else console.log('PRIVATE_PLAY_UI_QA PASS (390x844, 702x1536, 800x366, splash+WebPs, dispatch, clock, buy-train, expand-yard, IPO, reload)');
 } finally {
+  scripts.release();
+  artManifest.release();
   await context.close();
   await browser.close();
   server.close();

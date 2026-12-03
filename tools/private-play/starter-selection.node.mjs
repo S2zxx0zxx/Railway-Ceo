@@ -20,5 +20,5 @@ test('private cutout validation fails closed on absent or changed assets',async(
 });
 test('old temporary selection removed and exact selected model passed to existing creation path',async()=>{
  const s=await readFile(new URL('../../private-play/main.tsx',import.meta.url),'utf8');
- assert.match(s,/onSelect=\{id=>void createCompany\(id\)\}/);assert.match(s,/starterModelId:starter/);assert.match(s,/createLock\.current/);assert.match(s,/presence\(\)!==\x27absent\x27/);assert.doesNotMatch(s,/className="rc-starter"/);
+ assert.match(s,/onSelect=\{id=>void createCompany\(id\)\}/);assert.match(s,/starterModelId:starter/);assert.match(s,/createLock\.current/);assert.match(s,/hasRailwaySaveRecords\(DB_NAME\)/);assert.doesNotMatch(s,/className="rc-starter"/);
 });
