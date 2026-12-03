@@ -1,3 +1,4 @@
+import {appendFileSync} from 'node:fs';
 import {findEnergyReservation} from '../src/rail/economy/energy';
 import {describe,expect,it} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
@@ -112,7 +113,7 @@ describe('RC19 production-recipe freight campaign',()=>{
     expect(variableCost).toBeGreaterThan(0n);
     expect(gross).toBeGreaterThan(variableCost);
     expect(gross).toBeLessThan(variableCost*4n);
-    if(i<legs.length&&process.env.RAILWAY_CAMPAIGN_EVIDENCE==='1')console.log(JSON.stringify({leg:templateId,grossMinor:String(gross),costMinor:q.quote.quote.expectedCostMinor,deliveredKg:closed.evidence.cargo[0].deliveredKg}));
+    if(i<legs.length&&process.env.RAILWAY_CAMPAIGN_EVIDENCE)appendFileSync(process.env.RAILWAY_CAMPAIGN_EVIDENCE,JSON.stringify({leg:templateId,grossMinor:String(gross),costMinor:q.quote.quote.expectedCostMinor,deliveredKg:closed.evidence.cargo[0].deliveredKg})+'\n');
     totals.push(gross);
     const terminal=check();
     expect((await a.settle(command,check())).replayed).toBe(true);
@@ -158,7 +159,7 @@ describe('RC19 production-recipe freight campaign',()=>{
     expect(accounting.liquidityView.reservedCashMinor).toBe('0');
     expect(saved.state.revenue.records.filter(x=>x.closed&&BigInt(x.closed.totals.cargoGrossMinor)>0n)).toHaveLength(seq);
     expect(seq).toBeGreaterThan(prior);prior=seq;
-    if(process.env.RAILWAY_CAMPAIGN_EVIDENCE==='1')console.log(JSON.stringify({mode:'funded-electric-freight',days,trips:seq,cash:accounting.liquidityView.cashMinor}));
+    if(process.env.RAILWAY_CAMPAIGN_EVIDENCE)appendFileSync(process.env.RAILWAY_CAMPAIGN_EVIDENCE,JSON.stringify({mode:'funded-electric-freight',days,trips:seq,cash:accounting.liquidityView.cashMinor,accountingProfitMinor:accounting.accountingProfitMinor,operatingCostsMinor:accounting.operatingCostsMinor,revenueMinor:accounting.revenueMinor,debtMinor:finance.loanPayoff.totalPayoffMinor,checksum:saved.checksum,configurationSha256:funded.runtime.configurationSha256})+'\n');
    }
    expect(totals).toHaveLength(52);
   } finally {production.session.close();funded.session.close();}

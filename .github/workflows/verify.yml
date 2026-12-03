@@ -20,7 +20,20 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npx tsc --noEmit -p tsconfig.private-play.json
-      - run: npm test
+      - name: Run game tests and retain active campaign traces
+        env:
+          RAILWAY_CAMPAIGN_EVIDENCE: ${{ runner.temp }}/rc39-active-horizons.ndjson
+        run: |
+          git rev-parse HEAD > "${RUNNER_TEMP}/rc39-tested-commit.txt"
+          npm test
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc39-active-horizon-evidence
+          path: |
+            ${{ runner.temp }}/rc39-active-horizons.ndjson
+            ${{ runner.temp }}/rc39-tested-commit.txt
+          if-no-files-found: error
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
