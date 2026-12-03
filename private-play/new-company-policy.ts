@@ -5,7 +5,7 @@ import {PRIVATE_CAPEX_INDEX} from '../src/rail/economy/region-index';
 import {PRIVATE_MARKET_VALUATION} from '../src/rail/economy/private-market-valuation';
 import {PRIVATE_GAME_IPO,DIVIDEND_POLICY} from '../src/rail/economy/equity';
 import {PRIVATE_WEAR_LINER} from '../src/rail/economy/reliability-refit';
-import {PRIVATE_CREW_REST_REVISION,PRIVATE_SUPPLIER_IMPORT_REVISION,PRIVATE_INDUSTRY_REVISION,PRIVATE_SEGMENT_PAYLOAD_REVISION} from '../src/rail/guest/private-indian-scenarios';
+import {PRIVATE_CREW_REST_REVISION,PRIVATE_SUPPLIER_IMPORT_REVISION,PRIVATE_INDUSTRY_REVISION,PRIVATE_SEGMENT_PAYLOAD_REVISION,PRIVATE_MIXED_FREIGHT_REVISION} from '../src/rail/guest/private-indian-scenarios';
 import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, PRIVATE_FAIR_TIMETABLE } from '../src/rail/dispatch';
 import {NEW_PRIVATE_MARKET_CHOICE} from './market-start-policy';
 import {PRIVATE_FULL_COST_FARE_REVISION} from '../src/rail/guest/private-fare-policy';
@@ -37,5 +37,6 @@ export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  supplierImportRevision:PRIVATE_SUPPLIER_IMPORT_REVISION,
  industryRevision:PRIVATE_INDUSTRY_REVISION,
  segmentPayloadRevision:PRIVATE_SEGMENT_PAYLOAD_REVISION,
+ mixedFreightRevision:PRIVATE_MIXED_FREIGHT_REVISION,
  farePolicyRevision:PRIVATE_FULL_COST_FARE_REVISION,passengerDemandRevision:PRIVATE_PASSENGER_DEMAND_REVISION,
 } as const);

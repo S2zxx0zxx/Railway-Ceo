@@ -8,8 +8,9 @@ import {PRIVATE_WEAR_LINER} from '../economy/reliability-refit';
 import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
 import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateCampaignFreightTariff, privateFreightOutsideWeightV2, privateCampaignPassengerFare, usesPrivateCalibratedTariff, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
-import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_WAGON_LOADING_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
+import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_WAGON_LOADING_REVISION,PRIVATE_BALLAST_COMMODITY,type PrivateFreightLoadRevision} from './private-freight-load-policy';
 import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_LOADED_TRACTION_REVISION, isPrivateTractionRevision, type PrivateTractionRevision} from './private-traction-policy';
+import {prepareFreightCompartments} from '../economy/freight-compartments';
 import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
@@ -46,6 +47,7 @@ export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
 export const PRIVATE_SUPPLIER_IMPORT_REVISION='regional-supplier-logistics-v1' as const;
 export const PRIVATE_INDUSTRY_REVISION='mineral-steel-throughput-v1' as const;
 export const PRIVATE_SEGMENT_PAYLOAD_REVISION='station-booked-payload-v1' as const;
+export const PRIVATE_MIXED_FREIGHT_REVISION='sealed-commodity-wagon-banks-v1' as const;
 const GAME_SUPPLIER_REGIONS=[
  {supplierId:'west-supply',leadTimeS:4800,priceMultiplierBps:9460,shippingMinorPerPriceQuantity:'460',capacity:[{unit:'mL',quantity:'30000000'},{unit:'Wh',quantity:'24000000'}]},
  {supplierId:'east-supply',leadTimeS:14400,priceMultiplierBps:9070,shippingMinorPerPriceQuantity:'710',capacity:[{unit:'mL',quantity:'24000000'},{unit:'Wh',quantity:'33000000'}]},
@@ -66,6 +68,7 @@ export interface IndianScenarioChoice {
   freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION;
   freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION;
   segmentPayloadRevision?:typeof PRIVATE_SEGMENT_PAYLOAD_REVISION;
+  mixedFreightRevision?:typeof PRIVATE_MIXED_FREIGHT_REVISION;
   /** Missing on previous choices to preserve exact authenticated opening history. */
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
   tractionRevision?: PrivateTractionRevision;
@@ -123,6 +126,7 @@ interface CorridorTemplateSpec {
   mixed?: boolean;
   altVia?: string;
   segmentPayload?: { passengerAlightIndex?:number; freightBoardIndex?:number };
+  sealedCargo?:boolean;
 }
 
 const CORRIDOR_SPECS: readonly CorridorTemplateSpec[] = [
@@ -195,6 +199,9 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     choice.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))throw Error('Container return routes require the versioned industrial stock policy');
   const segmented=choice.segmentPayloadRevision===PRIVATE_SEGMENT_PAYLOAD_REVISION;
   if(segmented&&(choice.tractionRevision!==PRIVATE_LOADED_TRACTION_REVISION||choice.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION))throw Error('Station bookings require versioned loaded traction and freight capacity');
+  const mixedFreight=choice.mixedFreightRevision===PRIVATE_MIXED_FREIGHT_REVISION;
+  if(mixedFreight&&(!segmented||choice.wagonLoadingRevision!==PRIVATE_WAGON_LOADING_REVISION||choice.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))
+    throw Error('Mixed freight requires authenticated station payload, wagon authority and recurring OD stock');
   const corridorSpecs=[
     ...CORRIDOR_SPECS,
     ...(returnFreight?RETURN_FREIGHT_SPECS:[]),
@@ -202,9 +209,10 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       {id:'hwh-tata-local',name:'Howrah–Kharagpur Local + Transfer',color:'#7f996e',modelIds:['rc-dp-01','rc-ep-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{passengerAlightIndex:1}},
       {id:'hwh-tata-parcel',name:'Kharagpur Parcel Pickup',color:'#917f65',modelIds:['rc-fl-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{freightBoardIndex:1}},
     ] satisfies CorridorTemplateSpec[]:[]),
+    ...(mixedFreight?[{id:'hwh-rou-mixed',name:'Howrah–Rourkela Mixed Cargo',color:'#846943',modelIds:['rc-fl-01'],stops:['s-hwh','s-kgp','s-rou'],segmentPayload:{},sealedCargo:true}] satisfies CorridorTemplateSpec[]:[]),
   ];
   const freightLoads=choice.freightLoadRevision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION
-    ?await prepareSharedPrivateFreightLoads(corridorSpecs.filter(s=>s.freight).map(s=>({
+    ?await prepareSharedPrivateFreightLoads(corridorSpecs.filter(s=>s.freight||s.sealedCargo).map(s=>({
       id:s.id,origin:s.stops[0],destination:s.stops[s.stops.length-1],
     })),choice.wagonLoadingRevision===PRIVATE_WAGON_LOADING_REVISION?catalog:undefined)
     :choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
@@ -269,8 +277,23 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const serviceId = `svc-${spec.id}`;
       const dwellS = spec.stops.length > 2 ? new Array(spec.stops.length - 2).fill(180) : [];
       const freightBoard=spec.segmentPayload?.freightBoardIndex??0;
-      const freightLoad=freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[freightBoard],spec.stops[spec.stops.length-1]):undefined;
-      const maximumCargo=freightLoad?freightPayloadLimitKg(entry.model.cargoCapacityKg,freightLoad):entry.model.cargoCapacityKg;
+      const freightLoad=!spec.sealedCargo&&freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[freightBoard],spec.stops[spec.stops.length-1]):undefined;
+      const compartments=spec.sealedCargo?await (async()=>{
+        const distinctLoads=[
+          {bucketId:ensureBucket(spec.stops[0],spec.stops[2],'freight'),commodityId:PRIVATE_BALLAST_COMMODITY.commodityId,grossDensityGPerM3:PRIVATE_BALLAST_COMMODITY.bulkDensityGPerM3,declaredCapacityKg:180_000,
+            boardIndex:0,wagonModelId:'rc-fw-02',count:6,usableVolumePerWagonL:48_000},
+          {bucketId:ensureBucket(spec.stops[1],spec.stops[2],'freight'),commodityId:'express-parcels',grossDensityGPerM3:320_000,declaredCapacityKg:125_000,
+            boardIndex:1,wagonModelId:'rc-fw-01',count:12,usableVolumePerWagonL:58_000},
+        ] as const;
+        const assignments=distinctLoads.map(({wagonModelId,boardIndex:_,count,usableVolumePerWagonL,...row})=>{
+          const wagon=catalog.entry(wagonModelId).model;
+          return {...row,wagons:{schemaVersion:1,axleLimitKg:22500,consistTareKg:entry.model.massKg,
+            groups:[{wagonModelId,count,tareKg:wagon.massKg,vehiclePayloadKg:wagon.cargoCapacityKg,usableVolumePerWagonL,axlesPerWagon:4}]}};
+        });
+        const policy={schemaVersion:1,assignments,evidence:{classification:'CALIBRATED_GAME',sourceSha256:await digest({id:PRIVATE_MIXED_FREIGHT_REVISION,assignments,catalog:catalog.sha256})}};
+        return {policy,capacityKg:prepareFreightCompartments(policy,entry.model).capacityKg,distinctLoads};
+      })():undefined;
+      const maximumCargo=compartments?.capacityKg??(freightLoad?freightPayloadLimitKg(entry.model.cargoCapacityKg,freightLoad):entry.model.cargoCapacityKg);
       const nominal=entry.energyPerKm.find(n=>n.mode===entry.model.traction)?.quantityPerKm;
       const calibrated=calibratedTraction&&nominal?await buildPrivateTraction(entry.model,found.steps,nominal,maximumCargo,trackReceptive):undefined;
       const payloadCapacityKg=choice.tractionRevision===PRIVATE_LOADED_TRACTION_REVISION&&calibrated?85*entry.model.capacitySeats+maximumCargo:0;
@@ -306,7 +329,13 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
           pricing: { kind: 'passenger', classId: 'std', policy: passFareStd },
         });
       }
-      if (entry.model.cargoCapacityKg > 0) {
+      if(compartments){
+        for(const c of compartments.distinctLoads){
+          industrialFreightAnchors.add(c.bucketId);
+          claims.push({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:dIdx,requested:c.declaredCapacityKg,outsideWeight:freightOutside,
+            services:[{serviceId,weight:routeEconomy.demand.freightService}],pricing:{kind:'freight',...freightFare}});
+        }
+      } else if (entry.model.cargoCapacityKg > 0) {
         const bId = ensureBucket(spec.stops[freightBoard], dest, 'freight');
         if(spec.freight)industrialFreightAnchors.add(bId);
         claims.push({
@@ -321,7 +350,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       }
 
       const quote=routeEconomy.commercialQuote(found.route.distanceM);
-      const dynamicPricing=isPrivateFarePolicyRevision(choice.farePolicyRevision)?createPrivateFarePolicy({
+      const dynamicPricing=!compartments&&isPrivateFarePolicyRevision(choice.farePolicyRevision)?createPrivateFarePolicy({
         claims,distanceM:found.route.distanceM,referenceTimeS:found.route.expectedDurationS+dwellS.reduce((a,b)=>a+b,0),
         tripVariableCostMinor:quote.expectedCostMinor,passengerRefundMinor:isEasy?'2000':'4500',difficulty:choice.difficulty,
       }):undefined;
@@ -336,6 +365,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         ...quote,
         ...(dynamicPricing?{dynamicPricing}:{}),
         ...(freightLoad?{freightLoad}:{}),
+        ...(compartments?{freightCompartments:compartments.policy}:{}),
         risks: [],
       });
 

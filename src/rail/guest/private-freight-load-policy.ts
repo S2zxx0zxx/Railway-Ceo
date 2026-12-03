@@ -20,6 +20,7 @@ const volumeByModelId = Object.freeze({
 const mineral = Object.freeze({commodityId:'mineral-bulk',bulkDensityGPerM3: 1_200_000});
 const steel = Object.freeze({commodityId:'steel-load',bulkDensityGPerM3: 2_100_000});
 const container = Object.freeze({commodityId:'container-load',bulkDensityGPerM3: 550_000});
+export const PRIVATE_BALLAST_COMMODITY = Object.freeze({commodityId:'dry-ballast',bulkDensityGPerM3:1_240_000});
 const parcels = Object.freeze({commodityId:'express-parcels',bulkDensityGPerM3: 320_000});
 const cargoByCorridor = Object.freeze({
   'dhn-tata-coal':mineral,
@@ -31,6 +32,7 @@ const cargoByCorridor = Object.freeze({
 const returnCargoByCorridor = Object.freeze({
   'ngp-csmt-freight':container,
   'sbc-ngp-freight':container,
+  'hwh-rou-mixed':PRIVATE_BALLAST_COMMODITY,
 });
 export const PRIVATE_FREIGHT_LOAD_POLICY_V1 = Object.freeze({
   id:'railway.private-homogeneous-freight.v1',

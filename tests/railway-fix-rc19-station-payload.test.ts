@@ -10,6 +10,7 @@ describe('RC11/19 booked payload at intermediate stations',()=>{
  it.each([
   {templateId:'hwh-tata-local--rc-dp-01',modelId:'rc-dp-01',board:0,alight:1,multiplier:85},
   {templateId:'hwh-tata-parcel--rc-fl-01',modelId:'rc-fl-01',board:1,alight:2,multiplier:1},
+  {templateId:'hwh-rou-mixed--rc-fl-01',modelId:'rc-fl-01',board:0,alight:2,multiplier:1,mixed:true},
  ])('runs $templateId with deterministic paid OD movement, energy and reopen',async t=>{
   const seed=20261203;
   const s=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Different leg payload',difficulty:'easy',baseStationId:'s-hwh',starterModelId:'rc-dp-01',economyStart:undefined,seed});
@@ -38,11 +39,18 @@ describe('RC11/19 booked payload at intermediate stations',()=>{
    const q=await a.quoteTrip({quoteId:'station-load-q',trainId,templateId:t.templateId},sum());
    const {receipt}=await a.dispatch({commandId:'station-load-d',quoteId:'station-load-q'},sum());
    const trip=receipt.tripId,book=findDemandTrip(a.snapshot().state.demand,trip)!;
-   const claim=book.claims.find(c=>c.allocated>0)!;
+   const claim=book.claims.find(c=>c.allocated>0&&c.boardIndex===t.board)!;
+   const secondary=t.mixed?book.claims.find(c=>c.allocated>0&&c.boardIndex===1):undefined;
+   if(t.mixed)expect(secondary?.alightIndex).toBe(2);
    expect(claim).toMatchObject({boardIndex:t.board,alightIndex:t.alight});
    const kg=claim.allocated*t.multiplier;
-   expect(receipt.payloadKg).toBe(kg);
-   expect(receipt.payloadSlotsKg).toEqual(t.board===0?[kg,0]:[0,kg]);
+   expect(receipt.payloadKg).toBe(kg+(secondary?.allocated??0));
+   expect(receipt.payloadSlotsKg).toEqual(secondary?[kg,kg+secondary.allocated]:t.board===0?[kg,0]:[0,kg]);
+   if(t.mixed){
+    const banks=(await a.inspectManagement()).trips.find(x=>x.receipt.tripId===trip)!.commodityBanks!;
+    expect(banks.map(x=>[x.commodityId,x.bookedKg,x.groups[0].wagonModelId])).toEqual([['dry-ballast',kg,'rc-fw-02'],['express-parcels',secondary!.allocated,'rc-fw-01']]);
+    expect(banks.every(x=>x.bookedKg<=x.capacityKg)).toBe(true);
+   }
    const {runtime}=s,motionRecipe=runtime.workerRecipe.movement;
    const motion=await prepareMovement(runtime.graph,runtime.catalog,motionRecipe.infrastructure,motionRecipe.plans,motionRecipe.roster,motionRecipe.limits);
    const basePlan=runtime.workerRecipe.config.templates.find(x=>x.id===t.templateId)!.movementPlanId;
@@ -53,7 +61,7 @@ describe('RC11/19 booked payload at intermediate stations',()=>{
    for(const phase of planned.phases){
     if(phase.kind==='DWELL')atLeg++;
     if(phase.kind!=='MOVE')continue;
-    if(atLeg!==t.board)expect(rows[edge]).toEqual(emptyRows[edge]);
+    if(!t.mixed&&atLeg!==t.board)expect(rows[edge]).toEqual(emptyRows[edge]);
     else if(JSON.stringify(rows[edge])!==JSON.stringify(emptyRows[edge]))changed=true;
     edge++;
    }
@@ -68,6 +76,7 @@ describe('RC11/19 booked payload at intermediate stations',()=>{
    await a.settle({commandId:'settle-station-load',tripId:trip},sum());
    const snap=a.snapshot(),closed=findDemandTrip(snap.state.demand,trip)!;
    expect(deliveredDemandQuantity(closed,claim.bucketId)).toBe(claim.allocated);
+   if(secondary)expect(deliveredDemandQuantity(closed,secondary.bucketId)).toBe(secondary.allocated);
    expect(findEnergyCloseEvent(snap.state.energy,trip)?.actual[0].unit).toBe('mL');
    expect((await a.inspectFinance()).accounting.balanceSheet.totalAssetsMinor).toBe((await a.inspectFinance()).accounting.balanceSheet.totalLiabilitiesAndEquityMinor);
    a=await s.runtime.open(copy(snap));
