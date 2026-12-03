@@ -105,7 +105,73 @@ describe('RC-13 opted-in continuous authority',()=>{
   expect(resumed.snapshot).toEqual(direct.snapshot);
   expect((await r.inspect(resumed.snapshot)).trips[0]).toMatchObject({status:'ARRIVED',distanceM:2001,arrivalSimS:211,speedMmPerS:0});
   await expect(legacy.restore(mid)).rejects.toThrow('version mismatch');
-  await expect(prepareMovement(g,c,{...world,edges:world.edges.map(e=>({...e,resourceId:'ab-block'}))},[exact],[train],limits))
-    .rejects.toThrow('grouped reservations');
+  const shared={...world,edges:world.edges.map(e=>({...e,resourceId:'ab-block'}))};
+  const group=await prepareMovement(g,c,shared,[exact],[train,{...train,trainId:'t2'}],limits);
+  const grouped=(await group.advance(await group.reserve(await group.initialize(0,123),reservation('trip','t1','forward',0)),0,10)).snapshot;
+  expect(grouped.state.trips[0].lanes).toEqual([0,0]);
+  expect(await group.previewReservation(grouped,reservation('second','t2','forward',210))).toEqual({
+    available:false,conflict:{resourceId:'ab-block',phaseIndex:0,startSimS:210,endSimS:421},
+  });
+  expect(await group.previewReservation(grouped,reservation('second','t2','forward',211))).toEqual({available:true});
+  const groupMid=(await group.advance(grouped,106,10)).snapshot;
+  const reopened=await group.restore(clone(groupMid));
+  const sharedView=await group.inspect(reopened);
+  const fullWindow={resourceId:'ab-block',lane:0,start:0,end:211,tripId:'trip'};
+  expect(sharedView.reservations).toEqual([{...fullWindow,phaseIndex:0}]);
+  expect(sharedView.occupied).toEqual([{...fullWindow,phaseIndex:1}]);
+  expect(sharedView.trips[0]).toMatchObject({edgeId:'bc',edgeDistanceM:9,speedMmPerS:10000});
+  expect((await group.previewReservation(reopened,reservation('second','t2','forward',210))).available).toBe(false);
+  const independent=await group.initialize(0,123);
+  const queued=await group.reserve(independent,reservation('future','t1','forward',10));
+  const cancelled=group.removeTrip(queued.state,'future',true);
+  expect(group.previewAggregateReservation(cancelled,reservation('second','t2','forward',10),0,true,'a')).toEqual({available:true});
+  const arrived=(await group.advance(reopened,211,10)).snapshot;
+  expect((await group.inspect(arrived)).reservations).toEqual([]);
+  const postSettlement=group.removeTrip(arrived.state,'trip',true);
+  expect(group.previewAggregateReservation(postSettlement,reservation('again','t2','forward',211),211,true,'a')).toEqual({available:true});
+  const extraLane={...shared,resources:shared.resources.map(r=>r.id==='ab-block'?{...r,capacity:2}:r)};
+  const twoLanes=await prepareMovement(g,c,extraLane,[exact],[train,{...train,trainId:'t2'}],limits);
+  const two=(await twoLanes.advance(await twoLanes.reserve(await twoLanes.initialize(0,123),reservation('trip','t1','forward',0)),0,10)).snapshot;
+  const altered=clone(two.state);altered.trips[0].lanes=[0,1];
+  expect(()=>twoLanes.decodeFleetBook(altered)).toThrow('inconsistent shared resource lane');
+  const concurrent=await twoLanes.reserve(two,reservation('second','t2','forward',0));
+  expect(concurrent.state.trips.map(t=>t.lanes)).toEqual([[1,1],[0,0]]);
+ });
+});
+
+describe('RC14 exact read-only movement reservation availability',()=>{
+ it('reports an opposing train block and exact half-open release without reserving or advancing',async()=>{
+  const {runtime,s}=await setup();
+  const first=await runtime.reserve(s,reservation('first','t1','short',10)),before=JSON.stringify(first);
+  const blocked=await runtime.previewReservation(first,reservation('opposite','t2','reverse',119));
+  expect(blocked).toEqual({available:false,conflict:{resourceId:'ab-block',phaseIndex:0,startSimS:119,endSimS:229}});
+  const next=reservation('opposite','t2','reverse',120);
+  expect(await runtime.previewReservation(first,next)).toEqual({available:true});
+  expect(await runtime.reserve(first,next)).toEqual(await runtime.reserve(clone(first),next));
+  expect(JSON.stringify(first)).toBe(before);
+  expect(Object.isFrozen(blocked)).toBe(true);
+ });
+ it('checks later node phases even when a shared track still has a free lane',async()=>{
+  const f=await fixtures(2);f.resources.resources[1].capacity=2;
+  const runtime=await prepareMovement(f.g,f.c,f.resources,f.plans,f.roster,f.limits);
+  const start=await runtime.initialize(0,1);
+  const first=await runtime.reserve(start,reservation('first','t1','forward',10));
+  const next=reservation('second','t3','forward',11);
+  expect(await runtime.previewReservation(first,next)).toEqual({
+   available:false,conflict:{resourceId:'b-node',phaseIndex:1,startSimS:121,endSimS:141},
+  });
+  await expect(runtime.reserve(first,next)).rejects.toThrow('capacity');
+  expect(await runtime.previewReservation(first,reservation('clear','t3','short',11))).toEqual({available:true});
+  expect((await runtime.reserve(first,reservation('clear','t3','short',11))).state.trips.find(t=>t.tripId==='clear')?.lanes[0]).toBe(1);
+ });
+ it('checks due events, corrupt snapshots, duplicate trips and unsafe departure arithmetic',async()=>{
+  const {runtime,s}=await setup();
+  const atStart=await runtime.reserve(s,reservation('first','t1','short',0));
+  const next=reservation('second','t3','short',200);
+  await expect(runtime.previewReservation(atStart,next)).rejects.toThrow('due movement');
+  await expect(runtime.previewReservation({...atStart,pendingEvents:[]},next)).rejects.toThrow();
+  await expect(runtime.previewReservation(s,{...next,departureSimS:MAX_INTEGER})).rejects.toThrow();
+  const advanced=await runtime.advance(atStart,1,1);
+  await expect(runtime.previewReservation(advanced.snapshot,{...next,tripId:'first'})).rejects.toThrow('duplicate');
  });
 });

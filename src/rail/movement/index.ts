@@ -170,7 +170,7 @@ function hasWindowConflict(sorted:readonly Window[],w:Window):boolean{
   }
   return false;
 }
-function findFreeLane(occ:ResourceOcc|undefined,cap:number,w:Window):number{
+function findFreeLane(occ:ResourceOcc|undefined,cap:number,w:Window):number|undefined{
   if(!occ)return 0;
   const used=occ.laneLastEnd.length;
   for(let b=0;b<occ.blockMinEnd.length;b++){
@@ -184,7 +184,7 @@ function findFreeLane(occ:ResourceOcc|undefined,cap:number,w:Window):number{
     if(!hasWindowConflict(occ.laneWindows[l],w))return l;
   }
   if(used<cap)return used;
-  return fail('track or node capacity exhausted');
+  return undefined;
 }
 
 // Explicit stop-to-stop approximation per directed edge. Acceleration and braking
@@ -304,14 +304,6 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       }
       i=end;
     }
-    if(continuous){
-      const lastEnd=new Map<string,number>();
-      for(const phase of phases){
-        if((lastEnd.get(phase.resourceId)??0)>(phase.occupyStartS??phase.startS))
-          fail('continuous occupancy overlap on the same resource needs grouped reservations');
-        lastEnd.set(phase.resourceId,phase.endS);
-      }
-    }
     if(nextStop!==route.stopAnchors.length||distance!==route.route.distanceM||time<route.route.expectedDurationS)fail('movement plan continuity or totals mismatch');
     if(binding&&encountered.size!==physicsRows.size)fail('unused physics evidence outside exact route and traction mode');
     const physicsSha256=binding?await digest({...binding,edges:[...binding.edges].sort((a,b)=>cmp(physicsEdgeKey(a),physicsEdgeKey(b)))}):undefined;
@@ -324,8 +316,31 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   const getPlan=(key:string)=>planIndex.get(key)??fail('unknown movement plan');
   const getTrain=(key:string)=>trains.get(key)??fail('unknown owned train');
   const scenarioSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,infrastructure:infra,plans,roster,limits});
-  const window=(t:Trip,p:Phase,lane:number):Window=>({resourceId:p.resourceId,lane,start:add(t.departureSimS,p.occupyStartS??p.startS),end:add(t.departureSimS,p.endS)});
-  const windows=(t:Trip)=>getPlan(t.planId).phases.map((p,i)=>window(t,p,t.lanes[i]));
+  // The clock still advances individual phases. Capacity uses the union of
+  // a trip's overlapping outward-rounded windows on the same resource.
+  // Leave already representable half-open touching windows unchanged so
+  // accepted save lane assignments and legacy replay remain valid.
+  type Visit={resourceId:string;startS:number;endS:number;members:number[]};
+  const visitsByPlan=new Map(plans.map(p=>{
+    const visits:Visit[]=[],lastByResource=new Map<string,Visit>(),byPhase:Visit[]=[];
+    for(const [i,phase] of p.phases.entries()){
+      const startS=phase.occupyStartS??phase.startS;
+      const previous=lastByResource.get(phase.resourceId);
+      if(previous&&startS<previous.endS){
+        previous.endS=Math.max(previous.endS,phase.endS);
+        previous.members.push(i);
+        byPhase.push(previous);
+      }else{
+        const visit={resourceId:phase.resourceId,startS,endS:phase.endS,members:[i]};
+        visits.push(visit);
+        lastByResource.set(phase.resourceId,visit);
+        byPhase.push(visit);
+      }
+    }
+    return [p.id,{visits,byPhase}] as const;
+  }));
+  const window=(t:Trip,v:Visit,lane:number):Window=>({resourceId:v.resourceId,lane,start:add(t.departureSimS,v.startS),end:add(t.departureSimS,v.endS)});
+  const windows=(t:Trip)=>visitsByPlan.get(t.planId)!.visits.map(v=>({...window(t,v,t.lanes[v.members[0]]),phaseIndex:v.members[0]}));
   // Per-resource/lane interval index. Sorting validates all conflicts, including
   // historical records, without quadratic pairwise validation.
   type VerifiedMovement={fleet:boolean;byTrip:CowMap<Trip>;byTrain:CowMap<true>;byRes:CowMap<ResourceOcc>};
@@ -376,6 +391,9 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       if(train.modelId!==p.modelId||(!fleet&&train.nodeId!==p.origin)||t.phaseIndex>p.phases.length||t.lanes.length!==p.phases.length)fail('invalid trip identity, origin or phase');
       add(t.departureSimS,p.durationS);
       for(let i=0;i<t.lanes.length;i++)if(t.lanes[i]>=capacities.get(p.phases[i].resourceId)!)fail('invalid resource lane');
+      for(const visit of visitsByPlan.get(t.planId)!.visits){
+        if(visit.members.some(i=>t.lanes[i]!==t.lanes[visit.members[0]]))fail('inconsistent shared resource lane');
+      }
     }
     b.trips.sort((a,b)=>cmp(a.tripId,b.tripId));
     const byRes=indexResources(b.trips);
@@ -390,25 +408,46 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     if(i>p.phases.length)return null;
     return {kind:'movement.phase',simTimeS:add(t.departureSimS,i===p.phases.length?p.durationS:p.phases[i].startS),payload:{tripId:t.tripId,phaseIndex:i}};
   };
+  type ReservationConflict=Readonly<{resourceId:string;phaseIndex:number;startSimS:number;endSimS:number}>;
+  function reservationCandidate(b:MovementBook,verified:VerifiedMovement,r:ReturnType<typeof reservePayload>,at:number,origin?:string){
+    const p=getPlan(r.planId),train=getTrain(r.trainId);
+    if(r.departureSimS<at)fail('departure in the past');
+    if(b.trips.length>=limits.maxTrips||verified.byTrip.has(r.tripId)||verified.byTrain.has(r.trainId))fail('duplicate trip or train already reserved');
+    if(train.modelId!==p.modelId||(verified.fleet?origin:train.nodeId)!==p.origin)fail('train model or origin mismatch');
+    add(r.departureSimS,p.durationS);
+
+    // The temporary persistent-map root is discarded on conflict or preview.
+    // Allocate once per visit, then preserve the per-phase saved lane format.
+    const t:Trip={...r,phaseIndex:-1,lanes:[]};
+    let byRes=verified.byRes;
+    for(const visit of visitsByPlan.get(p.id)!.visits){
+      const cap=capacities.get(visit.resourceId)!,occ=byRes.get(visit.resourceId);
+      const w=window(t,visit,0),lane=findFreeLane(occ,cap,w);
+      if(lane===undefined){
+        const conflict:ReservationConflict={resourceId:w.resourceId,phaseIndex:visit.members[0],startSimS:w.start,endSimS:w.end};
+        return {available:false as const,conflict};
+      }
+      for(const i of visit.members)t.lanes[i]=lane;
+      byRes=byRes.set(visit.resourceId,addToResourceOcc(occ,lane,{...w,lane}));
+    }
+    return {available:true as const,t,byRes};
+  }
+  function projectReservation(input:unknown,request:unknown,at:number,fleet:boolean,origin?:string){
+    const b=decodeInternal(input,'movement book',fleet),v=verifiedBooks.get(b)!;
+    const result=reservationCandidate(b,v,reservePayload(request),at,origin);
+    return result.available?freeze({available:true as const}):freeze({available:false as const,conflict:result.conflict});
+  }
+  /** Internal aggregate query: only an authority with verified fleet history supplies origin. */
+  function previewAggregateReservation(input:unknown,request:unknown,atInput:unknown,fleet:boolean,origin?:string){
+    return projectReservation(input,request,integer(atInput),fleet,origin);
+  }
   function transition(input:Readonly<MovementBook>,event:Readonly<SimEvent>,fleet:boolean,origin?:string):EventTransition<MovementBook>{
     const decode=fleet?decodeFleetBook:decodeBook,b=decode(input),at=integer(event.simTimeS);
     const verified=verifiedBooks.get(b)!;
     if(event.kind==='movement.reserve'){
-      const r=reservePayload(event.payload),p=getPlan(r.planId),train=getTrain(r.trainId);
-      if(r.departureSimS<at)fail('departure in the past');
-      if(b.trips.length>=limits.maxTrips||verified.byTrip.has(r.tripId)||verified.byTrain.has(r.trainId))fail('duplicate trip or train already reserved');
-      if(train.modelId!==p.modelId||(fleet?origin:train.nodeId)!==p.origin)fail('train model or origin mismatch');
-      add(r.departureSimS,p.durationS);
-      const t:Trip={...r,phaseIndex:-1,lanes:[]};
-      let byRes=verified.byRes;
-      for(const phase of p.phases){
-        const cap=capacities.get(phase.resourceId)!,occ=byRes.get(phase.resourceId);
-        const start=add(t.departureSimS,phase.occupyStartS??phase.startS),end=add(t.departureSimS,phase.endS);
-        const w0={resourceId:phase.resourceId,lane:0,start,end};
-        const lane=findFreeLane(occ,cap,w0);
-        t.lanes.push(lane);
-        byRes=byRes.set(phase.resourceId,addToResourceOcc(occ,lane,{resourceId:phase.resourceId,lane,start,end}));
-      }
+      const result=reservationCandidate(b,verified,reservePayload(event.payload),at,origin);
+      if(!result.available)return fail('track or node capacity exhausted');
+      const {t,byRes}=result;
       const frozenTrip=trustAndFreeze(t);
       const nextTrips=b.trips.slice();
       let lo=0,hi=nextTrips.length;while(lo<hi){const mid=(lo+hi)>>>1;if(cmp(nextTrips[mid].tripId,frozenTrip.tripId)<0)lo=mid+1;else hi=mid;}
@@ -471,9 +510,18 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   // Reservation is a same-clock R32 event, not a direct mutation. Any due
   // movement event must be processed first. Failed reservation returns no new
   // snapshot and leaves the caller's state and RNG unchanged.
+  function requireReservationBoundary(s:SchedulerSnapshot<MovementBook>){
+    if(s.pendingEvents.some(e=>e.simTimeS<=s.simTimeS))fail('process due movement events before reserving');
+  }
+  /** Advisory on this exact snapshot and requested instant, not a timetable or hold. */
+  async function previewReservation(input:unknown,request:unknown){
+    const r=reservePayload(request),s=await restore(input);
+    requireReservationBoundary(s);
+    return projectReservation(s.state,r,s.simTimeS,false);
+  }
   async function reserve(input:unknown,request:unknown){
     const r=reservePayload(request),s=await restore(input);
-    if(s.pendingEvents.some(e=>e.simTimeS<=s.simTimeS))fail('process due movement events before reserving');
+    requireReservationBoundary(s);
     const q=await scheduler.enqueue(s,[{kind:'movement.reserve',simTimeS:s.simTimeS,payload:r}]);
     const out=await scheduler.advance(q,s.simTimeS,1);
     return restore(out.snapshot);
@@ -517,9 +565,14 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     for(const t of state.trips)checkTripClock(t,simTimeS);
     const s={state,simTimeS};
     const trips=s.state.trips.map(t=>projectOneTrip(t,simTimeS));
-    const reservations=s.state.trips.flatMap(t=>windows(t).map((w,i)=>({...w,tripId:t.tripId,phaseIndex:i}))).filter(w=>w.end>s.simTimeS);
+    const reservations=s.state.trips.flatMap(t=>windows(t).map(w=>({...w,tripId:t.tripId}))).filter(w=>w.end>s.simTimeS);
     const byTrip=verifiedBooks.get(state)!.byTrip;
-    const occupied=reservations.filter(w=>w.start<=s.simTimeS&&byTrip.get(w.tripId)?.phaseIndex===w.phaseIndex);
+    const occupied=reservations.flatMap(w=>{
+      if(w.start>s.simTimeS)return [];
+      const t=byTrip.get(w.tripId)!;
+      const visit=visitsByPlan.get(t.planId)!.byPhase[t.phaseIndex];
+      return visit?.members[0]===w.phaseIndex?[{...w,phaseIndex:t.phaseIndex}]:[];
+    });
     return freeze({simTimeS:s.simTimeS,trips,reservations,occupied});
     } finally { finishProfile(); }
   }
@@ -558,5 +611,5 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     }
   }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
+  return Object.freeze({workerRecipe,scenarioSha256,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
 }
