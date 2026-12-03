@@ -2,6 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {createIndianPlayableScenario,INDIAN_HUB_CHOICES,INDIAN_STARTER_CHOICES} from '../src/rail/guest/private-indian-scenarios';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {rebuildRailwayRuntime} from '../src/rail/offline/runtime';
+import {findRevenueRecord} from '../src/rail/economy/revenue';
 import {findEnergyCloseEvent} from '../src/rail/economy/energy';
 
 const starts=(['easy','realism'] as const).flatMap(difficulty=>
@@ -30,7 +31,15 @@ describe('RC13 calibrated starter matrix',()=>{
    const end={commandId:'matrix-close',tripId:d.receipt.tripId};
    await b.settle(end,bc());
    expect(findEnergyCloseEvent(b.snapshot().state.energy,end.tripId)?.actual).toEqual(q.quote.quote.energy);
+   const record=findRevenueRecord(b.snapshot().state.revenue,end.tripId)!;
+   const term=record.terms.passengers[0],receipt=record.closed!.evidence.passengers[0];
+   const expected=String(BigInt(receipt.paid)*BigInt(choice.difficulty==='easy'?'2000':'4500'));
+   expect(term.refundPolicy).toBeDefined();
+   expect(receipt.refundMinor).toBe(expected);
    const view=await b.inspectFinance();
+   const posting=view.accounting.journal.filter(x=>x.commandId===b.snapshot().state.closures[0].accountingCommandId)
+     .flatMap(x=>x.postings).filter(p=>p.accountId==='refund');
+   expect(posting.map(p=>p.debitMinor)).toEqual(BigInt(expected)>0n?[expected]:[]);
    expect(view.accounting.balanceSheet.totalAssetsMinor).toBe(view.accounting.balanceSheet.totalLiabilitiesAndEquityMinor);
    expect((await b.settle(end,bc())).replayed).toBe(true);
   }finally{s.session.close();}

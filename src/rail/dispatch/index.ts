@@ -129,7 +129,12 @@ const boundEnergyConfig=(v:unknown,p='bound energy policy'):ReturnType<typeof le
  const r=record(v,p);
  return Object.hasOwn(r,'dieselBsfc')?dieselEnergyConfig(v,p):Object.hasOwn(r,'electricMotion')?electricEnergyConfig(v,p):legacyEnergyConfig(v,p);
 };
-const actualSettlement=object({partialDelivery:enumeration(['reached-stations']),energyPlans:distinct(list(boundEnergyConfig,0,10000),x=>x.templateId)});
+const actualSettlementShape={partialDelivery:enumeration(['reached-stations']),energyPlans:distinct(list(boundEnergyConfig,0,10000),x=>x.templateId)};
+const legacyActualSettlement=object(actualSettlementShape);
+export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
+const lockedActualSettlement=object({...actualSettlementShape,passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])});
+const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{passengerRefunds?:typeof LOCKED_PAID_REFUNDS}=>
+  Object.hasOwn(record(v,p),'passengerRefunds')?lockedActualSettlement(v,p):legacyActualSettlement(v,p);
 const legacyLifecycle=object(lifecycleShape),extendedLifecycle=object({...lifecycleShape,actualSettlement});
 type Life=ReturnType<typeof legacyLifecycle>&{actualSettlement?:ReturnType<typeof actualSettlement>};
 const lifecycleConfig=(v:unknown):Life=>Object.hasOwn(record(v,'lifecycle'),'actualSettlement')?extendedLifecycle(v):legacyLifecycle(v);
@@ -517,6 +522,20 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   const planMap=new Map(plans.map(p=>[p.settings.id,p]));
   const plan=(key:string)=>planMap.get(key)??fail('unknown dispatch template');
   const terminalPolicy=(key:string)=>terminalPolicyMap?.get(key)??fail('missing lifecycle template');
+  const locksPaidRefunds=life?.actualSettlement?.passengerRefunds===LOCKED_PAID_REFUNDS;
+  function lockedRefundPolicy(templateId:string,classId:string,quantity:number,lockedUnitFare:string){
+    const rule=terminalPolicy(templateId).refunds.find(x=>x.classId===classId)??fail('missing refund policy');
+    const fare=BigInt(lockedUnitFare),rate=BigInt(rule.minorPerPaid);
+    return {refundBps:10000,capMinor:minor(String((fare<rate?fare:rate)*BigInt(quantity)))};
+  }
+  function lockedRefundAmount(term:{quantity:number;refundPolicy?:{refundBps:number;capMinor:string}},paid:number){
+    const policy=term.refundPolicy??fail('missing locked refund terms');
+    // Cap was locked per paid ticket times booked quantity, with no rounding
+    // at booking. Undelivered and unpaid bookings have no realized refunds.
+    const booked=BigInt(term.quantity),cap=BigInt(policy.capMinor);
+    if(policy.refundBps!==10000||cap%booked!==0n)fail('invalid locked per-ticket refund');
+    return minor(String((cap/booked)*BigInt(paid)));
+  }
   if(life?.actualSettlement?.energyPlans.some(x=>!planMap.has(x.templateId)))fail('unknown calibrated energy template');
   if(life){
     if(life.templates.length!==plans.length)fail('lifecycle template coverage mismatch');
@@ -848,7 +867,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       },{simTimeS:at,conditionBps:findOperatingTrain(catalog,s.operations,trainId)?.conditionBps??fail('missing pricing train condition')}):null;
     const demand=selected?.book??reserve();
     const allocated=findDemandTrip(demand,tid)??fail('missing candidate OD trip');
-    const passengers:unknown[]=[],cargo:unknown[]=[];let expected=0n;
+    const passengers:unknown[]=[],cargo:unknown[]=[];let expected=0n,refundCeiling=0n;
     for(const c of allocated.claims){
       const rule=claims.find(x=>x.bucketId===c.bucketId)??fail('unknown claim policy');
       const kind=findDemandBucket(demand,c.bucketId)?.kind;
@@ -858,8 +877,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const candidate=selected?.prices.get(anchorFor.get(c.bucketId)!);
       if(rule.pricing.kind==='passenger'){
         const activePolicy=candidate?.kind==='passenger'?candidate.policy:overrideFares?.get(rule.pricing.classId)??rule.pricing.policy;
-        passengers.push({bucketId:c.bucketId,classId:rule.pricing.classId,quantity:c.allocated,policy:activePolicy});
-        expected+=BigInt(c.allocated)*BigInt(calculateFare({distanceM:metres,policy:activePolicy}));
+        const unitFare=calculateFare({distanceM:metres,policy:activePolicy});
+        const refundPolicy=locksPaidRefunds?lockedRefundPolicy(templateId,rule.pricing.classId,c.allocated,unitFare):undefined;
+        if(refundPolicy)refundCeiling+=BigInt(refundPolicy.capMinor);
+        passengers.push({bucketId:c.bucketId,classId:rule.pricing.classId,quantity:c.allocated,policy:activePolicy,
+          ...(refundPolicy?{refundPolicy}:{})});
+        expected+=BigInt(c.allocated)*BigInt(unitFare);
       }else{
         const activePrice=candidate?.kind==='freight'?candidate:rule.pricing;
         const term={bucketId:c.bucketId,consignmentId:tid+':'+cargo.length,massKg:c.allocated,paidDistanceM:metres,rateMinorPerTonneKm:activePrice.rateMinorPerTonneKm,serviceFactorBps:activePrice.serviceFactorBps};
@@ -868,11 +891,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     }
     const revenue=issueRevenueTerms(s.revenue,demand,{expectedRevision:s.revenue.revision,expectedDemandRevision:demand.revision,terms:{tripId:tid,policySha256:configurationSha256,segmentDistancesM:p.segments,promisedDurationS:p.movement.durationS,delayRateMinorPerSecond:t.delayRateMinorPerSecond,delayCapMinor:t.delayCapMinor,passengers,cargo}});
     const cost=energyPlan&&(p.diesel||p.electric)?await scientificQuoteCost(s,p,energyPlan,operations,at,tid,trainId):null;
-    const estimated=cost===null?t.expectedCostMinor:minor(String(cost));
-    const cashHold=cost!==null&&cost>BigInt(t.reserveMinor)?estimated:t.reserveMinor;
+    // Estimate a worst case for ticket compensation (all booked seats paid).
+    // It is not withheld as revenue and remains a quote estimate, not a debit.
+    const estimatedCost=(cost??BigInt(t.expectedCostMinor))+refundCeiling;
+    const estimated=minor(String(estimatedCost));
+    const cashHold=estimatedCost>BigInt(t.reserveMinor)?estimated:t.reserveMinor;
     const terms={expectedRevenueMinor:minor(String(expected)),expectedCostMinor:estimated,reserveMinor:cashHold,energy:energyPlan?.snapshot.requirements??p.requirements,demandBucketIds:claims.map(c=>c.bucketId),risks:t.risks};
     if(selected&&selected.expectedGrossMinor!==terms.expectedRevenueMinor)fail('optimized prices differ from locked booking gross');
-    const locked=t.dynamicPricing?(findRevenueRecord(revenue,tid)??fail('missing locked pricing terms')).terms:undefined;
+    const locked=(t.dynamicPricing||locksPaidRefunds)?(findRevenueRecord(revenue,tid)??fail('missing locked pricing terms')).terms:undefined;
     return {p,tid,demand,revenue,terms,energyPlan,operations,allocationSha256:await allocationSeal(allocated.claims,locked)};
   }
   async function makeOffer(s:DispatchState,at:number,q:ReturnType<typeof quoteInput>):Promise<Offer>{
@@ -1120,8 +1146,9 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const passengers=realized?term.terms.passengers.map(x=>{
       const row=projected.find(y=>y.bucketId===x.bucketId&&y.classId===x.classId),paid=row?.paid??delivered(x),unpaid=row?.unpaid??0;
       const refund=tp.refunds.find(y=>y.classId===x.classId)??fail('missing refund policy');
-      if(partial&&refund.minorPerPaid!=='0')fail('partial refund requires locked cancellation policy');
-      return {bucketId:x.bucketId,classId:x.classId,paid,unpaid,refundMinor:minor(String(BigInt(paid)*BigInt(refund.minorPerPaid)))};
+      if(partial&&!locksPaidRefunds&&refund.minorPerPaid!=='0')fail('partial refund requires locked cancellation policy');
+      const refundMinor=locksPaidRefunds?lockedRefundAmount(x,paid):minor(String(BigInt(paid)*BigInt(refund.minorPerPaid)));
+      return {bucketId:x.bucketId,classId:x.classId,paid,unpaid,refundMinor};
     }):[];
     const cargo=realized?term.terms.cargo.map(x=>({consignmentId:x.consignmentId,deliveredKg:reached(x.bucketId)?x.massKg:0,finalDestinationId:findDemandBucket(s.demand,x.bucketId)!.bucket.destination})):[];
     const revenue=settleRevenue(s.revenue,demand,{expectedRevision:s.revenue.revision,expectedDemandRevision:demand.revision,tripId:q.tripId,evidence:{arrivalSimS:realized?actualAt:null,passengers,cargo}});
@@ -1302,7 +1329,17 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(b.operations.policy.workforce){const duty=findOperatingDuty(catalog,b.operations,r.tripId);if(!duty||duty.trainId!==r.trainId||duty.status!==(closure?(closure.distanceM?'settled':'cancelled'):'assigned'))fail('trip duty history mismatch');}
     if(!d||!rev||!er||!cash)return fail('missing dispatch source history');
     if(p.settings.freightLoad&&d.cargoCapacityKg!==p.cargoCapacityKg)fail('dispatch freight capacity mismatch');
-    if(r.atSimS>s.simTimeS||r.tripId!==await tripId(r.quoteId)||r.accountingCommandId!==await accountingId(r.commandId)||(!closure||(!fleet&&closure.outcome==='settled'))&&(!m||m.trainId!==r.trainId||m.planId!==p.movement.id||m.departureSimS!==r.atSimS)||d.dispatchSimS!==r.atSimS||rev.terms.policySha256!==configurationSha256||r.quote.quote.id!==r.quoteId||r.quote.quote.stateVersion>=b.revision||cash.amountMinor!==r.quote.quote.reserveMinor||await allocationSeal(d.claims,p.settings.dynamicPricing?rev.terms:undefined)!==r.allocationSha256)fail('dispatch receipt binding mismatch');
+    if(r.atSimS>s.simTimeS||r.tripId!==await tripId(r.quoteId)||r.accountingCommandId!==await accountingId(r.commandId)||(!closure||(!fleet&&closure.outcome==='settled'))&&(!m||m.trainId!==r.trainId||m.planId!==p.movement.id||m.departureSimS!==r.atSimS)||d.dispatchSimS!==r.atSimS||rev.terms.policySha256!==configurationSha256||r.quote.quote.id!==r.quoteId||r.quote.quote.stateVersion>=b.revision||cash.amountMinor!==r.quote.quote.reserveMinor||await allocationSeal(d.claims,(p.settings.dynamicPricing||locksPaidRefunds)?rev.terms:undefined)!==r.allocationSha256)fail('dispatch receipt binding mismatch');
+    if(locksPaidRefunds)for(const passenger of rev.terms.passengers){
+      const claim=d.claims.find(c=>c.bucketId===passenger.bucketId)??fail('missing locked REFUND claim');
+      const distanceM=p.segments.slice(claim.boardIndex,claim.alightIndex).reduce((total,metres)=>checkedAdd(total,metres),0);
+      const fare=calculateFare({distanceM,policy:passenger.policy});
+      if(!same(passenger.refundPolicy,lockedRefundPolicy(r.templateId,passenger.classId,passenger.quantity,fare)))fail('refund terms differ from configured fare class');
+      if(rev.closed&&d.status!=='released'){
+        const paid=rev.closed.evidence.passengers.find(x=>x.bucketId===passenger.bucketId&&x.classId===passenger.classId)??fail('missing refund receipt');
+        if(paid.refundMinor!==lockedRefundAmount(passenger,paid.paid))fail('refund differs from locked paid tickets');
+      }
+    }
     if(p.settings.timetable&&!projectDispatchTimetable(p.settings.timetable,r.atSimS).open)fail('receipt outside timetable');
     await validateTripQuote(graph,p.request,r.quote,{quoteSha256:r.quoteSha256,trainId:r.trainId,stateVersion:r.quote.quote.stateVersion,simTimeS:r.atSimS,configurationSha256});
     const tx=findAccountingTransaction(b.accounting,r.accountingCommandId);
