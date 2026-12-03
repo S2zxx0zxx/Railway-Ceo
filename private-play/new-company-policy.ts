@@ -9,7 +9,7 @@ import {PRIVATE_CREW_REST_REVISION} from '../src/rail/guest/private-indian-scena
 import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION } from '../src/rail/dispatch';
 import {NEW_PRIVATE_MARKET_CHOICE} from './market-start-policy';
 import {PRIVATE_FULL_COST_FARE_REVISION} from '../src/rail/guest/private-fare-policy';
-import {PRIVATE_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
+import {PRIVATE_LOADED_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
 import {PRIVATE_PASSENGER_DEMAND_REVISION} from '../src/rail/guest/private-passenger-gravity';
 import {PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION} from '../src/rail/guest/private-freight-load-policy';
 
@@ -17,7 +17,7 @@ import {PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_
 export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  ...NEW_PRIVATE_MARKET_CHOICE,economyStart:'starter-v2',
  freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,
- freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,
+ freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_LOADED_TRACTION_REVISION,
  longSaveRevision:PRIVATE_LONG_SAVE,
  paidMissionsRevision:PRIVATE_PAID_MISSIONS,
  fleetProgressRevision:PRIVATE_FLEET_PROGRESS,

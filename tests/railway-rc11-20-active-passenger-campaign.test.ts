@@ -72,7 +72,8 @@ describe('repeated new private V6 passenger operations',()=>{
      }
      const q=await a.quoteTrip({quoteId:'quote-'+turn,templateId:route.id,trainId},cas());
      const id=(await a.dispatch({commandId:'dispatch-'+turn,quoteId:q.quote.quote.id},cas())).receipt.tripId;
-     const eta=a.snapshot().simTimeS+route.durationS;
+     const eta=(await a.inspectManagement()).rows.find(x=>x.trainId===trainId)?.trip?.expectedArrivalSimS;
+     if(eta===undefined)throw Error('No authoritative active-trip arrival');
      expect(eta).toBeLessThan(horizon*DAY);
      await jump(eta);
      await a.settle({commandId:'close-'+turn,tripId:id},cas());

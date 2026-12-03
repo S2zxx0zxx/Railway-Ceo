@@ -59,8 +59,10 @@ const continuousBinding=object({...physicsBindingFields,solver:enumeration(['con
 const physicsDynamics=object({...legacyDynamicsFields,physics:(v:unknown,p='physics')=>
   Object.hasOwn(record(v,p),'solver')?continuousBinding(v,p):physicsBinding(v,p),
 });
-type Dynamics=ReturnType<typeof legacyDynamics> & Partial<Pick<ReturnType<typeof physicsDynamics>,'physics'>>;
-const dynamics:Decoder<Dynamics>=(v,p='dynamics')=>Object.hasOwn(record(v,p),'physics')?physicsDynamics(v,p):legacyDynamics(v,p);
+const loadedDynamics=object({...legacyDynamicsFields,physics:continuousBinding,payloadCapacityKg:positive});
+type Dynamics=ReturnType<typeof legacyDynamics> & Partial<Pick<ReturnType<typeof loadedDynamics>,'payloadCapacityKg'>> & Partial<Pick<ReturnType<typeof physicsDynamics>,'physics'>>;
+const dynamics:Decoder<Dynamics>=(v,p='dynamics')=>Object.hasOwn(record(v,p),'payloadCapacityKg')?loadedDynamics(v,p):
+  Object.hasOwn(record(v,p),'physics')?physicsDynamics(v,p):legacyDynamics(v,p);
 
 const planInput=object({id,catalogReference:(v:unknown)=>v,request:(v:unknown)=>v,route:(v:unknown)=>v,dynamics});
 const rosterEntry=object({trainId:id,catalogReference:(v:unknown)=>v,nodeId:id});
@@ -74,7 +76,7 @@ type Trip=ReturnType<typeof tripDecoder>;
 export type MovementBook=ReturnType<typeof bookDecoder>;
 type ContinuousPassage=ReturnType<typeof continuousRunningTimeline>['crossings'][number];
 type Phase={runningUs?:number;continuous?:ContinuousPassage;occupyStartS?:number;kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;stationId:string|null;resourceId:string;startS:number;endS:number;distanceM:number;speedLimitKmh:number;accelerationS:number;brakingS:number;distanceBeforeM:number};
-type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[];physicsSha256?:string};
+type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[];physicsSha256?:string;payloadCapacityKg?:number;payloadMassKg?:number};
 type Window={resourceId:string;lane:number;start:number;end:number};
 const overlap=(a:Window,b:Window)=>a.resourceId===b.resourceId&&a.lane===b.lane&&a.start<b.end&&b.start<a.end;
 
@@ -250,11 +252,12 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   const plans:Plan[]=[];
   // Runtime-derived inputs only: no extra save fields or legacy scenario IDs.
   const preciseWorkInputs=new Map<string,readonly ContinuousEdge[]>();
-  for(const raw of rawPlans){
-    const q=canonicalRequest(raw.request),profile=catalog.profile(raw.catalogReference);
-    if(await profileHash(profile)!==q.trainProfileSha256)fail('route profile does not match exact catalog model');
-    const route=await validateRouteSnapshot(graph,q,raw.route);
-    if(raw.dynamics.dwellS.length!==route.route.stopIds.length-2)fail('explicit dwell required for each intermediate stop');
+  type RawPlan=typeof rawPlans[number];
+  type Request=ReturnType<typeof canonicalRequest>;
+  type Profile=ReturnType<RollingStockCatalog['profile']>;
+  type Route=Awaited<ReturnType<typeof validateRouteSnapshot>>;
+  const compiledSources=new Map<string,{raw:RawPlan;q:Request;profile:Profile;route:Route}>();
+  const compile=(raw:RawPlan,q:Request,profile:Profile,route:Route,payloadKg?:number)=>{
     const compat=new RailCompatibility(graph,q.profile,q.policy);
     const binding=raw.dynamics.physics;
     const physicsRows=new Map(binding?.edges.map(e=>[physicsEdgeKey(e),e]));
@@ -284,7 +287,16 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
         encountered.add(key);
         const {edgeId:_edgeId,mode:_mode,sourceSha256:_sourceSha256,brakeResponse,...inputs}=row;
         if(brakeResponse&&!precise)fail('brake response requires explicit continuous-v2 scenario policy');
-        const physics={...inputs,trackSpeedKmh:cap};
+        const loadedMass=payloadKg===undefined?undefined:add(profile.massKg,payloadKg);
+        const proportional=(n:number)=>Number(BigInt(n)*BigInt(loadedMass!)/BigInt(inputs.consistMassKg));
+        const loaded=loadedMass===undefined?{}:{
+          consistMassKg:loadedMass,
+          poweredMassKg:Math.min(loadedMass,inputs.poweredMassKg),
+          brakedMassKg:Math.min(loadedMass,Math.max(1,proportional(inputs.brakedMassKg))),
+          maximumServiceBrakeN:Math.max(1,proportional(inputs.maximumServiceBrakeN)),
+          davisA_N:proportional(inputs.davisA_N),
+        };
+        const physics={...inputs,...loaded,trackSpeedKmh:cap};
         if(continuous)continuousEdge={distanceM:s.distanceM,physics,...(brakeResponse?{brakeResponse}:{})};
         const envelope=physicsSpeedEnvelope(physics);
         cap=Math.min(cap,envelope.speedLimitKmh);
@@ -322,19 +334,55 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       }
       i=end;
     }
-    if(precise)preciseWorkInputs.set(raw.id,freeze(movementSpecs.map(s=>s.continuousEdge!)));
     if(nextStop!==route.stopAnchors.length||distance!==route.route.distanceM||time<route.route.expectedDurationS)fail('movement plan continuity or totals mismatch');
     if(binding&&encountered.size!==physicsRows.size)fail('unused physics evidence outside exact route and traction mode');
+    return {phases,time,distance,precise:precise?freeze(movementSpecs.map(s=>s.continuousEdge!)):undefined};
+  };
+  for(const raw of rawPlans){
+    const q=canonicalRequest(raw.request),profile=catalog.profile(raw.catalogReference);
+    if(await profileHash(profile)!==q.trainProfileSha256)fail('route profile does not match exact catalog model');
+    const route=await validateRouteSnapshot(graph,q,raw.route);
+    if(raw.dynamics.dwellS.length!==route.route.stopIds.length-2)fail('explicit dwell required for each intermediate stop');
+    const binding=raw.dynamics.physics, payloadCapacityKg=raw.dynamics.payloadCapacityKg;
+    if(raw.id.includes(':load-'))fail('reserved loaded plan identity');
+    if(payloadCapacityKg!==undefined){
+      if(!binding||!('solver' in binding)||binding.solver!=='continuous-v2'||binding.edges.some(e=>e.consistMassKg!==add(profile.massKg,payloadCapacityKg)))fail('loaded movement requires a bounded continuous-v2 mass authority');
+      compiledSources.set(raw.id,{raw,q,profile,route});
+    }
+    const {phases,time,distance,precise}=compile(raw,q,profile,route);
+    if(precise)preciseWorkInputs.set(raw.id,precise);
     const physicsSha256=binding?await digest({...binding,edges:[...binding.edges].sort((a,b)=>cmp(physicsEdgeKey(a),physicsEdgeKey(b)))}):undefined;
     plans.push({id:raw.id,modelId:profile.id,catalogSha256:catalog.sha256,profileSha256:q.trainProfileSha256,routeId:route.route.id,routeSha256:await digest(route),policySha256:q.policySha256,origin:route.stopAnchors[0],destination:route.stopAnchors[route.stopAnchors.length-1],distanceM:distance,durationS:time,phases,
-      ...(physicsSha256?{physicsSha256}:{})});
+      ...(physicsSha256?{physicsSha256}:{}),...(payloadCapacityKg===undefined?{}:{payloadCapacityKg})});
   }
   plans.sort((a,b)=>cmp(a.id,b.id));
   freeze(plans);freeze(roster);freeze(infra);
   const planIndex=new Map(plans.map(p=>[p.id,p]));
-  const getPlan=(key:string)=>planIndex.get(key)??fail('unknown movement plan');
+  // Never persist or trust client-supplied phases. A bounded compilation
+  // cache is rebuilt from the authenticated scenario and integral payload ID.
+  const loaded=new Map<string,{plan:Plan; inputs:readonly ContinuousEdge[]; occupancy?:ReturnType<typeof buildVisits>}>();
+  function loadedEntry(key:string){
+    const cached=loaded.get(key);if(cached)return cached;
+    const m=key.match(/^(.+):load-(0|[1-9]\d*)$/);
+    const base=m?planIndex.get(m[1]):undefined, source=m?compiledSources.get(m[1]):undefined;
+    if(!base||!source||base.payloadCapacityKg===undefined||!m)return fail('unknown movement plan');
+    const mass=integer(Number(m[2]),'booking payload kg',0,base.payloadCapacityKg);
+    const compiled=compile(source.raw,source.q,source.profile,source.route,mass);
+    if(!compiled.precise)return fail('loaded movement lost precise physics');
+    const runtimePlan:Plan={...base,id:key,durationS:compiled.time,phases:compiled.phases,payloadMassKg:mass};
+    freeze(runtimePlan);const entry={plan:runtimePlan,inputs:compiled.precise};
+    if(loaded.size>=256)loaded.delete(loaded.keys().next().value!);
+    loaded.set(key,entry);
+    return entry as {plan:Plan;inputs:readonly ContinuousEdge[];occupancy?:ReturnType<typeof buildVisits>};
+  }
+  const getPlan=(key:string)=>planIndex.get(key)??loadedEntry(key).plan;
+  function payloadPlan(baseId:string,kg:number){
+    const base=planIndex.get(baseId)??fail('unknown base movement plan');
+    if(base.payloadCapacityKg===undefined)return base;
+    return getPlan(id(baseId+':load-'+integer(kg,'booked payload kg',0,base.payloadCapacityKg)));
+  }
   function preciseWheelWork(planId:string){
-    const p=getPlan(planId), inputs=preciseWorkInputs.get(planId)??fail('continuous-v2 motion required for shaft work');
+    const p=getPlan(planId), inputs=(p.payloadMassKg===undefined?preciseWorkInputs.get(planId):loadedEntry(planId).inputs)??fail('continuous-v2 motion required for shaft work');
     return Object.freeze(p.phases.filter(x=>x.kind==='MOVE').map((phase,i)=>{
       if(!phase.continuous||phase.runningUs===undefined||!phase.edgeId)return fail('missing verified physical energy phase');
       return Object.freeze({edgeId:phase.edgeId,runningUs:phase.runningUs,
@@ -348,7 +396,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   // Leave already representable half-open touching windows unchanged so
   // accepted save lane assignments and legacy replay remain valid.
   type Visit={resourceId:string;startS:number;endS:number;members:number[]};
-  const visitsByPlan=new Map(plans.map(p=>{
+  function buildVisits(p:Plan){
     const visits:Visit[]=[],lastByResource=new Map<string,Visit>(),byPhase:Visit[]=[];
     for(const [i,phase] of p.phases.entries()){
       const startS=phase.occupyStartS??phase.startS;
@@ -364,10 +412,12 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
         byPhase.push(visit);
       }
     }
-    return [p.id,{visits,byPhase}] as const;
-  }));
+    return {visits,byPhase};
+  }
+  const visitsByPlan=new Map(plans.map(p=>[p.id,buildVisits(p)]));
+  function visitPlan(key:string){const base=visitsByPlan.get(key);if(base)return base;const e=loadedEntry(key);return e.occupancy??=buildVisits(e.plan);}
   const window=(t:Trip,v:Visit,lane:number):Window=>({resourceId:v.resourceId,lane,start:add(t.departureSimS,v.startS),end:add(t.departureSimS,v.endS)});
-  const windows=(t:Trip)=>visitsByPlan.get(t.planId)!.visits.map(v=>({...window(t,v,t.lanes[v.members[0]]),phaseIndex:v.members[0]}));
+  const windows=(t:Trip)=>visitPlan(t.planId).visits.map(v=>({...window(t,v,t.lanes[v.members[0]]),phaseIndex:v.members[0]}));
   // Per-resource/lane interval index. Sorting validates all conflicts, including
   // historical records, without quadratic pairwise validation.
   type VerifiedMovement={fleet:boolean;byTrip:CowMap<Trip>;byTrain:CowMap<true>;byRes:CowMap<ResourceOcc>};
@@ -418,7 +468,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       if(train.modelId!==p.modelId||(!fleet&&train.nodeId!==p.origin)||t.phaseIndex>p.phases.length||t.lanes.length!==p.phases.length)fail('invalid trip identity, origin or phase');
       add(t.departureSimS,p.durationS);
       for(let i=0;i<t.lanes.length;i++)if(t.lanes[i]>=capacities.get(p.phases[i].resourceId)!)fail('invalid resource lane');
-      for(const visit of visitsByPlan.get(t.planId)!.visits){
+      for(const visit of visitPlan(t.planId).visits){
         if(visit.members.some(i=>t.lanes[i]!==t.lanes[visit.members[0]]))fail('inconsistent shared resource lane');
       }
     }
@@ -447,7 +497,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     // Allocate once per visit, then preserve the per-phase saved lane format.
     const t:Trip={...r,phaseIndex:-1,lanes:[]};
     let byRes=verified.byRes;
-    for(const visit of visitsByPlan.get(p.id)!.visits){
+    for(const visit of visitPlan(p.id).visits){
       const cap=capacities.get(visit.resourceId)!,occ=byRes.get(visit.resourceId);
       const w=window(t,visit,0),lane=findFreeLane(occ,cap,w);
       if(lane===undefined){
@@ -561,7 +611,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     if(s.checksum!==expected)fail('STALE_MOVEMENT_SNAPSHOT');
     requireReservationBoundary(s);
     if(pattern.earliestSimS<s.simTimeS)fail('timetable starts in the past');
-    const visits=visitsByPlan.get(getPlan(identity.planId).id)!.visits.length;
+    const visits=visitPlan(getPlan(identity.planId).id).visits.length;
     // Bound total allocator work as well as the candidate count. A long route
     // can resume from the next unprobed slot rather than block the runtime.
     const maxProbes=Math.min(pattern.maxProbes,Math.max(1,Math.floor(100000/Math.max(1,visits))));
@@ -622,7 +672,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const occupied=reservations.flatMap(w=>{
       if(w.start>s.simTimeS)return [];
       const t=byTrip.get(w.tripId)!;
-      const visit=visitsByPlan.get(t.planId)!.byPhase[t.phaseIndex];
+      const visit=visitPlan(t.planId).byPhase[t.phaseIndex];
       return visit?.members[0]===w.phaseIndex?[{...w,phaseIndex:t.phaseIndex}]:[];
     });
     return freeze({simTimeS:s.simTimeS,trips,reservations,occupied});
@@ -665,5 +715,5 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     }
   }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,preciseWheelWork,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,previewTimetableReservation,reserveTimetabled,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
+  return Object.freeze({workerRecipe,scenarioSha256,preciseWheelWork,payloadPlan,inspectPlan:getPlan,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,previewTimetableReservation,reserveTimetabled,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
 }
