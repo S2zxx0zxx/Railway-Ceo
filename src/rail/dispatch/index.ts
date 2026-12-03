@@ -17,7 +17,7 @@ import { decodeDispatchPricing, selectDispatchPricing, validateDispatchPricing, 
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeFreightLoad, freightPayloadLimitKg } from '../economy/freight-payload';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, decodeDieselBsfcPolicy, prepareBoundDieselModel, boundDieselRequirements, decodeContinuousElectricPolicy, prepareBoundElectricModel, boundElectricRequirements, type EnergyBook } from '../economy/energy';
-import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
+import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, selectRestedOperatingCrew, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
@@ -132,9 +132,15 @@ const boundEnergyConfig=(v:unknown,p='bound energy policy'):ReturnType<typeof le
 const actualSettlementShape={partialDelivery:enumeration(['reached-stations']),energyPlans:distinct(list(boundEnergyConfig,0,10000),x=>x.templateId)};
 const legacyActualSettlement=object(actualSettlementShape);
 export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
-const lockedActualSettlement=object({...actualSettlementShape,passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])});
-const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{passengerRefunds?:typeof LOCKED_PAID_REFUNDS}=>
-  Object.hasOwn(record(v,p),'passengerRefunds')?lockedActualSettlement(v,p):legacyActualSettlement(v,p);
+const refundSettlementFields={passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])};
+const crewSettlementFields={crewRestS:positive};
+const lockedActualSettlement=object({...actualSettlementShape,...refundSettlementFields});
+const crewActualSettlement=object({...actualSettlementShape,...crewSettlementFields});
+const combinedActualSettlement=object({...actualSettlementShape,...refundSettlementFields,...crewSettlementFields});
+const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number}=>{
+  const raw=record(v,p),refund=Object.hasOwn(raw,'passengerRefunds'),crew=Object.hasOwn(raw,'crewRestS');
+  return refund?(crew?combinedActualSettlement(v,p):lockedActualSettlement(v,p)):(crew?crewActualSettlement(v,p):legacyActualSettlement(v,p));
+};
 const legacyLifecycle=object(lifecycleShape),extendedLifecycle=object({...lifecycleShape,actualSettlement});
 type Life=ReturnType<typeof legacyLifecycle>&{actualSettlement?:ReturnType<typeof actualSettlement>};
 const lifecycleConfig=(v:unknown):Life=>Object.hasOwn(record(v,'lifecycle'),'actualSettlement')?extendedLifecycle(v):legacyLifecycle(v);
@@ -316,6 +322,11 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(!pool.length)return undefined;
     return {trainId,employeeIds:[pool[(life.crew.length+idxTrain)%pool.length]]};
   };
+  const crewForReceipt=(s:Pick<DispatchState,'operations'|'extraTrains'>,r:DispatchReceipt)=>{
+    if(!s.operations.policy.workforce?.crewRestS)return crewOf(s,r.trainId);
+    const duty=findOperatingDuty(catalog,s.operations,r.tripId)??fail('missing locked crew duty');
+    return {trainId:r.trainId,employeeIds:duty.members.map(x=>x.employeeId)};
+  };
   const terminalPolicyMap=life?new Map(life.templates.map(t=>[t.templateId,t])):null;
   const calibratedEnergyMap=life?.actualSettlement?new Map(life.actualSettlement.energyPlans.map(x=>[x.templateId,x])):null;
   const trustedStates=new WeakMap<object,StateIndex>();
@@ -337,7 +348,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(!cTrip.has(r.tripId)){
         active.set(r.tripId,r);
         if(crewByTrain){
-          const crew=s?crewOf(s,r.trainId):crewByTrain.get(r.trainId),p=plan(r.templateId);
+          const crew=s?crewForReceipt(s,r):crewByTrain.get(r.trainId),p=plan(r.templateId);
           if(crew){
             const end=checkedAdd(r.atSimS,p.movement.durationS);
             for(const empId of crew.employeeIds){
@@ -413,7 +424,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       receiptByTrain=receiptByTrain.set(r.trainId,r);
       activeReceiptsByTrip=activeReceiptsByTrip.set(r.tripId,r);
       if(crewByTrain){
-        const crew=crewOf(prev,r.trainId);
+        const crew=crewForReceipt({...prev,operations:patch.operations??prev.operations},r);
         if(crew){
           const end=checkedAdd(r.atSimS,plan(r.templateId).movement.durationS);
           const slot={tripId:r.tripId,atSimS:r.atSimS,endSimS:end};
@@ -433,7 +444,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const orig=activeReceiptsByTrip.get(c.tripId);
       activeReceiptsByTrip=activeReceiptsByTrip.del(c.tripId);
       if(orig&&crewByTrain){
-        const crew=crewOf(prev,orig.trainId);
+        const crew=crewForReceipt(prev,orig);
         if(crew){
           for(const empId of crew.employeeIds){
             const cur=activeCrew.get(empId);
@@ -755,7 +766,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(a.pending.assets||a.pending.operations||a.pending.incentives||a.pending.energyLots.length||a.pending.energyReservations.length||a.pending.trips.length)fail('unreconciled accounting sources');
     if(!hasAccountingAsset(s.accounting,trainId))fail('train asset not booked');
     if(life){
-      const crew=crewOf(s,trainId)??fail('missing explicit train crew assignment');
+      const crew=opportunityCrew(s,trainId,at,checkedAdd(at,p.movement.durationS));
       const tp=terminalPolicy(p.settings.id),op=s.operations.policy;
       if(!op.workforce&&crew.employeeIds.some(x=>!op.crew.some(c=>c.employeeId===x)))fail('unknown crew member');
       if(p.route.steps.some((x,i)=>!op.trackRates.some(r=>r.regionId===graph.regionId&&r.trackClass===tp.trackClasses[i])))fail('missing configured track rate');
@@ -791,9 +802,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(idleS)fail('unbound terminal idle evidence');
     return {outcome:outcome==='settled'?'completed':'cancelled',segments};
   }
+  function opportunityCrew(s:DispatchState,trainId:string,start:number,end:number){
+    return s.operations.policy.workforce?.crewRestS?
+      {trainId,employeeIds:selectRestedOperatingCrew(catalog,s.operations,trainId,start,end)}:
+      crewOf(s,trainId)??fail('missing explicit train crew assignment');
+  }
   function dutyCandidate(s:DispatchState,p:ReturnType<typeof plan>,tripId:string,trainId:string,at:number){
     if(!s.operations.policy.workforce)return s.operations;
-    const crew=crewOf(s,trainId)??fail('missing dynamic crew assignment');
+    const crew=opportunityCrew(s,trainId,at,checkedAdd(at,p.movement.durationS));
     return applyOperatingEvent(catalog,s.operations,{expectedRevision:s.operations.revision,event:{type:'assign-duty',tripId,trainId,atSimS:at,startSimS:at,endSimS:checkedAdd(at,p.movement.durationS),members:crew.employeeIds.map((employeeId,i)=>({employeeId,shiftId:tripId+':crew:'+i}))}});
   }
   function demandCohort(source:DemandBook,bucketId:string,at:number){
@@ -812,7 +828,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
    */
   async function scientificQuoteCost(s:DispatchState,p:ReturnType<typeof plan>,planEnergy:TripEnergyPlan,operations:DispatchState['operations'],at:number,tripId:string,trainId:string){
     const policy=terminalPolicy(p.settings.id),duration=p.movement.durationS,end=checkedAdd(at,duration);
-    const crew=crewOf(s,trainId)??fail('missing crew for scientific cost quote');
+    const assigned=operations.policy.workforce?findOperatingDuty(catalog,operations,tripId)??fail('missing projected duty'):undefined;
+    const crew=assigned?{employeeIds:assigned.members.map(x=>x.employeeId)}:crewOf(s,trainId)??fail('missing crew for scientific cost quote');
     const ops=applyOperatingEvent(catalog,operations,{expectedRevision:operations.revision,event:{type:'trip',trip:{
       tripId,trainId,departureSimS:at,arrivalSimS:end,settledAtSimS:end,stopIds:p.route.route.stopIds,distanceM:p.movement.distanceM,
       segments:p.route.steps.map((e,i)=>({edgeId:e.edgeId,regionId:graph.regionId,trackClass:policy.trackClasses[i],distanceM:e.distanceM})),
@@ -1174,7 +1191,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(distance===0&&operations.policy.workforce)operations=applyOperatingEvent(catalog,operations,{expectedRevision:operations.revision,event:{type:'cancel-duty',tripId:q.tripId,atSimS:at}});
     if(distance>0){
       const segments=p.route.steps.slice(0,completed.length).map((x,i)=>({edgeId:x.edgeId,regionId:graph.regionId,trackClass:tp.trackClasses[i],distanceM:x.distanceM}));
-      const crew=crewOf(s,r.trainId)??fail('missing crew assignment');
+      const crew=crewForReceipt(s,r)??fail('missing crew assignment');
       const terminals=tp.terminals.filter(x=>q.outcome==='settled'||x.stopIndex<=stopIndex&&x.activity!=='arrival');
       operations=applyOperatingEvent(catalog,operations,{expectedRevision:operations.revision,event:{type:'trip',trip:{tripId:q.tripId,trainId:r.trainId,departureSimS:r.atSimS,arrivalSimS:actualAt,settledAtSimS:at,stopIds:p.route.route.stopIds,distanceM:distance,segments,terminals,shifts:crew.employeeIds.map((employeeId,i)=>({shiftId:q.tripId+':crew:'+i,employeeId,startSimS:r.atSimS,endSimS:actualAt})),loadFactorBps:tp.loadFactorBps}}});
     }
@@ -1378,6 +1395,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(input!==null&&typeof input==='object'&&verifiedSnapshots.has(input))return input as Snapshot;
     const s=await scheduler.restore(input),b=s.state,idx=getIdx(b);
     if(verifiedSnapshots.has(s))return s;
+    if(b.operations.policy.workforce?.crewRestS!==life?.actualSettlement?.crewRestS)fail('crew rest policy differs from authoritative lifecycle');
     if(recurringPassenger){
       for(const [id,total] of passengerAnchors){
         const {kind,bucket}=findDemandBucket(b.demand,id)??fail('missing opening gravity passenger anchor');

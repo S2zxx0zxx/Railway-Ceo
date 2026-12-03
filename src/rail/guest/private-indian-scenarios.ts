@@ -34,6 +34,7 @@ export type IndianHubId = 's-hwh' | 's-ndls' | 's-csmt' | 's-sbc';
 export type IndianStarterModelId = 'rc-dp-01' | 'rc-ep-01';
 export type IndianDifficulty = 'easy' | 'realism';
 export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
+export const PRIVATE_CREW_REST_REVISION='rested-crew-v1' as const;
 export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
 
 export interface IndianScenarioChoice {
@@ -53,6 +54,7 @@ export interface IndianScenarioChoice {
   tractionRevision?: typeof PRIVATE_TRACTION_REVISION;
   farePolicyRevision?: PrivateFarePolicyRevision;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
+  crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 
@@ -130,6 +132,7 @@ const RETURN_FREIGHT_SPECS: readonly CorridorTemplateSpec[] = [
 export async function createIndianPlayableScenario(choice: IndianScenarioChoice, options: { qaDatabaseName?: string; privatePlayDatabaseName?: string; allowPrivateMap?: boolean } = {}) {
   const seed = choice.seed ?? 20261130;
   const isEasy = choice.difficulty === 'easy';
+  const crewRestS=choice.crewRestRevision===PRIVATE_CREW_REST_REVISION?(isEasy?900:1800):undefined;
   const { offlinePolicy, operationsTiming } = privateRuntimePolicyV1(isEasy ? 'easy' : 'realism');
   const companyId = 'in-' + choice.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'railway-ceo';
   const { catalog } = await prepareFictionalIndianCatalog();
@@ -505,6 +508,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       payrollPeriodS: operationsTiming.payrollPeriodS,
       wearRules,
       workforce: {
+        ...(crewRestS===undefined?{}:{crewRestS}),
         roles: [
           { roleId: 'ops-coordinator', kind: 'staff', minorPerPeriod: isEasy ? '18000000' : '28000000', regularDutyS: 0, maxDutyS: 0, overtimeFactorBps: 10000 },
           { roleId: 'loco-pilot', kind: 'crew', minorPerPeriod: '0', regularDutyS: 14400, maxDutyS: 86400, overtimeFactorBps: 12500 },
@@ -797,7 +801,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifecycle = {
     schemaVersion: 1,
     templates: lifeTemplates,
-    ...(preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{actualSettlement:{partialDelivery:'reached-stations',...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
+    ...(preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined?{actualSettlement:{partialDelivery:'reached-stations',...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 

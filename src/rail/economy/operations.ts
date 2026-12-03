@@ -37,7 +37,10 @@ const wearRule=object({modelId:id,maintenanceIntervalM:positiveM,agePeriodS:posi
 const roleTerms=object({roleId:id,kind:enumeration(['crew','staff']),minorPerPeriod:minor,regularDutyS:seconds,maxDutyS:seconds,overtimeFactorBps:factor});
 const roleRequirement=object({roleId:id,count:(v,p)=>integer(v,p,1,1000)});
 const staffing=object({modelId:id,roles:distinct(list(roleRequirement,1,1000),x=>x.roleId)});
-const workforcePolicy=object({roles:distinct(list(roleTerms,1,1000),r=>r.roleId),staffing:distinct(list(staffing,1,10000),r=>r.modelId)});
+const workforceShape={roles:distinct(list(roleTerms,1,1000),r=>r.roleId),staffing:distinct(list(staffing,1,10000),r=>r.modelId)};
+const legacyWorkforce=object(workforceShape),restedWorkforce=object({...workforceShape,crewRestS:positiveS});
+const workforcePolicy=(v:unknown,p='workforce'):Decoded<typeof legacyWorkforce>&{crewRestS?:number}=>
+ Object.hasOwn(record(v,p),'crewRestS')?restedWorkforce(v,p):legacyWorkforce(v,p);
 const policyShape={id,trackRates:distinct(list(trackRate,0,10000),x=>key(x.regionId,x.trackClass)),terminalRates:distinct(list(terminalRate,0,10000),x=>key(x.stationId,x.activity)),crewRates:distinct(list(crewRate,0,10000),x=>x.roleId),crew:distinct(list(crewMember,0,10000),x=>x.employeeId),staff:distinct(list(staffMember,0,10000),x=>x.employeeId),payrollOriginSimS:seconds,payrollPeriodS:positiveS,wearRules:distinct(list(wearRule,1,10000),x=>x.modelId)};
 const depotRule=object({depotId:id,slots:(v,p)=>integer(v,p,1,1000),modelIds:distinct(list(id,1,10000),x=>x),feeMinor:minor});
 const resaleRule=refine(object({modelId:id,minProceedsMinor:minor,maxProceedsMinor:minor}),x=>BigInt(x.minProceedsMinor)<=BigInt(x.maxProceedsMinor),'resale bounds inverted');
@@ -425,6 +428,11 @@ function cloneTrainRuntime(tr:TrainRuntime):TrainRuntime{
     ...(tr.configEvent?{configEvent:tr.configEvent}:{}),
   };
 }
+function conflictsWithRest(start:number,end:number,otherStart:number,otherEnd:number,rest:number){
+ // Differences avoid overflowing the supported time domain when applying
+ // rest to a last duty near the upper bound of the simulation clock.
+ return start-otherEnd<rest&&otherStart-end<rest;
+}
 function stepDelta(node:OpNode,e:Event):Omit<OpDelta,'parent'>{
   const ctx=getStaticCtx(node),p=ctx.policy,wf=ctx.wf,roles=ctx.roles,staffingByModel=ctx.staffingByModel,lifecycle=ctx.lifecycle,depots=ctx.depots,resaleRules=ctx.resaleRules,rules=ctx.rules,crew=ctx.crew,rates=ctx.rates;
   const at=e.type==='trip'?e.trip.settledAtSimS:e.type==='overhead'?e.period.settledAtSimS:e.atSimS;
@@ -456,6 +464,12 @@ function stepDelta(node:OpNode,e:Event):Omit<OpDelta,'parent'>{
       for(const m of e.members){
         const x=lookupOpEmployee(node,m.employeeId)??fail('unknown duty employee'),r=roles.get(x.roleId)!;
         if(x.firedAtSimS!==null||r.kind!=='crew'||x.hiredAtSimS>e.startSimS||e.endSimS-e.startSimS>r.maxDutyS)fail('invalid crew duty employment or duration');
+        if(wf?.crewRestS){
+          const rest=wf.crewRestS;
+          if(collectEmployeeShifts(node,m.employeeId).some(x=>conflictsWithRest(e.startSimS,e.endSimS,x.start,x.end,rest))||
+            collectActiveDuties(node).some(x=>x.members.some(c=>c.employeeId===m.employeeId)&&conflictsWithRest(e.startSimS,e.endSimS,x.startSimS,x.endSimS,rest)))
+            fail('crew rest window conflicts with duty');
+        }
         if(hasInOpSet(node,s=>s.dutyShiftIds,x=>x.dutyShiftIdsAdd,m.shiftId)||hasInOpSet(node,s=>s.shiftIds,x=>x.shiftIdsAdd,m.shiftId))fail('duplicate duty shift ID');
         addDutyShiftIds.push(m.shiftId);counts.set(x.roleId,(counts.get(x.roleId)??0)+1);
       }
@@ -851,6 +865,30 @@ export function findOperatingMaintenance(catalog:RollingStockCatalog,input:unkno
 }
 export function findOperatingDuty(catalog:RollingStockCatalog,input:unknown,tripId:string){
   return lookupOpDuty(readOperatingNode(catalog,input),tripId);
+}
+// Production dispatcher uses the same eligibility rule that the operating
+// reducer independently rechecks. Prefer the employee rested longest, then
+// stable ID; use recorded worked intervals, not wall-clock timestamps.
+export function selectRestedOperatingCrew(catalog:RollingStockCatalog,input:unknown,trainId:string,start:number,end:number){
+ const node=readOperatingNode(catalog,input),ctx=getStaticCtx(node),rest=ctx.wf?.crewRestS??0;
+ const train=lookupOpTrain(node,trainId)??fail('unknown owned train');
+ const requirement=ctx.staffingByModel.get(train.opening.train.modelId)??fail('missing model staffing');
+ const duties=collectActiveDuties(node),roster=buildOperatingView(node).workforce?.employees??[];
+ const result:string[]=[];
+ for(const {roleId,count} of requirement){
+  const role=ctx.roles.get(roleId)??fail('unknown crew role');
+  if(end<=start||end-start>role.maxDutyS)fail('crew duty duration exceeded');
+  const eligible=roster.flatMap(e=>{
+   if(e.roleId!==roleId||e.firedAtSimS!==null||e.hiredAtSimS>start||
+     duties.some(d=>d.members.some(m=>m.employeeId===e.employeeId)&&conflictsWithRest(start,end,d.startSimS,d.endSimS,rest)))return [];
+   const past=collectEmployeeShifts(node,e.employeeId);
+   if(past.some(x=>conflictsWithRest(start,end,x.start,x.end,rest)))return [];
+   return [{id:e.employeeId,last:past.reduce((latest,x)=>x.end<=start?Math.max(latest,x.end):latest,-1)}];
+  }).sort((a,b)=>a.last-b.last||order(a.id,b.id));
+  if(eligible.length<count)fail('no rested crew available');
+  result.push(...eligible.slice(0,count).map(e=>e.id));
+ }
+ return result.sort(order);
 }
 export function hasOperatingShiftOverlap(catalog:RollingStockCatalog,input:unknown,employeeIds:readonly string[],startSimS:number,endSimS:number):boolean{
   const node=readOperatingNode(catalog,input);

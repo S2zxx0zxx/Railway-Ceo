@@ -1,3 +1,4 @@
+import {PRIVATE_CREW_REST_REVISION} from '../src/rail/guest/private-indian-scenarios';
 import { LOCKED_PAID_REFUNDS } from '../src/rail/dispatch';
 import {NEW_PRIVATE_MARKET_CHOICE} from './market-start-policy';
 import {PRIVATE_TARIFF_FARE_POLICY_REVISION} from '../src/rail/guest/private-fare-policy';
@@ -10,6 +11,7 @@ export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  ...NEW_PRIVATE_MARKET_CHOICE,economyStart:'starter-v2',
  freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,
  freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,
+ crewRestRevision:PRIVATE_CREW_REST_REVISION,
  passengerRefundRevision:LOCKED_PAID_REFUNDS,
  farePolicyRevision:PRIVATE_TARIFF_FARE_POLICY_REVISION,passengerDemandRevision:PRIVATE_PASSENGER_DEMAND_REVISION,
 } as const);

@@ -10,7 +10,7 @@ import { initRailwayPwa } from '../src/rail/guest/pwa';
 import { hasRailwaySaveRecords } from '../src/rail/persistence';
 import { decodeArtManifest } from '../src/rail/catalog/artwork';
 import {
-  createIndianPlayableScenario, INDIAN_HUB_CHOICES, INDIAN_STARTER_CHOICES,
+  createIndianPlayableScenario, PRIVATE_CREW_REST_REVISION, INDIAN_HUB_CHOICES, INDIAN_STARTER_CHOICES,
   type IndianDifficulty, type IndianHubId, type IndianStarterModelId,
 } from '../src/rail/guest/private-indian-scenarios';
 import { isPrivateFreightLoadRevision, PRIVATE_SHARED_FREIGHT_LOAD_REVISION, PRIVATE_FREIGHT_COHORT_REVISION, PRIVATE_FREIGHT_RETURN_REVISION, type PrivateFreightLoadRevision } from '../src/rail/guest/private-freight-load-policy';
@@ -27,7 +27,7 @@ const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: PrivateFarePolicyRevision; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: typeof PRIVATE_TRACTION_REVISION; farePolicyRevision?: PrivateFarePolicyRevision; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -51,6 +51,7 @@ function loadChoice(): SavedChoice | null {
       (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
       (p.economyStart!==undefined && p.economyStart!=='starter-v2') ||
       (p.freightLoadRevision!==undefined && !isPrivateFreightLoadRevision(p.freightLoadRevision)) ||
+      (p.crewRestRevision!==undefined && p.crewRestRevision!==PRIVATE_CREW_REST_REVISION) ||
       (p.passengerRefundRevision!==undefined && p.passengerRefundRevision!==LOCKED_PAID_REFUNDS) ||
       (p.farePolicyRevision!==undefined && !isPrivateFarePolicyRevision(p.farePolicyRevision)) ||
       (p.passengerDemandRevision!==undefined && p.passengerDemandRevision!==PRIVATE_PASSENGER_DEMAND_REVISION) ||
@@ -58,7 +59,7 @@ function loadChoice(): SavedChoice | null {
       (p.freightCohortRevision!==undefined && p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION) ||
       (p.freightReturnRevision!==undefined && (p.freightReturnRevision!==PRIVATE_FREIGHT_RETURN_REVISION ||
         p.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION || p.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))) return null;
-    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision,passengerRefundRevision:p.passengerRefundRevision,passengerDemandRevision:p.passengerDemandRevision};
+    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision,passengerRefundRevision:p.passengerRefundRevision,crewRestRevision:p.crewRestRevision,passengerDemandRevision:p.passengerDemandRevision};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
