@@ -31,15 +31,26 @@ const syntheticPhysics={schemaVersion:1,classification:'CALIBRATED_GAME',edges:[
   powerW:15000,maximumTractiveEffortN:1300,maximumServiceBrakeN:900,davisA_N:75,davisB_NPerMps:35,
   davisC_NPerMpsSquared:4,curveResistanceN:5,gradientPermille:10,
 }]};
-type Options={physics?:boolean;continuous?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
+const bsfcEngine={schemaVersion:1,modelId:'engine',classification:'CALIBRATED_GAME',sourceSha256:'d'.repeat(64),
+ tractionEfficiencyBps:8000,auxiliaryShaftPowerW:0,ratedShaftPowerW:12500,densityMgPerMl:830,zeroShaftMode:'idle',dwellMode:'idle',
+ idleMassMgPerHour:3600000,bsfcCurve:[{loadBps:0,bsfcMgPerKWh:200000},{loadBps:10000,bsfcMgPerKWh:200000}]};
+type Options={bsfc?:boolean;bsfcOverrides?:Partial<typeof bsfcEngine>;tightEvent?:boolean;legacyShortTick?:boolean;sharedContinuous?:boolean;physics?:boolean;continuous?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
 async function fixture(o:Options={}){
- const catalog=await cat(),g=new RailGraph(o.multi?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b'),edge('bc','b','c')],[turn('ab','bc',5)]):pack({a:[0,0],b:[1,0]},[edge('ab','a','b')]));
- const stops=o.multi?['s-a','s-b','s-c']:['s-a','s-b'],destination=o.multi&&!o.earlyDelivery?'s-c':'s-b';
+ const shared=o.sharedContinuous===true;
+ const routeEdges=o.tightEvent?[edge('ab','a','b',1001),edge('bx','b','x',1),edge('xc','x','c',999)]:[edge('ab','a','b',1001),edge('bc','b','c')];
+ const catalog=await cat(),g=new RailGraph(shared&&o.tightEvent?pack({a:[0,0],b:[1,0],x:[2,0],c:[3,0]},routeEdges,[turn('ab','bx',0),turn('bx','xc',0)]):shared?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b',1001),edge('bc','b','c')],[turn('ab','bc',0)]):o.multi?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b'),edge('bc','b','c')],[turn('ab','bc',5)]):pack({a:[0,0],b:[1,0]},[edge('ab','a','b')]));
+ const stops=o.multi&&!shared?['s-a','s-b','s-c']:shared?['s-a','s-c']:['s-a','s-b'],destination=o.multi&&!o.earlyDelivery?'s-c':'s-b';
  const reference=catalog.reference('engine'),profile=catalog.profile(reference),pol=policy();
  const request={routeId:'route',graphSha256:g.graphSha256,trainProfileSha256:await profileHash(profile),policySha256:await policyHash(pol),profile,policy:pol,stopIds:stops,objective:'time',initialOperating:diesel,maxLabels:1000,maxWork:10000};
  const route=await findRoute(g,request);if(!route.ok)throw Error(route.reason);
  const roster=['t1','t2','t3'].map(trainId=>({trainId,catalogReference:reference,nodeId:'a'}));
- const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:[{edgeId:'ab',resourceId:'block'},...(o.multi?[{edgeId:'bc',resourceId:'block2'}]:[])],nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi?[20]:[],...(o.physics?{physics:o.continuous?{...syntheticPhysics,solver:'continuous-v1'}:syntheticPhysics}:{})}}],roster,{maxTrips:10,maxPending:20});
+ const edgeIds=route.steps.map(e=>e.edgeId);
+ const legacyPhysical=shared?{...syntheticPhysics,edges:edgeIds.map(edgeId=>({...syntheticPhysics.edges[0],edgeId}))}:syntheticPhysics;
+ const physical=o.bsfc?{...legacyPhysical,edges:edgeIds.map(edgeId=>({...syntheticPhysics.edges[0],edgeId,
+  adhesionBps:10000,poweredMassKg:1000,brakedMassKg:1000,consistMassKg:1000,powerW:100000,
+  maximumTractiveEffortN:1000,maximumServiceBrakeN:1000,davisA_N:0,davisB_NPerMps:0,
+  davisC_NPerMpsSquared:0,curveResistanceN:0,gradientPermille:0}))}:legacyPhysical;
+ const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:edgeIds.map((edgeId,i)=>({edgeId,resourceId:shared||i===0?'block':'block2'})),nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi&&!shared?[20]:[],...(o.physics?{physics:o.continuous?{...physical,solver:(o.tightEvent||o.bsfc)&&!o.legacyShortTick?'continuous-v2':'continuous-v1'}:physical}:{})}}],roster,{maxTrips:10,maxPending:20});
  const demand=createDemandBook([bucket('p','passenger',o.passengers??100),bucket('f','freight',100)].map(b=>({...b,bucket:{...b.bucket,destination:o.mixedDelivery&&b.kind==='passenger'?'s-b':destination}}))),revenue=createRevenueBook();
  const cap=[{unit:'mL',quantity:'1000'}],qty=o.energy??'300';
  let market:EnergyMarketBook|null=null,energy=createEnergyBook(cap);
@@ -60,8 +71,8 @@ async function fixture(o:Options={}){
   await apply({type:'maintenance',atSimS:0,jobId:'job'});
  }
  if(o.loan)await apply({type:'borrow',atSimS:0,loanId:'loan',principalMinor:'100',maturityS:o.loanMaturity??15,interestBps:o.interestBps??0});
- const config={schemaVersion:1,governance:gov(o.governance),templates:[{id:'service-template',movementPlanId:'move',serviceId:'svc',request,route,claims:[claim('p','passenger'),claim('f','freight')].map(c=>({...c,alightIndex:o.mixedDelivery&&c.bucketId==='p'?1:o.multi&&!o.earlyDelivery?2:1})),energyFactors:o.multi?[factor,factor]:[factor],expectedCostMinor:'300',reserveMinor:o.reserve??'500',quoteTtlS:o.ttl??30,delayRateMinorPerSecond:'2',delayCapMinor:'15',risks:[],...o.template}],maxPending:o.maxPending??20,maxQuotes:o.maxQuotes??20,maxReceipts:o.maxReceipts??20,maxBulk:o.maxBulk??5};
- const lifecycle={schemaVersion:1,templates:[{templateId:'service-template',trackClasses:o.multi?['main','main']:['main'],terminals:[{stopIndex:0,activity:'departure'},{stopIndex:stops.length-1,activity:'arrival'},...(o.multi?[{stopIndex:1,activity:'transit'}]:[])],loadFactorBps:10000,inspectionMode:o.inspection?'configured':'none',checkedBps:o.inspection?10000:0,collectedBps:o.inspection?10000:0,refunds:[{classId:'std',minorPerPaid:o.refund??'0'}],subsidyProgramId:o.subsidy?'grant':null}],crew:roster.map((r,i)=>({trainId:r.trainId,employeeIds:o.crew?[o.sharedCrew?'driver1':i===0?'driver1':'driver2']:[]})),...o.life,...(o.actual?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:o.bound?[{templateId:'service-template',calibrationId:'synthetic-c25',segments:(o.multi?['ab','bc']:['ab']).map(edgeId=>({edgeId,maxLoadFactorBps:10000,gradeFactorBps:10000,speedBands:[{maxSpeedKmh:72,speedFactorBps:10000}],maxRunningS:o.physics?1000:120,maxIdleS:30,idleQuantityPerHour:'0',auxQuantityPerHour:o.physics?'360':'0',maxRegenBps:0}))}]:[]}}:{})};
+ const config={schemaVersion:1,governance:gov(o.governance),templates:[{id:'service-template',movementPlanId:'move',serviceId:'svc',request,route,claims:[claim('p','passenger'),claim('f','freight')].map(c=>({...c,alightIndex:shared||o.mixedDelivery&&c.bucketId==='p'?1:o.multi&&!o.earlyDelivery?2:1})),energyFactors:edgeIds.map(()=>factor),expectedCostMinor:'300',reserveMinor:o.reserve??'500',quoteTtlS:o.ttl??30,delayRateMinorPerSecond:'2',delayCapMinor:'15',risks:[],...o.template}],maxPending:o.maxPending??20,maxQuotes:o.maxQuotes??20,maxReceipts:o.maxReceipts??20,maxBulk:o.maxBulk??5};
+ const lifecycle={schemaVersion:1,templates:[{templateId:'service-template',trackClasses:edgeIds.map(()=>'main'),terminals:[{stopIndex:0,activity:'departure'},{stopIndex:stops.length-1,activity:'arrival'},...(o.multi&&!shared?[{stopIndex:1,activity:'transit'}]:[])],loadFactorBps:10000,inspectionMode:o.inspection?'configured':'none',checkedBps:o.inspection?10000:0,collectedBps:o.inspection?10000:0,refunds:[{classId:'std',minorPerPaid:o.refund??'0'}],subsidyProgramId:o.subsidy?'grant':null}],crew:roster.map((r,i)=>({trainId:r.trainId,employeeIds:o.crew?[o.sharedCrew?'driver1':i===0?'driver1':'driver2']:[]})),...o.life,...(o.actual?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:o.bound?[{templateId:'service-template',calibrationId:'synthetic-c25',...(o.bsfc?{dieselBsfc:{...bsfcEngine,...o.bsfcOverrides}}:{}),segments:edgeIds.map(edgeId=>({edgeId,maxLoadFactorBps:10000,gradeFactorBps:10000,speedBands:[{maxSpeedKmh:72,speedFactorBps:10000}],maxRunningS:o.physics?1000:120,maxIdleS:30,idleQuantityPerHour:'0',auxQuantityPerHour:o.physics?'360':'0',maxRegenBps:0}))}]:[]}}:{})};
  const fleet=o.physics?{schemaVersion:1,bases:[{id:'base-a',companyId:'co',stationId:'s-a',capacity:3},{id:'base-b',companyId:'co',stationId:'s-b',capacity:3}],
   yards:[{id:'yard-a',baseId:'base-a',capacity:3},{id:'yard-b',baseId:'base-b',capacity:3}],anchors:[{baseId:'base-a',nodeId:'a'},{baseId:'base-b',nodeId:'b'}],
   opening:roster.map(r=>({trainId:r.trainId,yardId:null})),relocations:[],maxHistory:100}:undefined;
@@ -83,6 +94,172 @@ const settle=(a:Authority,tripId:string,commandId='finish')=>a.settle({commandId
 const cancel=(a:Authority,tripId:string,commandId='cancel')=>a.cancel({commandId,tripId},a.snapshot().checksum);
 
 describe('C25 actual station-delivery and energy lifecycle',()=>{
+ it('locks optimized passenger and freight prices into reservation, refund and settlement across restart',async()=>{
+  const response=(bucketId:string,baseUnits:number,price:string,ceiling:string,elasticity:number,marginalCostMinor:string)=>({
+   bucketId,baseUnits,referenceUnitPriceMinor:price,floorUnitPriceMinor:price,ceilingUnitPriceMinor:ceiling,referenceTimeS:110,
+   fareElasticityBps:elasticity,timeElasticityBps:0,serviceQualityBps:10000,seasonBps:10000,
+   minRatioBps:5000,maxRatioBps:30000,marginalCostMinor,
+  });
+  const option=(id:string,passenger:string,freight:string)=>({id,prices:[
+   {bucketId:'p',price:{kind:'passenger',policy:{...fare,baseMinor:passenger}}},
+   {bucketId:'f',price:{kind:'freight',rateMinorPerTonneKm:freight,serviceFactorBps:10000}},
+  ]});
+  const dynamicPricing={schemaVersion:1,provenance:'CALIBRATED_GAME',tripVariableCostMinor:'1000',
+   responses:[response('p',20,'100','200',-20000,'20'),response('f',10,'100000','180000',0,'1000')],
+   candidates:[option('base','100','100000'),option('both-high','200','180000'),option('mixed','100','180000')],
+  };
+  const {authority:a,runtime,catalog}=await fixture({actual:true,refund:'15',template:{dynamicPricing}});
+  const before=copy(a.snapshot()),o=await quote(a);
+  expect(o.quote.quote.expectedRevenueMinor).toBe('3800');
+  expect(a.snapshot()).toEqual(before);
+  const first=await dispatch(a),tripId=first.receipt.tripId;
+  const locked=first.snapshot.state.revenue.records[0].terms;
+  expect(locked.passengers).toMatchObject([{quantity:20,policy:{baseMinor:'100'}}]);
+  expect(locked.cargo).toMatchObject([{massKg:10,rateMinorPerTonneKm:'180000'}]);
+  expect(first.snapshot.state.demand.trips[0].claims.map(x=>x.allocated).sort()).toEqual([10,20]);
+  const restored=await runtime.open(copy(first.snapshot));
+  await advance(restored,110);
+  const result=await settle(restored,tripId);
+  expect(result.snapshot.state.revenue.records[0].closed!.totals).toMatchObject({
+   passengerGrossMinor:'2000',passengerRefundMinor:'300',cargoGrossMinor:'1800',netRevenueMinor:'3500',
+  });
+  const accounts=await financial(restored,catalog);
+  expect(accounts.revenueMinor).toBe('3800');
+  expect(accounts.balances).toContainEqual({accountId:'refund',debitBalanceMinor:'300'});
+  const replay=await runtime.open(copy(result.snapshot));
+  expect((await settle(replay,tripId)).replayed).toBe(true);
+  expect(replay.snapshot()).toEqual(result.snapshot);
+  await expect(fixture({actual:true,refund:'101',template:{dynamicPricing}})).rejects.toThrow('refund limit');
+  // Same route and price response, but four seats of outstanding demand:
+  // the high passenger fare still sells all four, changing the chosen mix.
+  const scarce=(await fixture({actual:true,passengers:4,refund:'15',template:{dynamicPricing}})).authority;
+  expect((await quote(scarce)).quote.quote.expectedRevenueMinor).toBe('2600');
+  const scarceReceipt=await dispatch(scarce);
+  expect(scarceReceipt.snapshot.state.revenue.records[0].terms.passengers).toMatchObject([{quantity:4,policy:{baseMinor:'200'}}]);
+ });
+
+ const dieselOptions={multi:true,physics:true,continuous:true,actual:true,bound:true,market:true,capacity:1,energy:'900',reserve:'1400',bsfc:true};
+ it.each([false,true])('settles scientific diesel mL through exact R23 reserve, market and replay (station cancellation=%s)',async cancelAtStation=>{
+  const {authority:a,runtime,movement,catalog}=await fixture(dieselOptions);
+  const at=cancelAtStation?120:245;
+  expect(movement.plans[0].durationS).toBe(245);
+  const quoted=await quote(a);
+  const reserved=quoted.quote.quote.energy;
+  expect(reserved.map(x=>({unit:x.unit,quantity:x.quantity}))).toEqual([{unit:'mL',quantity:'322'}]);
+  const id=(await dispatch(a)).receipt.tripId;
+  await advance(a,at);
+  const reopened=await runtime.open(copy(a.snapshot()));
+  const closed=cancelAtStation?await cancel(reopened,id):await settle(reopened,id);
+  const s=closed.snapshot.state;
+  // Per travelled 1 km edge: 50 kJ at the wheel, 62.5 kJ at the shaft,
+  // 3,472.222... mg at 200 g/kWh; plus 100 s at 1,000 mg/s.
+  // Station cancellation: one edge and 10 s dwell -> 137 mL;
+  // arrival: two edges and 25 s dwell/turn -> 280 mL. One ceiling.
+  const ml=cancelAtStation?'137':'280';
+  const closes=s.energy.events.filter(x=>x.type==='close'&&x.reservationId===id);
+  expect(closes).toHaveLength(1);
+  expect(closes[0]).toMatchObject({outcome:'consumed',actual:[{unit:'mL',quantity:ml}]});
+  expect(s.closures[0]).toMatchObject({distanceM:cancelAtStation?1000:2000});
+  expect(inspectEnergyMarket(s.market).energy).toEqual(s.energy);
+  const book=inspectEnergyBook(s.energy);
+  expect(book.inventory[0].available).toBe(String(900-Number(ml)));
+  expect(book.reservations[0].closed?.totalCostMinor).toBe(String(2*Number(ml)));
+  const accounts=await financial(reopened,catalog);
+  expect(accounts.liquidityView.reservedCashMinor).toBe('0');
+  expect(accounts.journal.find(j=>j.commandId===s.closures[0].accountingCommandId)?.postings).toEqual(expect.arrayContaining([
+   expect.objectContaining({accountId:'energy-expense',debitMinor:String(2*Number(ml))}),
+   expect.objectContaining({accountId:'energy-inventory',creditMinor:String(2*Number(ml))}),
+  ]));
+  const final=await runtime.open(copy(closed.snapshot));
+  expect((cancelAtStation?await cancel(final,id):await settle(final,id)).replayed).toBe(true);
+  expect(final.snapshot()).toEqual(closed.snapshot);
+ });
+ it('books fuel for a whole physical subsecond crossing whose scheduler interval is zero',async()=>{
+  const {authority:a,runtime,movement}=await fixture({...dieselOptions,sharedContinuous:true,tightEvent:true});
+  const [first,tiny,last]=movement.plans[0].phases;
+  expect(tiny).toMatchObject({edgeId:'bx',distanceM:1,startS:first.endS,endS:first.endS});
+  const id=await start(a);
+  await advance(a,tiny.endS);
+  const after=await runtime.open(copy(a.snapshot()));
+  expect((await after.inspectJourney(id)).phases.find(p=>p.edgeId==='bx')).toMatchObject({complete:true,runningUs:tiny.runningUs});
+  await advance(after,last.endS);
+  const {snapshot:{state}}=await settle(after,id);
+  // 200.1 idle/coasting seconds plus 3,472.22 mg traction gives 246 mL.
+  expect(state.energy.events.find(e=>e.type==='close'&&e.reservationId===id)).toMatchObject({actual:[{unit:'mL',quantity:'246'}]});
+ });
+ it('refuses unsuited locomotive, insufficient calibrated power and rounded-time fallback', async()=>{
+  await expect(fixture({...dieselOptions,bsfcOverrides:{modelId:'another'}})).rejects.toThrow('bound diesel');
+  await expect(fixture({...dieselOptions,bsfcOverrides:{ratedShaftPowerW:12499}})).rejects.toThrow('outside calibrated');
+  await expect(fixture({...dieselOptions,legacyShortTick:true})).rejects.toThrow('continuous-v2');
+ });
+
+ it('keeps a subsecond edge in the scheduler and energy posting across replay',async()=>{
+  const options={multi:true,sharedContinuous:true,tightEvent:true,physics:true,continuous:true,actual:true,bound:true,market:true,capacity:1,energy:'900',reserve:'1400'};
+  await expect(fixture({...options,legacyShortTick:true})).rejects.toThrow('requires finer event resolution');
+  const {authority:a,runtime,movement}=await fixture(options);
+  const phases=movement.plans[0].phases,[first,tiny,last]=phases;
+  expect(tiny.distanceM).toBe(1);
+  expect(tiny.startS).toBe(tiny.endS);
+  expect(tiny.runningUs).toBeGreaterThan(0);
+  expect(tiny.runningUs).toBeLessThan(1_000_000);
+  const id=await start(a),opening=copy(a.snapshot());
+  // Deliberately interrupt with one same-tick movement event still due.
+  let current=(await advance(a,tiny.startS,1)).snapshot;
+  for(let retry=0;retry<10&&current.simTimeS<tiny.startS;retry++){
+    current=(await advance(a,tiny.startS,1)).snapshot;
+  }
+  expect(current.simTimeS).toBe(tiny.startS);
+  expect(current.pendingEvents.some(e=>e.kind==='movement.phase'&&e.simTimeS===tiny.startS)).toBe(true);
+  const resumed=await runtime.open(copy(current));
+  await expect(settle(resumed,id)).rejects.toThrow('process due events');
+  await advance(resumed,tiny.startS);
+  const journey=await resumed.inspectJourney(id);
+  expect(journey.phases.find(p=>p.edgeId==='bx')).toMatchObject({complete:true,distanceM:1,elapsedS:0,runningUs:tiny.runningUs});
+  expect(journey.distanceM).toBeGreaterThanOrEqual(first.distanceM+tiny.distanceM);
+  await expect(settle(resumed,id)).rejects.toThrow();
+  await advance(resumed,last.endS);
+  const closed=await settle(resumed,id),s=closed.snapshot.state;
+  const direct=await runtime.open(opening);
+  await advance(direct,last.endS);
+  expect((await settle(direct,id)).snapshot.state).toEqual(s);
+  const actual=s.energy.events.filter(e=>e.type==='close'&&e.reservationId===id);
+  // Explicit fixture rate, integer mL per edge after its exact-time auxiliary draw.
+  const ml=phases.reduce((n,p)=>n+Math.ceil(60*p.distanceM/1000)+Math.ceil(p.runningUs!/10_000_000),0);
+  expect(actual).toHaveLength(1);
+  expect(actual[0]).toMatchObject({outcome:'consumed',actual:[{unit:'mL',quantity:String(ml)}]});
+  expect(s.closures[0]).toMatchObject({arrivalSimS:last.endS,distanceM:2001});
+  const reopened=await runtime.open(copy(closed.snapshot));
+  expect((await settle(reopened,id)).replayed).toBe(true);
+  expect(reopened.snapshot()).toEqual(closed.snapshot);
+ });
+ it('dispatches, reopens and settles a continuous route occupying one shared block exactly once',async()=>{
+  const {authority:a,runtime,movement,catalog}=await fixture({multi:true,sharedContinuous:true,physics:true,continuous:true,actual:true,bound:true,market:true,capacity:1,energy:'900',reserve:'1000'});
+  const [first,second]=movement.plans[0].phases;
+  expect(second.occupyStartS).toBeLessThan(first.endS);
+  const id=await start(a);
+  await advance(a,second.startS);
+  const resumed=await runtime.open(copy(a.snapshot()));
+  const view=await resumed.inspectMovement();
+  expect(view.occupied).toEqual([{tripId:id,resourceId:'block',lane:0,start:0,end:second.endS,phaseIndex:1}]);
+  expect(view.trips[0]).toMatchObject({edgeId:'bc',status:'RUNNING'});
+  expect(await resumed.previewDispatchReservation({quoteId:'q2',trainId:'t2',templateId:'service-template'},resumed.snapshot().checksum)).toMatchObject({available:false});
+  await expect(settle(resumed,id)).rejects.toThrow();
+  await advance(resumed,second.endS);
+  const result=await settle(resumed,id),s=result.snapshot.state;
+  expect(s.closures).toHaveLength(1);
+  expect(s.closures[0]).toMatchObject({distanceM:2001,arrivalSimS:second.endS});
+  const fuelCloses=s.energy.events.filter(e=>e.type==='close'&&e.reservationId===id);
+  expect(fuelCloses).toHaveLength(1);
+  // Existing synthetic calibration: 60 mL/km plus 360 mL/hour auxiliary,
+  // with the current per-segment rounding and no extra physical energy input.
+  const expectedMl=121+Math.ceil(first.endS/10)+Math.ceil((second.endS-second.startS)/10);
+  expect(fuelCloses[0]).toMatchObject({outcome:'consumed',actual:[{unit:'mL',quantity:String(expectedMl)}]});
+  expect(inspectEnergyMarket(s.market).energy).toEqual(s.energy);
+  expect((await financial(resumed,catalog)).liquidityView.reservedCashMinor).toBe('0');
+  const reopened=await runtime.open(copy(result.snapshot));
+  expect((await settle(reopened,id)).replayed).toBe(true);
+  expect(reopened.snapshot()).toEqual(result.snapshot);
+ });
  it.each([false,true])('settles a synthetic physics-constrained journey after reopening (continuous=%s)',async(continuous)=>{
   const {authority:a,runtime,movement,catalog}=await fixture({actual:true,bound:true,market:true,physics:true,continuous});
   const duration=movement.plans[0].durationS;
@@ -116,4 +293,32 @@ describe('C25 actual station-delivery and energy lifecycle',()=>{
  it('mid-edge abort or missing partial refund approval leaves every source unchanged',async()=>{const {authority:a}=await fixture({multi:true,mixedDelivery:true,actual:true,refund:'10'}),id=await start(a);await advance(a,30);let before=JSON.stringify(a.snapshot());await expect(cancel(a,id)).rejects.toThrow('safe station');unchanged(a,before);await advance(a,120);before=JSON.stringify(a.snapshot());await expect(cancel(a,id)).rejects.toThrow('partial refund');unchanged(a,before);});
  it('partial closure with no reached claims stays released and never earns phantom revenue',async()=>{const {authority:a,catalog}=await fixture({multi:true,actual:true}),id=await start(a);await advance(a,120);await cancel(a,id);expect(a.snapshot().state.demand.trips[0].status).toBe('released');expect((await financial(a,catalog)).revenueMinor).toBe('0');});
  it('bound predeparture cancellation releases reservation with no consumption',async()=>{const {authority:a}=await fixture({actual:true,bound:true}),id=await start(a);await cancel(a,id);expect(inspectEnergyBook(a.snapshot().state.energy).reservations[0].closed?.outcome).toBe('released');});
+});
+
+describe('RC19 volume-constrained freight through authoritative dispatch',()=>{
+ const load={schemaVersion:1,commodityId:'synthetic-light-cargo',usableVolumeL:49,bulkDensityGPerM3:100000,evidence:{classification:'CALIBRATED_GAME',sourceSha256:'7'.repeat(64)}};
+ it('reserves and settles only the volume-limited kg without altering passenger allocation',async()=>{
+  const baseline=await fixture(),capped=await fixture({template:{freightLoad:load}}),a=capped.authority;
+  expect(capped.runtime.configurationSha256).not.toBe(baseline.runtime.configurationSha256);
+  expect((await quote(baseline.authority)).quote.quote.expectedRevenueMinor).toBe('3000');
+  expect((await quote(a)).quote.quote.expectedRevenueMinor).toBe('2400');
+  const depart=await dispatch(a),id=depart.receipt.tripId;
+  expect(depart.snapshot.state.demand.trips[0]).toMatchObject({capacitySeats:20,cargoCapacityKg:4});
+  expect(depart.snapshot.state.demand.trips[0].claims.map(c=>[c.bucketId,c.allocated])).toEqual([['f',4],['p',20]]);
+  expect(depart.snapshot.state.revenue.records[0].terms.cargo[0]).toMatchObject({massKg:4});
+  await expect(baseline.runtime.open(copy(depart.snapshot))).rejects.toThrow();
+  const workerSide=await prepareDispatch(capped.g,capped.catalog,capped.movement,copy(capped.runtime.workerRecipe.config),copy(capped.runtime.workerRecipe.lifecycle));
+  expect(workerSide.configurationSha256).toBe(capped.runtime.configurationSha256);
+  const resumed=await workerSide.open(copy(depart.snapshot));
+  await advance(resumed,capped.movement.plans[0].durationS);
+  const closed=await settle(resumed,id);
+  expect(closed.snapshot.state.demand.buckets.find(b=>b.bucket.id==='f')?.bucket).toMatchObject({total:100,available:96,reserved:0,served:4});
+  expect(closed.snapshot.state.revenue.records[0].closed?.totals).toMatchObject({passengerGrossMinor:'2000',cargoGrossMinor:'400'});
+  expect((await financial(resumed,capped.catalog)).revenueMinor).toBe('2400');
+  expect((await settle(resumed,id)).replayed).toBe(true);
+ });
+ it('rejects opt-in cargo evidence with no freight claim or invalid density',async()=>{
+  await expect(fixture({template:{freightLoad:load,claims:[claim('p','passenger')]}})).rejects.toThrow('freight claims');
+  await expect(fixture({template:{freightLoad:{...load,bulkDensityGPerM3:0}}})).rejects.toThrow('bulkDensityGPerM3');
+ });
 });

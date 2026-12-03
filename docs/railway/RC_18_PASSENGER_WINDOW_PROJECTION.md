@@ -1,0 +1,7 @@
+# RC-18: live passenger availability shares the booking interval
+
+Basis: `2a715b2b93d5dc3169c34e317be4d4e8e7b79d2e`. The private Fleet and Route/Ticket views use `inspectManagement().passengerDemand`, but that mattered independently of the real booking guard: a configured OD bucket remained visible at its unreserved count before its start and after its end, when a quote was already rejected. A disposable private V6 runtime fixture reproduced 240,000 before opening and 240,000 at expiry for an otherwise unchanged Mumbai template. The 10–60 simulation-second interval is synthetic, not a new production assumption.
+
+Use one half-open predicate `start <= scheduler time < end` for booking admission and for each passenger bucket's share of the read-only availability display. The associated accounting and demand balances are unchanged; expired stock is not replenished or reset and historical reservations remain valid. This does not convert the count into a prediction or a number of tickets guaranteed to book. No other UI fields, worker recipes, fare/term coefficients or authenticated save formats change.
+
+The existing worker reconstruction, ticket gateway, restored snapshots and 24 original startup configurations are covered by focused tests. Existing C12 and R21 source policies retain bounded seasonal replenishment and elasticity, but private V6 still uses its finite configured OD buckets. No claim of new private recurring demand, approved calibration, or complete RC-18 acceptance.

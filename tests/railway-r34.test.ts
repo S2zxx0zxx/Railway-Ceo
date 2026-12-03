@@ -114,3 +114,25 @@ describe('R34 aggregate authority, versioned policy and recovery',()=>{
  it('missing receipt, missing pending phase and edited balance reject restoration',async()=>{const {authority:a,runtime}=await fixture();await quote(a);await dispatch(a);const s=a.snapshot();await expect(runtime.open({...s,pendingEvents:[]})).rejects.toThrow();const t=copy(s);t.state.receipts=[];await expect(runtime.open(t)).rejects.toThrow();const u=copy(s);u.state.accounting.openingCashMinor='999999';await expect(runtime.open(u)).rejects.toThrow();});
  it('same commands and clock produce identical aggregate replay hashes',async()=>{const x=await fixture(),y=await fixture();for(const a of [x.authority,y.authority]){await quote(a);await dispatch(a);}await x.authority.advance(200,20,x.authority.snapshot().checksum);await y.authority.advance(50,20,y.authority.snapshot().checksum);await y.authority.advance(200,20,y.authority.snapshot().checksum);expect(x.authority.snapshot()).toEqual(y.authority.snapshot());});
 });
+
+describe('RC14 aggregate dispatch capacity preview',()=>{
+ it('uses the current journal-free movement state, is CAS guarded, and agrees with real dispatch',async()=>{
+  const {authority:a}=await fixture({capacity:1});
+  const input={quoteId:'q2',trainId:'t2',templateId:'service-template'};
+  const opening=a.snapshot(),priorQuotes=a.issuedQuotes();
+  expect(await a.previewDispatchReservation(input,opening.checksum)).toEqual({available:true});
+  expect(a.snapshot()).toBe(opening);
+  expect(a.issuedQuotes()).toEqual(priorQuotes);
+  await quote(a);await dispatch(a);
+  await expect(a.previewDispatchReservation(input,opening.checksum)).rejects.toThrow('STALE_SNAPSHOT');
+  const before=a.snapshot(),activeQuotes=a.issuedQuotes();
+  expect(await a.previewDispatchReservation(input,before.checksum)).toMatchObject({
+   available:false,conflict:{resourceId:'block',phaseIndex:0,startSimS:0},
+  });
+  expect(a.snapshot()).toBe(before);
+  expect(a.issuedQuotes()).toEqual(activeQuotes);
+  await quote(a,'q2','t2');
+  await expect(dispatch(a,'c2','q2')).rejects.toThrow('capacity');
+  expect(a.snapshot()).toBe(before);
+ });
+});
