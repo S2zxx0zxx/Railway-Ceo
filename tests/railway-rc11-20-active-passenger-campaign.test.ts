@@ -1,3 +1,4 @@
+import {appendFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
@@ -27,7 +28,7 @@ describe('repeated new private V6 passenger operations',()=>{
    expect(ret).toBeDefined();
    const availableYard=(m:Awaited<ReturnType<typeof a.inspectManagement>>,nodeId:string)=>m.yards.find(y=>y.owned&&y.nodeId===nodeId&&y.occupied<y.capacity)?.id;
    let prevDone=0,spent=0n,turn=0,shops=0,stopped='',nextAt=0;
-   const samples=[];
+   const openingCash=(await a.inspectFinance()).accounting.liquidityView.availableCashMinor;
    for(const horizon of [1,7,30,90,365]){
     while(nextAt<horizon*DAY&&!stopped){
      const at=nextAt;
@@ -91,8 +92,16 @@ describe('repeated new private V6 passenger operations',()=>{
     expect(view.market?.tick).toBe(horizon);
     expect(view.governance.stage).toBe('HEALTHY');
     const snap=a.snapshot();a=await runtime.open(savedSnapshot(snap));expect(a.snapshot()).toEqual(snap);
-    samples.push({horizon,trips:turn,shops,spent:String(spent),cash:ledger.liquidityView.cashMinor,stage:view.governance.stage,stopped});
-    if(process.env.RAILWAY_CAMPAIGN_EVIDENCE==='1')console.log(JSON.stringify({choice,sample:samples.at(-1)}));
+    const cash=ledger.liquidityView.cashMinor;
+    const row={horizon,trips:turn,shops,spent:String(spent),cash,
+      cashChangeMinor:String(BigInt(cash)-BigInt(openingCash)),revenueMinor:ledger.revenueMinor,
+      operatingCostsMinor:ledger.operatingCostsMinor,accountingProfitMinor:ledger.accountingProfitMinor,
+      netAssetsMinor:ledger.balanceSheet.totalAssetsMinor,debtMinor:view.loanPayoff.totalPayoffMinor,
+      stage:view.governance.stage,stopped,checksum:snap.checksum,configurationSha256:runtime.configurationSha256};
+    const evidence=process.env.RAILWAY_CAMPAIGN_EVIDENCE;
+    if(evidence)appendFileSync(evidence,JSON.stringify({choice,sample:row})+'\n');
+    expect(view.loanPayoff.totalPayoffMinor).toBe('0');
+    if(horizon===365){expect(BigInt(row.cashChangeMinor)).toBeGreaterThan(0n);expect(BigInt(row.accountingProfitMinor)).toBeGreaterThan(0n);}
    }
    expect(turn).toBeGreaterThan(4);
    expect(spent).toBeGreaterThan(0n);

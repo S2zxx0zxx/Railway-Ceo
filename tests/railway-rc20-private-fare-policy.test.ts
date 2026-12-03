@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {createPrivateFarePolicy} from '../src/rail/guest/private-fare-policy';
+import {createPrivateFarePolicy,privateCampaignPassengerFare,PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION,PRIVATE_TARIFF_FARE_POLICY_REVISION,usesPrivateCalibratedTariff} from '../src/rail/guest/private-fare-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {prepareDispatch} from '../src/rail/dispatch';
 import {prepareMovement} from '../src/rail/movement';
@@ -23,6 +23,15 @@ async function runtime(sc:Awaited<ReturnType<typeof createIndianPlayableScenario
 const clone=<T>(v:T):T=>JSON.parse(JSON.stringify(v));
 
 describe('RC20 private game fare calibration and authority',()=>{
+ it('re-centers only the new Easy campaign fare, including the cap without changing old schedules or freight',()=>{
+  const prior=Object.freeze({baseMinor:'2500',rateMinorPerKm:'130',discountBps:0,capMinor:'240000'});
+  expect(privateCampaignPassengerFare(prior,'easy',undefined)).toBe(prior);
+  expect(privateCampaignPassengerFare(prior,'easy',PRIVATE_TARIFF_FARE_POLICY_REVISION)).toBe(prior);
+  expect(privateCampaignPassengerFare(prior,'realism',PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION)).toBe(prior);
+  expect(privateCampaignPassengerFare(prior,'easy',PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION)).toEqual({baseMinor:'3250',rateMinorPerKm:'169',discountBps:0,capMinor:'312000'});
+  expect(usesPrivateCalibratedTariff(PRIVATE_TARIFF_FARE_POLICY_REVISION)).toBe(true);
+  expect(usesPrivateCalibratedTariff(PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION)).toBe(true);
+ });
  it('locks constrained price windows, original route cost, units, and demand sensitivity',()=>{
   const claims=[
    {bucketId:'od-p-a-b',requested:1000,pricing:{kind:'passenger',classId:'std',policy:{baseMinor:'10000',rateMinorPerKm:'0',discountBps:0,capMinor:'10200'}}},

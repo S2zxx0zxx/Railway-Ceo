@@ -6,7 +6,7 @@ import {PRIVATE_MARKET_VALUATION} from '../economy/private-market-valuation';
 import {PRIVATE_GAME_IPO,DIVIDEND_POLICY} from '../economy/equity';
 import {PRIVATE_WEAR_LINER} from '../economy/reliability-refit';
 import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
-import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateFreightTariffV2, privateFreightOutsideWeightV2, PRIVATE_TARIFF_FARE_POLICY_REVISION, type PrivateFarePolicyRevision} from './private-fare-policy';
+import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateFreightTariffV2, privateFreightOutsideWeightV2, privateCampaignPassengerFare, usesPrivateCalibratedTariff, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
 import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
 import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_TRACTION_REVISION} from './private-traction-policy';
@@ -170,7 +170,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const industrialFreightAnchors = new Set<string>();
   const weeklyPassengerAnchors: {bucketId:string;total:number}[]=[];
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
-  const calibratedTariff=choice.farePolicyRevision===PRIVATE_TARIFF_FARE_POLICY_REVISION;
+  const calibratedTariff=usesPrivateCalibratedTariff(choice.farePolicyRevision);
   const freightFare=calibratedTariff?privateFreightTariffV2(choice.difficulty):routeEconomy.freightFare;
   const freightOutside=calibratedTariff?privateFreightOutsideWeightV2(choice.difficulty,routeEconomy.demand.freightKg,routeEconomy.demand.freightService):routeEconomy.demand.freightOutside;
   const returnFreight=choice.freightReturnRevision===PRIVATE_FREIGHT_RETURN_REVISION;
@@ -198,7 +198,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     return id;
   };
 
-  const passFareStd = routeEconomy.passengerFare;
+  const passFareStd = privateCampaignPassengerFare(routeEconomy.passengerFare,choice.difficulty,choice.farePolicyRevision);
 
   const infraNodes = INDIAN_CORRIDOR_STATIONS.map(s => ({ nodeId: s.nodeId, resourceId: 'res-' + s.nodeId }));
   const infraEdges = graph.snapshot().edges.map(e => ({ edgeId: e.id, resourceId: 'res-track-' + e.id.replace(/-(fwd|rev)$/, '') }));
@@ -575,7 +575,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   // Compatibility boundary: historically an impossible first corridor could
   // produce no opening route. Preserve those signed recipes; select only after
   // authoritative routing succeeds for versioned, newly created companies.
-  const validatedOpening=choice.farePolicyRevision===PRIVATE_TARIFF_FARE_POLICY_REVISION;
+  const validatedOpening=usesPrivateCalibratedTariff(choice.farePolicyRevision);
   const hasStarterTemplate=(id:string)=>configTemplates.some(t=>t.id===id+'--'+choice.starterModelId);
   const starterCorridor=CORRIDOR_SPECS.find(c=>c.stops[0]===choice.baseStationId&&!c.freight&&
     (!validatedOpening||hasStarterTemplate(c.id)));

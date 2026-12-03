@@ -7,9 +7,19 @@ import type { PrivateRuntimeDifficulty } from './private-runtime-policy';
 /** New-company recipe marker; saved markerless games remain on fixed prices. */
 export const PRIVATE_FARE_POLICY_REVISION = 'contribution-fares-v1' as const;
 export const PRIVATE_TARIFF_FARE_POLICY_REVISION = 'contribution-fares-v2' as const;
-export type PrivateFarePolicyRevision=typeof PRIVATE_FARE_POLICY_REVISION|typeof PRIVATE_TARIFF_FARE_POLICY_REVISION;
+export const PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION = 'contribution-fares-v3' as const;
+export type PrivateFarePolicyRevision=typeof PRIVATE_FARE_POLICY_REVISION|typeof PRIVATE_TARIFF_FARE_POLICY_REVISION|typeof PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION;
+export const usesPrivateCalibratedTariff=(value:unknown)=>
+ value===PRIVATE_TARIFF_FARE_POLICY_REVISION||value===PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION;
+export function privateCampaignPassengerFare(fare:Readonly<{baseMinor:string;rateMinorPerKm:string;discountBps:number;capMinor:string}>, difficulty:PrivateRuntimeDifficulty, revision:unknown) {
+ if(revision!==PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION||difficulty!=='easy')return fare;
+ // CALIBRATED_GAME: Easy's more costly diesel starter needs to earn its
+ // replacement reserve from paid service after the temporary grant expires.
+ const rebase=(field:string)=>String(BigInt(minor(field))*13000n/10000n);
+ return {...fare,baseMinor:rebase(fare.baseMinor),rateMinorPerKm:rebase(fare.rateMinorPerKm),capMinor:rebase(fare.capMinor)};
+}
 export const isPrivateFarePolicyRevision=(value:unknown):value is PrivateFarePolicyRevision=>
- value===PRIVATE_FARE_POLICY_REVISION||value===PRIVATE_TARIFF_FARE_POLICY_REVISION;
+ value===PRIVATE_FARE_POLICY_REVISION||usesPrivateCalibratedTariff(value);
 /** Fictional policy derived from the Indian Railways FY2024–25 national
  * weighted average, not a corridor or commodity-specific tariff.
  * Easy rounds a 25% gameplay uplift, Realism takes the reference directly. */
