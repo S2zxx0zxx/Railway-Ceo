@@ -122,7 +122,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
 }
 
 export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void}){
-  const {receipt,closure,revenue,energy}=trip;
+  const {receipt,closure,revenue,energy,contribution}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
   const actual=closure?projectBaseTripSettlement(trip.postings):null;
@@ -141,6 +141,13 @@ export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void
           ['Base settlement cash paid',money(actual.cashPaidMinor)],
         ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
       </section>
+      {contribution&&<section className="rc-ticket-box"><h3>TRIP CONTRIBUTION</h3>
+        {rows([['Track access charges',money(contribution.trackMinor)],['Terminal charges',money(contribution.terminalMinor)],
+          ['Crew wages',money(contribution.crewMinor)],['Contract subsidy',money(contribution.subsidyMinor)],
+          ['Inspection fines received',money(contribution.fineMinor)],['Total variable expense',money(contribution.variableExpenseMinor)],
+          ['Settled contribution',money(contribution.contributionMinor)],['Actual cost less quote',money(contribution.actualVsQuotedCostMinor)]])}
+        <p>Trip contribution includes used energy inventory. It excludes company overhead, financing and depreciation.</p>
+      </section>}
     </div>
   </section>;
 }
