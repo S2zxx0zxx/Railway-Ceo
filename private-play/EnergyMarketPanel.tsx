@@ -9,7 +9,7 @@ type Store=GuestSession['store'];
 type Data=Awaited<ReturnType<Store['financeView']>>;
 type Finance=Data['finance'];
 type Unit='mL'|'Wh';
-type Action={type:'purchase';unit:Unit;quantity:string;contractId:null}|{type:'prepay-electricity';quantity:string;expiresAtSimS:number}|{type:'upgrade-capacity'|'hire-consultant';unit:Unit};
+type Action={type:'purchase';unit:Unit;quantity:string;contractId:string|null}|{type:'contract';supplierId:string;unit:Unit;quantity:string;expiresAtSimS:number}|{type:'prepay-electricity';quantity:string;expiresAtSimS:number}|{type:'upgrade-capacity'|'hire-consultant';unit:Unit};
 type Command={requestId:string;kind:'finance';input:{commandId:string;action:Action}};
 type Cursor={revision:number;tag:string};
 type Result={cashBeforeMinor:string;cashAfterMinor:string;availableAfterMinor:string;lot:Finance['energy']['lots'][number]|null};
@@ -94,6 +94,7 @@ function PriceHistory({history,unit}:{history:History;unit:Unit}){
 
 export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSerialized,localClock}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;runSerialized?:RunSerialized;localClock?:ClockReview}){
   const [unit,setUnit]=useState<Unit>(initialUnit),[data,setData]=useState<Data>(),[qty,setQty]=useState('0'),[preview,setPreview]=useState<Preview>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+  const [supplier,setSupplier]=useState('');
   const lock=useRef(false),live=useRef(false),generation=useRef(0),review=useRef<HTMLElement>(null);
   async function refresh(){
     const n=++generation.current,d=await store.financeView();
@@ -135,6 +136,11 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
   const prepaidDuration=f?.marketPolicy?.maxContractDurationS??0;
   const canBuy=!!price&&!!stock&&picked!==null&&picked>0n&&picked<=limit&&!blocked
     &&(!prepaid||(!!f&&prepaidDuration>0&&Number.isSafeInteger(f.simTimeS+prepaidDuration)));
+  const supplierRows=market?.suppliers?.filter(s=>s.offers.some(o=>o.unit===unit))??[];
+  const selectedSupplier=supplierRows.find(s=>s.supplierId===supplier)??supplierRows[0];
+  const offer=selectedSupplier?.offers.find(x=>x.unit===unit);
+  const regionalContracts=market?.contracts.filter(c=>c.supplierId&&c.unit===unit&&c.status==='active')??[];
+  const labelSupplier=(name:string)=>name.replace(/-supply$/,'').replace(/^./,c=>c.toUpperCase());
   const fill=energyFillState(BigInt(stock?.capacity??0),BigInt(stock?.onHand??0),picked,limit);
   const clear=(newUnit:Unit)=>{setUnit(newUnit);setQty('0');setPreview(undefined);setError('');setNotice('');};
   function check(action:Action,label:string){void run(async()=>{
@@ -186,6 +192,29 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
        </dl>
        <p>Export credits settle separately. The import bill is not reduced a second time.</p>
       </section>}
+      {f&&offer&&selectedSupplier&&<details className="rc-energy-box">
+       <summary>Regional contracts</summary>
+       <p>Lock a landed price, then draw into inventory after the logistics lead time. No stock or payment is recorded until a draw.</p>
+       <label>Supply region<select value={selectedSupplier.supplierId} onChange={e=>setSupplier(e.currentTarget.value)}>
+        {supplierRows.map(s=><option key={s.supplierId} value={s.supplierId}>{labelSupplier(s.supplierId)}</option>)}
+       </select></label>
+       <dl className="rc-energy-split">
+        <Pair label="Landed price">{money(priceFor1000(offer.landedIndicativePriceMinor,offer.priceQuantity))} per {unitLabel(unit)}</Pair>
+        <Pair label="Logistics lead">{displayTime(selectedSupplier.leadTimeS)} simulation time</Pair>
+        <Pair label="Available this period">{amount(offer.availableThisTick,unit)}</Pair>
+       </dl>
+       <button type="button" disabled={busy||blocked||picked===null||picked<=0n||prepaidDuration<=selectedSupplier.leadTimeS}
+        onClick={()=>{if(picked!==null)check({type:'contract',supplierId:selectedSupplier.supplierId,unit,quantity:String(picked),expiresAtSimS:f.simTimeS+prepaidDuration-60},'Lock regional price for '+amount(picked,unit));}}>REVIEW REGIONAL CONTRACT</button>
+       {regionalContracts.map(c=>{
+        const max=BigInt(c.drawableQuantity)<free?BigInt(c.drawableQuantity):free;
+        return <div key={c.id} className="rc-energy-notice">
+         <p>{labelSupplier(c.supplierId!)} · {amount(c.remainingQuantity,unit)} remaining · {
+          c.readyAtSimS!==undefined&&c.readyAtSimS>f.simTimeS?'Available in '+displayTime(c.readyAtSimS-f.simTimeS)+' sim time':amount(c.drawableQuantity,unit)+' drawable'}</p>
+         <button type="button" disabled={busy||blocked||max<=0n}
+          onClick={()=>check({type:'purchase',unit,contractId:c.id,quantity:String(max)},'Draw '+amount(max,unit)+' from '+labelSupplier(c.supplierId!))}>REVIEW CONTRACT DRAW</button>
+        </div>;
+       })}
+      </details>}
       {stock&&price&&market&&f&&<>
         <section className="rc-energy-card" aria-label="Energy capacity">
           <OverlayBand>{unit==='mL'?'FUEL CAPACITY':'KWH CAPACITY'}</OverlayBand>
