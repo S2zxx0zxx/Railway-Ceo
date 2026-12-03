@@ -1,0 +1,61 @@
+import {expect,it} from 'vitest';
+import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
+import {rebuildRailwayRuntime} from '../src/rail/offline/runtime';
+import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
+import {PRIVATE_GAME_IPO,decodeIpoEligibilityPolicy} from '../src/rail/economy/equity';
+const d=86400;
+it('rejects mutated game policy and issues only after actual qualifying commercial play',async()=>{
+ expect(()=>decodeIpoEligibilityPolicy({...PRIVATE_GAME_IPO,minCompletedTrips:1})).toThrow();
+ const seed=590,s=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Private virtual IPO',
+   baseStationId:'s-csmt',starterModelId:'rc-dp-01',difficulty:'easy',seed});
+ try{
+  const runtime=await rebuildRailwayRuntime(s.runtime.workerRecipe,s.runtime.configurationSha256);
+  const a=await runtime.initialize(0,seed,s.opening),sum=()=>a.snapshot().checksum,trainId=s.starterTrainId;
+  const issue={commandId:'rc30-ipo',action:{type:'ipo-issue',buyerId:'npc-bharat-infra',shares:100}};
+  const start=sum();
+  await expect(a.finance(issue,start)).rejects.toThrow('IPO_COMPANY_IMMATURE');
+  expect(sum()).toBe(start);
+  const go=async(target:number,i:number)=>{
+   await a.advance(target,1000,sum());
+   let m=await a.inspectManagement();
+   const train=m.rows.find(x=>x.trainId===trainId)!;
+   const template=m.templates.find(t=>t.origin===train.nodeId&&t.modelId===train.model.model.id&&t.claims.some(c=>c.pricing.kind==='passenger'))!;
+   expect(template).toBeDefined();
+   let registry=m.licensedRoutes!,assigned=registry.assignments.find(x=>x.trainId===trainId);
+   if(assigned&&assigned.routeId!==template.route.id){
+    const prev=registry.routes.find(x=>x.routeId===assigned!.routeId)!;
+    await a.licensedRoute({eventId:'ipo-unassign-'+i,type:'unassign',routeId:prev.routeId,routeVersion:prev.version,
+      expectedRouteRevision:registry.revision,trainId},sum());
+    registry=(await a.inspectManagement()).licensedRoutes!;
+   }
+   if(!registry.routes.some(x=>x.routeId===template.route.id)){
+    await a.licensedRoute({eventId:'ipo-license-'+i,type:'create',templateId:template.id,expectedRouteRevision:registry.revision,
+      name:'Qualified service '+i,color:'#295e99'},sum());
+    registry=(await a.inspectManagement()).licensedRoutes!;
+   }
+   const route=registry.routes.find(x=>x.routeId===template.route.id)!;
+   if(!registry.assignments.some(x=>x.trainId===trainId&&x.routeId===route.routeId)){
+    await a.licensedRoute({eventId:'ipo-assign-'+i,type:'assign',routeId:route.routeId,routeVersion:route.version,
+      expectedRouteRevision:registry.revision,trainId},sum());
+   }
+   const q=await a.quoteTrip({quoteId:'ipo-quote-'+i,trainId,templateId:template.id},sum());
+   const depart=await a.dispatch({commandId:'ipo-trip-'+i,quoteId:q.quote.quote.id},sum());
+   m=await a.inspectManagement();const eta=m.rows.find(x=>x.trainId===trainId)!.trip!.expectedArrivalSimS;
+   await a.advance(eta,1000,sum());await a.settle({commandId:'ipo-arrival-'+i,tripId:depart.receipt.tripId},sum());
+  };
+  await go(0,1);await go(d,2);
+  await a.advance(7*d,1000,sum());
+  expect((await a.inspectFinance()).ipoEligibility.code).toBe('IPO_INSUFFICIENT_COMPLETED_TRIPS');
+  await go(7*d+1,3);
+  await a.advance(a.snapshot().simTimeS+1,1000,sum());
+  const before=await a.inspectFinance();
+  expect(before.ipoEligibility.eligible,before.ipoEligibility.code).toBe(true);
+  const result=await a.finance(issue,sum()),after=await a.inspectFinance();
+  expect(after.equity?.shares.issued).toBe(10100);
+  expect(BigInt(result.result.cashAfterMinor)-BigInt(result.result.cashBeforeMinor)).toBe(15000000n);
+  expect(after.accounting.revenueMinor).toBe(before.accounting.revenueMinor);
+  expect(after.accounting.accountingProfitMinor).toBe(before.accounting.accountingProfitMinor);
+  const restored=await runtime.open(JSON.parse(JSON.stringify(result.snapshot)));
+  expect((await restored.inspectFinance()).equity).toEqual(after.equity);
+ }finally{s.session.close();}
+},30000);

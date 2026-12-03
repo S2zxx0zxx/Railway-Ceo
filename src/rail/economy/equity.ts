@@ -10,14 +10,22 @@ const positive=refine(integer,n=>n>0,'positive shares required'),positiveMoney=r
 function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}return v as ReadonlyTree<T>;}
 // New-command gate only. Do not include this optional approval in the v1
 // equity book: old authenticated issues must still replay unchanged.
-const ipoEligibilityPolicy=object({policyId:id,approval:enumeration(['APPROVED']),minCompanyAgeSimS:refine(seconds,n=>n>0,'positive IPO maturity required'),minCompletedTrips:refine(integer,n=>n>0,'positive IPO completed-trip requirement'),maxUnpaidPayrollMinor:minor});
-export function decodeIpoEligibilityPolicy(input:unknown){return freeze(ipoEligibilityPolicy(input));}
+const ipoEligibilityShape={policyId:id,minCompanyAgeSimS:refine(seconds,n=>n>0,'positive IPO maturity required'),minCompletedTrips:refine(integer,n=>n>0,'positive IPO completed-trip requirement'),maxUnpaidPayrollMinor:minor};
+const ipoEligibilityPolicy=object({policyId:ipoEligibilityShape.policyId,approval:enumeration(['APPROVED']),minCompanyAgeSimS:ipoEligibilityShape.minCompanyAgeSimS,minCompletedTrips:ipoEligibilityShape.minCompletedTrips,maxUnpaidPayrollMinor:ipoEligibilityShape.maxUnpaidPayrollMinor});
+export const PRIVATE_GAME_IPO=Object.freeze({policyId:'private-game-ipo-v1',classification:'CALIBRATED_GAME',minCompanyAgeSimS:7*86400,minCompletedTrips:3,maxUnpaidPayrollMinor:'0'} as const);
+const calibratedIpo=object({policyId:enumeration([PRIVATE_GAME_IPO.policyId]),classification:enumeration([PRIVATE_GAME_IPO.classification]),minCompanyAgeSimS:ipoEligibilityShape.minCompanyAgeSimS,minCompletedTrips:ipoEligibilityShape.minCompletedTrips,maxUnpaidPayrollMinor:minor});
+export function decodeIpoEligibilityPolicy(input:unknown){
+ if(!Object.hasOwn(record(input,'IPO eligibility policy'),'classification'))return freeze(ipoEligibilityPolicy(input));
+ const p=calibratedIpo(input);
+ if(p.minCompanyAgeSimS!==PRIVATE_GAME_IPO.minCompanyAgeSimS||p.minCompletedTrips!==PRIVATE_GAME_IPO.minCompletedTrips||p.maxUnpaidPayrollMinor!==PRIVATE_GAME_IPO.maxUnpaidPayrollMinor)fail('invalid private game IPO calibration');
+ return freeze(p);
+}
 export type IpoEligibilityFacts={
  simTimeS:number|null;companyOpenedSimS:number|null;completedTrips:number|null;
  governanceStage:string|null;equityConfigured:boolean;stockConfigured:boolean;
  payoffEquityMinor:string|null;availableCashMinor:string|null;
  minPayoffEquityMinor:string|null;minAvailableCashMinor:string|null;
- maturedUnpaidLoans:number|null;overdueInstallments:number|null;unpaidPayrollMinor:string|null;
+ maturedUnpaidLoans:number|null;overdueInstallments:number|null;unpaidPayrollMinor:string|null;recentOperatingMarginMinor?:string|null;
 };
 const eligibilityReasons={
  IPO_POLICY_UNCONFIGURED:'IPO approval policy is not configured for this save.',
@@ -30,6 +38,7 @@ const eligibilityReasons={
  IPO_MATURED_UNPAID_DEBT:'Matured unpaid debt must be resolved before issuing IPO shares.',
  IPO_OVERDUE_INSTALLMENTS:'Overdue installments must be resolved before issuing IPO shares.',
  IPO_UNPAID_PAYROLL:'Unpaid payroll exceeds the approved IPO allowance.',
+ IPO_OPERATING_LOSS:'A positive recent operating margin from saved trips is required.',
  IPO_BELOW_EQUITY_FLOOR:'Payoff-adjusted equity is below the configured issuance minimum.',
  IPO_BELOW_CASH_FLOOR:'Available cash is below the configured issuance minimum.',
 } as const;
@@ -46,7 +55,7 @@ export function evaluateIpoEligibility(policyInput:unknown,facts:IpoEligibilityF
  if(facts.equityConfigured!==true||facts.stockConfigured!==true)return ipoBlocked('IPO_MARKET_UNAVAILABLE');
  if(facts.governanceStage===null)return ipoBlocked('IPO_FACTS_UNAVAILABLE');
  if(facts.governanceStage!=='HEALTHY')return ipoBlocked('IPO_COMPANY_NOT_HEALTHY');
- const {equityConfigured:_equity,stockConfigured:_stock,governanceStage:_stage,...raw}=facts;
+ const {equityConfigured:_equity,stockConfigured:_stock,governanceStage:_stage,recentOperatingMarginMinor,...raw}=facts;
  let f:Decoded<typeof validatedIpoFacts>;
  try{f=validatedIpoFacts(raw);}catch{return ipoBlocked('IPO_FACTS_UNAVAILABLE');}
  if(f.companyOpenedSimS>f.simTimeS)return ipoBlocked('IPO_FACTS_UNAVAILABLE');
@@ -57,6 +66,11 @@ export function evaluateIpoEligibility(policyInput:unknown,facts:IpoEligibilityF
  if(BigInt(f.unpaidPayrollMinor)>BigInt(approved.maxUnpaidPayrollMinor))return ipoBlocked('IPO_UNPAID_PAYROLL');
  if(BigInt(f.payoffEquityMinor)<BigInt(f.minPayoffEquityMinor))return ipoBlocked('IPO_BELOW_EQUITY_FLOOR');
  if(BigInt(f.availableCashMinor)<BigInt(f.minAvailableCashMinor))return ipoBlocked('IPO_BELOW_CASH_FLOOR');
+ if('classification' in approved){
+   let margin:string;
+   try{margin=signedMinor(recentOperatingMarginMinor);}catch{return ipoBlocked('IPO_FACTS_UNAVAILABLE');}
+   if(BigInt(margin)<=0n)return ipoBlocked('IPO_OPERATING_LOSS');
+ }
  return {eligible:true,code:'IPO_ELIGIBLE',reason:null};
 }
 const policy=refine(object({policyId:id,companyId:id,startSimS:seconds,founderId:id,founderShares:positive,maxIssued:positive,minFounderBps:basisPoints,maxIssueDilutionBps:basisPoints,minPayoffEquityMinor:minor,minAvailableCashMinor:minor,subscriptionPriceMinor:positiveMoney,minTradePriceMinor:positiveMoney,maxTradePriceMinor:positiveMoney,npcs:distinct(list(object({ownerId:id,openingBudgetMinor:minor}),1,1000),x=>x.ownerId)}),p=>p.founderShares<=p.maxIssued&&BigInt(p.minTradePriceMinor)<=BigInt(p.maxTradePriceMinor)&&p.npcs.every(n=>n.ownerId!==p.founderId),'invalid ownership or price policy');

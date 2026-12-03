@@ -1,3 +1,4 @@
+import {PRIVATE_GAME_IPO} from '../economy/equity';
 import {PRIVATE_WEAR_LINER} from '../economy/reliability-refit';
 import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
 import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateFreightTariffV2, privateFreightOutsideWeightV2, PRIVATE_TARIFF_FARE_POLICY_REVISION, type PrivateFarePolicyRevision} from './private-fare-policy';
@@ -57,6 +58,7 @@ export interface IndianScenarioChoice {
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
+  ipoRevision?: typeof PRIVATE_GAME_IPO.policyId;
   saleValuationRevision?: typeof SALE_DATE_VALUATION;
   wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id;
   passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
@@ -809,7 +811,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 
-  const runtime = await prepareDispatch(graph, catalog, movement, dispatchConfig, lifecycle, fleetConfig);
+  const runtime = await prepareDispatch(graph, catalog, movement, dispatchConfig, lifecycle, fleetConfig, choice.ipoRevision===PRIVATE_GAME_IPO.policyId?PRIVATE_GAME_IPO:undefined);
   const opening = { demand, revenue, energy, operations, incentives, accounting, market, routes, equity, stock };
 
   if (seededStarter) {
