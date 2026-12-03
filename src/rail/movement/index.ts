@@ -1,6 +1,6 @@
 import {beginRailwayProfile} from '../profiling';
 import { integer, checkedAdd } from '../../domain/units';
-import { id, object, list, distinct, version1, sha256, type Decoder, type Registry } from '../../domain/validation';
+import { id, object, list, distinct, version1, sha256, record, enumeration, type Decoder, type Registry } from '../../domain/validation';
 import type { SimEvent } from '../../domain/models';
 import { RailGraph } from '../graph';
 import { RollingStockCatalog } from '../catalog';
@@ -9,6 +9,7 @@ import { canonicalRequest, profileHash, digest, freezeResult } from '../routing'
 import { validateRouteSnapshot } from '../quotes';
 import { createScheduler, type EventRequest, type EventTransition, type SchedulerSnapshot } from '../scheduler';
 import { isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
+import { physicsSpeedEnvelope } from './physics-envelope';
 
 const fail=(s:string):never=>{throw new Error('R33: '+s);};
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
@@ -24,7 +25,25 @@ const resource=object({id,capacity:bounded});
 const edgeBinding=object({edgeId:id,resourceId:id});
 const nodeBinding=object({nodeId:id,resourceId:id});
 const infrastructure=object({schemaVersion:version1,resources:distinct(list(resource,1,100000),x=>x.id),edges:distinct(list(edgeBinding,1,1000000),x=>x.edgeId),nodes:distinct(list(nodeBinding,0,1000000),x=>x.nodeId)});
-const dynamics=object({accelerationS:positive,brakingS:positive,dwellS:list(integer,0,30)});
+const legacyDynamicsFields={accelerationS:positive,brakingS:positive,dwellS:list(integer,0,30)};
+const legacyDynamics=object(legacyDynamicsFields);
+const physicsEdge=object({
+  edgeId:id,mode:enumeration(['diesel','electric','steam']),sourceSha256:sha256,
+  adhesionBps:integer,poweredMassKg:positive,brakedMassKg:positive,consistMassKg:positive,powerW:positive,
+  maximumTractiveEffortN:positive,maximumServiceBrakeN:positive,
+  davisA_N:integer,davisB_NPerMps:integer,davisC_NPerMpsSquared:integer,curveResistanceN:integer,
+  gradientPermille:(v,p)=>integer(v,p,-1000,1000),
+});
+const physicsEdgeKey=(e:{edgeId:string;mode:string})=>e.edgeId+'\0'+e.mode;
+const physicsDynamics=object({...legacyDynamicsFields,physics:object({
+  schemaVersion:version1,
+  // Provenance is supplied by the trusted scenario; this digest alone does not certify the data.
+  classification:enumeration(['CALIBRATED_GAME','REVIEWED_INPUT']),
+  edges:distinct(list(physicsEdge,1,100000),physicsEdgeKey),
+})});
+type Dynamics=ReturnType<typeof legacyDynamics> & Partial<Pick<ReturnType<typeof physicsDynamics>,'physics'>>;
+const dynamics:Decoder<Dynamics>=(v,p='dynamics')=>Object.hasOwn(record(v,p),'physics')?physicsDynamics(v,p):legacyDynamics(v,p);
+
 const planInput=object({id,catalogReference:(v:unknown)=>v,request:(v:unknown)=>v,route:(v:unknown)=>v,dynamics});
 const rosterEntry=object({trainId:id,catalogReference:(v:unknown)=>v,nodeId:id});
 const technical=object({maxTrips:bounded,maxPending:bounded});
@@ -35,7 +54,7 @@ const bookDecoder=object({schemaVersion:version1,trips:distinct(list(tripDecoder
 type Trip=ReturnType<typeof tripDecoder>;
 export type MovementBook=ReturnType<typeof bookDecoder>;
 type Phase={kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;stationId:string|null;resourceId:string;startS:number;endS:number;distanceM:number;speedLimitKmh:number;accelerationS:number;brakingS:number;distanceBeforeM:number};
-type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[]};
+type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[];physicsSha256?:string};
 type Window={resourceId:string;lane:number;start:number;end:number};
 const overlap=(a:Window,b:Window)=>a.resourceId===b.resourceId&&a.lane===b.lane&&a.start<b.end&&b.start<a.end;
 
@@ -215,6 +234,9 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const route=await validateRouteSnapshot(graph,q,raw.route);
     if(raw.dynamics.dwellS.length!==route.route.stopIds.length-2)fail('explicit dwell required for each intermediate stop');
     const compat=new RailCompatibility(graph,q.profile,q.policy);
+    const binding=raw.dynamics.physics;
+    const physicsRows=new Map(binding?.edges.map(e=>[physicsEdgeKey(e),e]));
+    const encountered=new Set<string>();
     const phases:Phase[]=[];let time=0,distance=0,nextStop=1;let previous:Traversal|undefined;
     const append=(x:Omit<Phase,'startS'|'endS'|'distanceBeforeM'>,duration:number)=>{
       const end=add(time,duration);
@@ -229,10 +251,21 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       const t:Traversal={edgeId:s.edgeId,from:s.from,to:s.to,operating:{...s.operating}};
       const a=previous?compat.evaluateTurn({incoming:previous,outgoing:t}):compat.evaluateEdge(t);
       if(!a.ok)throw new Error('R33: route compatibility lost');
-      const cap=a.speedLimitKmh;
+      let cap=a.speedLimitKmh,accelerationS=raw.dynamics.accelerationS,brakingS=raw.dynamics.brakingS;
+      if(binding){
+        const key=physicsEdgeKey({edgeId:s.edgeId,mode:s.operating.mode});
+        const row=physicsRows.get(key)??fail('missing physics evidence for route edge and traction mode');
+        if(row.consistMassKg<profile.massKg)fail('physics consist mass below catalogue model mass');
+        encountered.add(key);
+        const {edgeId:_edgeId,mode:_mode,sourceSha256:_sourceSha256,...inputs}=row;
+        const envelope=physicsSpeedEnvelope({...inputs,trackSpeedKmh:cap});
+        cap=Math.min(cap,envelope.speedLimitKmh);
+        accelerationS=Math.max(accelerationS,envelope.accelerationS);
+        brakingS=Math.max(brakingS,envelope.brakingS);
+      }
       wait('TURN',s.from,null,s.turnPenaltyS);
-      const duration=segmentDuration(s.distanceM,cap,raw.dynamics.accelerationS,raw.dynamics.brakingS);
-      append({kind:'MOVE',from:s.from,to:s.to,edgeId:s.edgeId,stationId:null,resourceId:requireResource(edgeResources.get(s.edgeId)),distanceM:s.distanceM,speedLimitKmh:cap,accelerationS:raw.dynamics.accelerationS,brakingS:raw.dynamics.brakingS},duration);
+      const duration=segmentDuration(s.distanceM,cap,accelerationS,brakingS);
+      append({kind:'MOVE',from:s.from,to:s.to,edgeId:s.edgeId,stationId:null,resourceId:requireResource(edgeResources.get(s.edgeId)),distanceM:s.distanceM,speedLimitKmh:cap,accelerationS,brakingS},duration);
       if(s.to===route.stopAnchors[nextStop]){
         if(nextStop<route.stopAnchors.length-1)wait('DWELL',s.to,route.route.stopIds[nextStop],raw.dynamics.dwellS[nextStop-1]);
         nextStop++;
@@ -240,7 +273,10 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       previous=t;
     }
     if(nextStop!==route.stopAnchors.length||distance!==route.route.distanceM||time<route.route.expectedDurationS)fail('movement plan continuity or totals mismatch');
-    plans.push({id:raw.id,modelId:profile.id,catalogSha256:catalog.sha256,profileSha256:q.trainProfileSha256,routeId:route.route.id,routeSha256:await digest(route),policySha256:q.policySha256,origin:route.stopAnchors[0],destination:route.stopAnchors[route.stopAnchors.length-1],distanceM:distance,durationS:time,phases});
+    if(binding&&encountered.size!==physicsRows.size)fail('unused physics evidence outside exact route and traction mode');
+    const physicsSha256=binding?await digest({...binding,edges:[...binding.edges].sort((a,b)=>cmp(physicsEdgeKey(a),physicsEdgeKey(b)))}):undefined;
+    plans.push({id:raw.id,modelId:profile.id,catalogSha256:catalog.sha256,profileSha256:q.trainProfileSha256,routeId:route.route.id,routeSha256:await digest(route),policySha256:q.policySha256,origin:route.stopAnchors[0],destination:route.stopAnchors[route.stopAnchors.length-1],distanceM:distance,durationS:time,phases,
+      ...(physicsSha256?{physicsSha256}:{})});
   }
   plans.sort((a,b)=>cmp(a.id,b.id));
   freeze(plans);freeze(roster);freeze(infra);

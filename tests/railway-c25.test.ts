@@ -26,7 +26,12 @@ const fare={baseMinor:'100',rateMinorPerKm:'0',discountBps:0,capMinor:'1000'};
 const claim=(bucketId:string,kind:string)=>({bucketId,boardIndex:0,alightIndex:1,requested:kind==='passenger'?20:10,outsideWeight:1,services:[{serviceId:'svc',weight:9999}],pricing:kind==='passenger'?{kind,classId:'std',policy:fare}:{kind,rateMinorPerTonneKm:'100000',serviceFactorBps:10000}});
 const bucket=(id:string,kind:string,total:number)=>({kind,bucket:{id,origin:'s-a',destination:'s-b',intervalStartS:0,intervalEndS:1000,total,available:total,reserved:0,served:0}});
 const copy=(v:unknown):any=>JSON.parse(JSON.stringify(v));
-type Options={capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
+const syntheticPhysics={schemaVersion:1,classification:'CALIBRATED_GAME',edges:[{
+  edgeId:'ab',mode:'diesel',sourceSha256:'e'.repeat(64),adhesionBps:2500,poweredMassKg:800,brakedMassKg:1000,consistMassKg:1300,
+  powerW:15000,maximumTractiveEffortN:1300,maximumServiceBrakeN:900,davisA_N:75,davisB_NPerMps:35,
+  davisC_NPerMpsSquared:4,curveResistanceN:5,gradientPermille:10,
+}]};
+type Options={physics?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
 async function fixture(o:Options={}){
  const catalog=await cat(),g=new RailGraph(o.multi?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b'),edge('bc','b','c')],[turn('ab','bc',5)]):pack({a:[0,0],b:[1,0]},[edge('ab','a','b')]));
  const stops=o.multi?['s-a','s-b','s-c']:['s-a','s-b'],destination=o.multi&&!o.earlyDelivery?'s-c':'s-b';
@@ -34,7 +39,7 @@ async function fixture(o:Options={}){
  const request={routeId:'route',graphSha256:g.graphSha256,trainProfileSha256:await profileHash(profile),policySha256:await policyHash(pol),profile,policy:pol,stopIds:stops,objective:'time',initialOperating:diesel,maxLabels:1000,maxWork:10000};
  const route=await findRoute(g,request);if(!route.ok)throw Error(route.reason);
  const roster=['t1','t2','t3'].map(trainId=>({trainId,catalogReference:reference,nodeId:'a'}));
- const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:[{edgeId:'ab',resourceId:'block'},...(o.multi?[{edgeId:'bc',resourceId:'block2'}]:[])],nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi?[20]:[]}}],roster,{maxTrips:10,maxPending:20});
+ const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:[{edgeId:'ab',resourceId:'block'},...(o.multi?[{edgeId:'bc',resourceId:'block2'}]:[])],nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi?[20]:[],...(o.physics?{physics:syntheticPhysics}:{})}}],roster,{maxTrips:10,maxPending:20});
  const demand=createDemandBook([bucket('p','passenger',o.passengers??100),bucket('f','freight',100)].map(b=>({...b,bucket:{...b.bucket,destination:o.mixedDelivery&&b.kind==='passenger'?'s-b':destination}}))),revenue=createRevenueBook();
  const cap=[{unit:'mL',quantity:'1000'}],qty=o.energy??'300';
  let market:EnergyMarketBook|null=null,energy=createEnergyBook(cap);
@@ -56,8 +61,11 @@ async function fixture(o:Options={}){
  }
  if(o.loan)await apply({type:'borrow',atSimS:0,loanId:'loan',principalMinor:'100',maturityS:o.loanMaturity??15,interestBps:o.interestBps??0});
  const config={schemaVersion:1,governance:gov(o.governance),templates:[{id:'service-template',movementPlanId:'move',serviceId:'svc',request,route,claims:[claim('p','passenger'),claim('f','freight')].map(c=>({...c,alightIndex:o.mixedDelivery&&c.bucketId==='p'?1:o.multi&&!o.earlyDelivery?2:1})),energyFactors:o.multi?[factor,factor]:[factor],expectedCostMinor:'300',reserveMinor:o.reserve??'500',quoteTtlS:o.ttl??30,delayRateMinorPerSecond:'2',delayCapMinor:'15',risks:[],...o.template}],maxPending:o.maxPending??20,maxQuotes:o.maxQuotes??20,maxReceipts:o.maxReceipts??20,maxBulk:o.maxBulk??5};
- const lifecycle={schemaVersion:1,templates:[{templateId:'service-template',trackClasses:o.multi?['main','main']:['main'],terminals:[{stopIndex:0,activity:'departure'},{stopIndex:stops.length-1,activity:'arrival'},...(o.multi?[{stopIndex:1,activity:'transit'}]:[])],loadFactorBps:10000,inspectionMode:o.inspection?'configured':'none',checkedBps:o.inspection?10000:0,collectedBps:o.inspection?10000:0,refunds:[{classId:'std',minorPerPaid:o.refund??'0'}],subsidyProgramId:o.subsidy?'grant':null}],crew:roster.map((r,i)=>({trainId:r.trainId,employeeIds:o.crew?[o.sharedCrew?'driver1':i===0?'driver1':'driver2']:[]})),...o.life,...(o.actual?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:o.bound?[{templateId:'service-template',calibrationId:'synthetic-c25',segments:(o.multi?['ab','bc']:['ab']).map(edgeId=>({edgeId,maxLoadFactorBps:10000,gradeFactorBps:10000,speedBands:[{maxSpeedKmh:72,speedFactorBps:10000}],maxRunningS:120,maxIdleS:30,idleQuantityPerHour:'0',auxQuantityPerHour:'0',maxRegenBps:0}))}]:[]}}:{})};
- const runtime=await prepareDispatch(g,catalog,movement,config,o.noLifecycle?undefined:lifecycle);
+ const lifecycle={schemaVersion:1,templates:[{templateId:'service-template',trackClasses:o.multi?['main','main']:['main'],terminals:[{stopIndex:0,activity:'departure'},{stopIndex:stops.length-1,activity:'arrival'},...(o.multi?[{stopIndex:1,activity:'transit'}]:[])],loadFactorBps:10000,inspectionMode:o.inspection?'configured':'none',checkedBps:o.inspection?10000:0,collectedBps:o.inspection?10000:0,refunds:[{classId:'std',minorPerPaid:o.refund??'0'}],subsidyProgramId:o.subsidy?'grant':null}],crew:roster.map((r,i)=>({trainId:r.trainId,employeeIds:o.crew?[o.sharedCrew?'driver1':i===0?'driver1':'driver2']:[]})),...o.life,...(o.actual?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:o.bound?[{templateId:'service-template',calibrationId:'synthetic-c25',segments:(o.multi?['ab','bc']:['ab']).map(edgeId=>({edgeId,maxLoadFactorBps:10000,gradeFactorBps:10000,speedBands:[{maxSpeedKmh:72,speedFactorBps:10000}],maxRunningS:o.physics?1000:120,maxIdleS:30,idleQuantityPerHour:'0',auxQuantityPerHour:o.physics?'360':'0',maxRegenBps:0}))}]:[]}}:{})};
+ const fleet=o.physics?{schemaVersion:1,bases:[{id:'base-a',companyId:'co',stationId:'s-a',capacity:3},{id:'base-b',companyId:'co',stationId:'s-b',capacity:3}],
+  yards:[{id:'yard-a',baseId:'base-a',capacity:3},{id:'yard-b',baseId:'base-b',capacity:3}],anchors:[{baseId:'base-a',nodeId:'a'},{baseId:'base-b',nodeId:'b'}],
+  opening:roster.map(r=>({trainId:r.trainId,yardId:null})),relocations:[],maxHistory:100}:undefined;
+ const runtime=await prepareDispatch(g,catalog,movement,config,o.noLifecycle?undefined:lifecycle,fleet);
  const opening={demand,revenue,energy,operations,incentives,accounting,market};
  const authority=await runtime.initialize(0,123,opening);
  return {runtime,authority,g,catalog,movement,config,opening,lifecycle};
@@ -75,6 +83,32 @@ const settle=(a:Authority,tripId:string,commandId='finish')=>a.settle({commandId
 const cancel=(a:Authority,tripId:string,commandId='cancel')=>a.cancel({commandId,tripId},a.snapshot().checksum);
 
 describe('C25 actual station-delivery and energy lifecycle',()=>{
+ it('settles a synthetic physics-constrained journey on its actual duration and energy after reopening',async()=>{
+  const {authority:a,runtime,movement,catalog}=await fixture({actual:true,bound:true,market:true,physics:true});
+  const duration=movement.plans[0].durationS;
+  expect(duration).toBeGreaterThan(110);
+  const id=await start(a);
+  const management=await a.inspectManagement();
+  expect(management.templates[0].durationS).toBe(duration);
+  expect(a.snapshot().state.revenue.records[0].terms.promisedDurationS).toBe(duration);
+  await advance(a,duration-1);
+  await expect(settle(a,id)).rejects.toThrow();
+  const resumed=await runtime.open(copy(a.snapshot()));
+  await advance(resumed,duration);
+  const closed=await settle(resumed,id),s=closed.snapshot.state;
+  expect(s.closures).toHaveLength(1);
+  expect(s.closures[0]).toMatchObject({distanceM:1000,arrivalSimS:duration});
+  expect(s.demand.trips[0].status).toBe('served');
+  expect(s.revenue.records[0].closed?.evidence.arrivalSimS).toBe(duration);
+  const energy=s.energy.events.find(r=>r.type==='close'&&r.reservationId===id);
+  expect(energy).toMatchObject({outcome:'consumed',actual:[{unit:'mL',quantity:String(60+Math.ceil(duration/10))}]});
+  expect(inspectEnergyMarket(s.market).energy).toEqual(s.energy);
+  expect((await financial(resumed,catalog)).liquidityView.reservedCashMinor).toBe('0');
+  const reopened=await runtime.open(copy(closed.snapshot));
+  expect((await settle(reopened,id)).replayed).toBe(true);
+  expect(reopened.snapshot()).toEqual(closed.snapshot);
+ });
+
  it('reached passenger OD is served, undelivered freight released and actual prefix posted atomically',async()=>{const {authority:a,catalog,runtime}=await fixture({multi:true,mixedDelivery:true,actual:true}),id=await start(a);await advance(a,120);const r=await cancel(a,id),s=r.snapshot.state,v=await financial(a,catalog);expect(s.demand.trips[0]).toMatchObject({status:'partial',delivery:{stopIndex:1}});expect(s.demand.buckets.find(b=>b.bucket.id==='p')?.bucket.served).toBe(20);expect(s.demand.buckets.find(b=>b.bucket.id==='f')?.bucket.served).toBe(0);expect(s.demand.buckets.every(b=>b.bucket.reserved===0)).toBe(true);expect(s.revenue.records[0].closed?.totals).toMatchObject({passengerGrossMinor:'2000',cargoGrossMinor:'0'});expect(v.revenueMinor).toBe('2000');expect(v.liquidityView.reservedCashMinor).toBe('0');expect(inspectEnergyBook(s.energy).reservations[0].closed?.totalCostMinor).toBe('120');const reopened=await runtime.open(copy(r.snapshot));expect(reopened.snapshot()).toEqual(r.snapshot);expect((await cancel(reopened,id)).replayed).toBe(true);});
  it('all allocated OD may finish at intermediate station without claiming completed route',async()=>{const {authority:a}=await fixture({multi:true,earlyDelivery:true,actual:true}),id=await start(a);await advance(a,120);await cancel(a,id);expect(a.snapshot().state.demand.trips[0].status).toBe('partial');expect(a.snapshot().state.revenue.records[0].closed?.totals).toMatchObject({passengerGrossMinor:'2000',cargoGrossMinor:'1000'});});
  it('bound R23 energy is reserved by plan and closed from actual phase prefix',async()=>{const {authority:a,runtime}=await fixture({multi:true,mixedDelivery:true,actual:true,bound:true}),id=await start(a);const reserve=a.snapshot().state.energy.events.find(x=>x.type==='reserve'&&x.reservationId===id);expect(reserve).toMatchObject({planSha256:expect.stringMatching(/^[a-f0-9]{64}$/)});await advance(a,120);const r=await cancel(a,id),close=r.snapshot.state.energy.events.find(x=>x.type==='close'&&x.reservationId===id);expect(close).toMatchObject({type:'close',planSha256:(reserve as any).planSha256,evidenceSha256:expect.stringMatching(/^[a-f0-9]{64}$/),actual:[{unit:'mL',quantity:'60'}]});expect((await runtime.open(copy(r.snapshot))).snapshot()).toEqual(r.snapshot);});

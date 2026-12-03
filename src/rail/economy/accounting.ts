@@ -77,8 +77,15 @@ async function digest(v:unknown){return sha256(sha256Sync(JSON.stringify(v)));}
 const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense','route-licence'] as const;
 const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
-const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity','passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue',...expenseAccounts,'depreciation','interest','disposal-gain','disposal-loss','payroll-payable'] as const;
+const revenueAccounts=['passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue'] as const;
+const nonOperatingAccounts=['depreciation','interest','disposal-gain','disposal-loss'] as const;
+// Keep historical view ordering. These classifications do not change the postings or saved accounting book.
+const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity',...revenueAccounts,...expenseAccounts,...nonOperatingAccounts,'payroll-payable'] as const;
 type Account=typeof accounts[number];
+const profitAndLossAccounts=new Set<Account>([...revenueAccounts,...expenseAccounts,...nonOperatingAccounts]);
+export function isProfitAndLossAccount(account:Account):boolean{return profitAndLossAccounts.has(account);}
+const revenueAccountSet=new Set<string>(revenueAccounts);
+const operatingAccountSet=new Set<string>(expenseAccounts);
 const financingPolicy=decodeFinancingPolicy;
 const advance=object({type:enumeration(['advance']),atSimS:seconds});
 const routeLicence=object({type:enumeration(['route-licence']),atSimS:seconds,eventId:id});
@@ -794,7 +801,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   await authenticate();
   if(newJournalEntries.length){journalChunks.push(newJournalEntries);if(journalChunks.length>=64)journalChunks.splice(0,journalChunks.length,flattenChunks(journalChunks));}
   if(newTimelinePoints.length){timelineChunks.push(newTimelinePoints);if(timelineChunks.length>=64)timelineChunks.splice(0,timelineChunks.length,flattenChunks(timelineChunks));}
-  const revenues=-balance('passenger-revenue')-balance('cargo-revenue')-balance('subsidy-revenue')-balance('fine-revenue');
+  const revenues=revenueAccounts.reduce((n,x)=>n-balance(x),0n);
   const operatingCosts=expenseAccounts.reduce((n,x)=>n+balance(x),0n);
   const margin=revenues-operatingCosts,operating=margin-balance('depreciation'),profit=operating-balance('interest')-balance('disposal-gain')-balance('disposal-loss');
   const equity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable')+balance('payroll-payable');
@@ -1083,8 +1090,6 @@ function findArchivedTx(archive:DomainArchive<Transaction>,commandId:string):Tra
 export async function reportAccountingPeriod(input:unknown,c:AccountingSources,range:unknown){
   const q=object({startSimS:seconds,endSimS:seconds})(range),s=book(input),x=await inspectAccountingBook(s,c);
   if(q.startSimS<s.startSimS||q.endSimS<=q.startSimS)fail('invalid reporting interval');
-  const revenueAccounts=new Set<string>(['passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue']);
-  const operatingAccounts=new Set<string>(expenseAccounts);
   let opening=BigInt(s.openingCashMinor),net=0n,revenue=0n,cost=0n,depreciation=0n,interest=0n,gainLoss=0n;
   for(const j of x.journal){
     if(j.eventId==='r29-opening')continue;
@@ -1093,8 +1098,8 @@ export async function reportAccountingPeriod(input:unknown,c:AccountingSources,r
       const n=BigInt(p.debitMinor)-BigInt(p.creditMinor);
       if(j.simTimeS<q.startSimS){if(p.accountId==='cash')opening+=n;continue;}
       if(p.accountId==='cash')net+=n;
-      else if(revenueAccounts.has(p.accountId))revenue-=n;
-      else if(operatingAccounts.has(p.accountId))cost+=n;
+      else if(revenueAccountSet.has(p.accountId))revenue-=n;
+      else if(operatingAccountSet.has(p.accountId))cost+=n;
       else if(p.accountId==='depreciation')depreciation+=n;
       else if(p.accountId==='interest')interest+=n;
       else if(p.accountId==='disposal-gain'||p.accountId==='disposal-loss')gainLoss-=n;

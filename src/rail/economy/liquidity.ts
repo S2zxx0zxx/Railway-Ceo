@@ -655,6 +655,26 @@ export function prepareOrdinaryBorrow(input:unknown,request:unknown){
  return freeze({action,expectedLiquidityRevision:s.revision,loan:inspectLiquidityBook(candidate).loans.find(x=>x.loan.id===q.loanId)??fail('missing preview loan')});
 }
 
+function unpostedPayoff(l:RuntimeLoan,now:number,den:bigint){
+ return l.principal+l.interest+stubInterest(l,now,den);
+}
+
+/** Canonical simulation-time payoff projection without posting or moving the
+ * accounting clock. Uses the same accrual numerator, cap and integer floor as
+ * repayment; no new scheduled event or historical journal format is needed. */
+export function inspectLoanPayoffsAt(input:unknown,targetSimS:unknown){
+ const {ctx,node}=getLiqCached(input);
+ const asOfSimS=integer(targetSimS,'loan payoff time',(node.core??node.delta!).now);
+ let total=0n;
+ const loans=[...collectLoans(node).values()].filter(l=>l.closedAtSimS===null)
+   .sort((a,b)=>order(a.terms.id,b.terms.id)).map(l=>{
+     const payoff=unpostedPayoff(l,asOfSimS,ctx.den);
+     total+=payoff;
+     return {loanId:l.terms.id,unpostedInterestMinor:money(payoff-l.principal-l.interest),payoffMinor:money(payoff)};
+   });
+ return freeze({asOfSimS,totalPayoffMinor:money(total),loans});
+}
+
 /** Look ahead within the current replay node without posting or moving its
  * clock. A due installment or maturity is visible at the authoritative
  * scheduler second, even before the next accounting reporting boundary. */
@@ -668,7 +688,7 @@ export function inspectLoanDefaultsAt(input:unknown,targetSimS:unknown){
   if(mature)maturedUnpaidLoans++;
   if(overdue)overdueInstallments++;
   if(overdueAt(loan,now))defaultedLoans++;
-  totalPayoff+=loan.principal+loan.interest+stubInterest(loan,now,ctx.den);
+  totalPayoff+=unpostedPayoff(loan,now,ctx.den);
  }
  return {maturedUnpaidLoans,overdueInstallments,defaultedLoans,totalPayoffMinor:money(totalPayoff)};
 }

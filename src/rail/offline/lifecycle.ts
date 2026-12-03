@@ -141,9 +141,23 @@ export async function bindRailwayLifecycle(runner:ReturnType<typeof createOfflin
  const visibility=()=>wake(),pagehide=()=>{foreground=false;wake();},pageshow=()=>{foreground=true;wake();};
  document.addEventListener('visibilitychange',visibility);window.addEventListener('pagehide',pagehide);window.addEventListener('pageshow',pageshow);
  let native:Awaited<ReturnType<typeof NativeApp.addListener>>|undefined;
- try{if(nativePlatform)native=await NativeApp.addListener('appStateChange',state=>{foreground=state.isActive;wake();});}
- catch(e){document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow);throw e;}
  const timer=heartbeatMs===null?undefined:setInterval(()=>{if(!disposed&&foreground&&document.visibilityState==='visible'&&(hooks.canHeartbeat?.()??true))wakes.request();},heartbeatMs);
  wake();
- return {wake,dispose:async()=>{disposed=true;wakes.dispose();if(timer!==undefined)clearInterval(timer);document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow);try{await native?.remove();}finally{if(hooks.closeRunnerOnDispose!==false)runner.close();}}};
+ // Native notifications supplement the existing WebView lifecycle; a failed
+ // or slow bridge registration cannot block the authoritative clock lane.
+ if(nativePlatform)void(async()=>{
+  try{
+   const handle=await NativeApp.addListener('appStateChange',state=>{
+    if(!disposed){foreground=state.isActive;wake();}
+   });
+   if(disposed)await handle.remove();
+   else native=handle;
+  }catch(error){report(error);}
+ })();
+ return {wake,dispose:async()=>{
+  if(disposed)return;
+  disposed=true;wakes.dispose();if(timer!==undefined)clearInterval(timer);
+  document.removeEventListener('visibilitychange',visibility);window.removeEventListener('pagehide',pagehide);window.removeEventListener('pageshow',pageshow);
+  try{if(hooks.closeRunnerOnDispose!==false)runner.close();}finally{await native?.remove();}
+ }};
 }
