@@ -1360,6 +1360,19 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     }
     function serial<T>(fn:()=>Promise<T>):Promise<T>{const run=tail.then(fn);tail=run.then(()=>undefined,()=>undefined);return run;}
     function cas(value:unknown){if(sha256(value)!==current.checksum)fail('STALE_SNAPSHOT');}
+    /** Read-only current-window advice; not a quote, grant, or promise about a future snapshot. */
+    async function previewDispatchReservation(input:unknown,expectedChecksum:unknown){
+      const q=quoteInput(input),expected=sha256(expectedChecksum);
+      return serial(async()=>{
+        cas(expected);
+        const {state,simTimeS,pendingEvents}=current,p=plan(q.templateId);
+        if(pendingEvents.length&&pendingEvents[0].simTimeS<=simTimeS)fail('process due movement events first');
+        await ready(state,simTimeS,q.trainId,p);
+        return movement.previewAggregateReservation(state.movement,{
+          tripId:await tripId(q.quoteId),trainId:q.trainId,planId:p.movement.id,departureSimS:simTimeS,
+        },simTimeS,fleet!==null,fleet?fleetRow(state,q.trainId).nodeId:undefined);
+      });
+    }
     async function quoteTrip(input:unknown,expectedChecksum:unknown){
       const q=quoteInput(input),expected=sha256(expectedChecksum);
       return serial(async()=>{
@@ -1570,7 +1583,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const inspectMovement=()=>serial(async()=>movement.projectFleet(current.state.movement,current.simTimeS));
     const inspectJourney=(tripId:unknown)=>serial(async()=>movement.actualJourney(current.state.movement,current.simTimeS,tripId));
     const persistedQuotes=()=>{maintainQuotes();return freeze({schemaVersion:2 as const,active:[...issued.values()],retired:[...retired.values()].sort((a,b)=>cmp(a.quoteId,b.quoteId))});};
-    return Object.freeze({inspectMovement,inspectJourney,snapshot:()=>current,arrivedTripIds:()=>{const idx=getIdx(current.state);return freeze(current.state.movement.trips.filter(t=>!idx.closureByTrip.has(t.tripId)&&t.phaseIndex===movementPlanMap.get(t.planId)?.phases.length).map(t=>t.tripId).sort(cmp));},issuedQuotes:()=>freeze([...issued.values()]),persistedQuotes,quoteTrip,dispatch,bulkDispatch,advance,fleetCommand:fleetCommandRun,inspectFleet,inspectManagement,inspectFinance,finance,licensedRoute,settle:(q:unknown,c:unknown)=>terminal(q,c,'settled'),cancel:(q:unknown,c:unknown)=>terminal(q,c,'cancelled')});
+    return Object.freeze({inspectMovement,inspectJourney,snapshot:()=>current,arrivedTripIds:()=>{const idx=getIdx(current.state);return freeze(current.state.movement.trips.filter(t=>!idx.closureByTrip.has(t.tripId)&&t.phaseIndex===movementPlanMap.get(t.planId)?.phases.length).map(t=>t.tripId).sort(cmp));},issuedQuotes:()=>freeze([...issued.values()]),persistedQuotes,previewDispatchReservation,quoteTrip,dispatch,bulkDispatch,advance,fleetCommand:fleetCommandRun,inspectFleet,inspectManagement,inspectFinance,finance,licensedRoute,settle:(q:unknown,c:unknown)=>terminal(q,c,'settled'),cancel:(q:unknown,c:unknown)=>terminal(q,c,'cancelled')});
   }
   async function initialize(start:unknown,seed:unknown,input:unknown){
     const b=opening(input);

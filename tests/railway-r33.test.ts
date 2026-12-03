@@ -81,3 +81,40 @@ describe('R33 additional numerical and location boundaries',()=>{
   const x=await runtime.advance(q,11,5);expect((await runtime.inspect(x.snapshot)).trips[0]).toMatchObject({status:'RUNNING',edgeId:'ab',edgeDistanceM:0,nodeId:null});
  });
 });
+
+describe('RC14 exact read-only movement reservation availability',()=>{
+ it('reports an opposing train block and exact half-open release without reserving or advancing',async()=>{
+  const {runtime,s}=await setup();
+  const first=await runtime.reserve(s,reservation('first','t1','short',10)),before=JSON.stringify(first);
+  const blocked=await runtime.previewReservation(first,reservation('opposite','t2','reverse',119));
+  expect(blocked).toEqual({available:false,conflict:{resourceId:'ab-block',phaseIndex:0,startSimS:119,endSimS:229}});
+  const next=reservation('opposite','t2','reverse',120);
+  expect(await runtime.previewReservation(first,next)).toEqual({available:true});
+  expect(await runtime.reserve(first,next)).toEqual(await runtime.reserve(clone(first),next));
+  expect(JSON.stringify(first)).toBe(before);
+  expect(Object.isFrozen(blocked)).toBe(true);
+ });
+ it('checks later node phases even when a shared track still has a free lane',async()=>{
+  const f=await fixtures(2);f.resources.resources[1].capacity=2;
+  const runtime=await prepareMovement(f.g,f.c,f.resources,f.plans,f.roster,f.limits);
+  const start=await runtime.initialize(0,1);
+  const first=await runtime.reserve(start,reservation('first','t1','forward',10));
+  const next=reservation('second','t3','forward',11);
+  expect(await runtime.previewReservation(first,next)).toEqual({
+   available:false,conflict:{resourceId:'b-node',phaseIndex:1,startSimS:121,endSimS:141},
+  });
+  await expect(runtime.reserve(first,next)).rejects.toThrow('capacity');
+  expect(await runtime.previewReservation(first,reservation('clear','t3','short',11))).toEqual({available:true});
+  expect((await runtime.reserve(first,reservation('clear','t3','short',11))).state.trips.find(t=>t.tripId==='clear')?.lanes[0]).toBe(1);
+ });
+ it('checks due events, corrupt snapshots, duplicate trips and unsafe departure arithmetic',async()=>{
+  const {runtime,s}=await setup();
+  const atStart=await runtime.reserve(s,reservation('first','t1','short',0));
+  const next=reservation('second','t3','short',200);
+  await expect(runtime.previewReservation(atStart,next)).rejects.toThrow('due movement');
+  await expect(runtime.previewReservation({...atStart,pendingEvents:[]},next)).rejects.toThrow();
+  await expect(runtime.previewReservation(s,{...next,departureSimS:MAX_INTEGER})).rejects.toThrow();
+  const advanced=await runtime.advance(atStart,1,1);
+  await expect(runtime.previewReservation(advanced.snapshot,{...next,tripId:'first'})).rejects.toThrow('duplicate');
+ });
+});
