@@ -105,8 +105,37 @@ describe('RC-13 opted-in continuous authority',()=>{
   expect(resumed.snapshot).toEqual(direct.snapshot);
   expect((await r.inspect(resumed.snapshot)).trips[0]).toMatchObject({status:'ARRIVED',distanceM:2001,arrivalSimS:211,speedMmPerS:0});
   await expect(legacy.restore(mid)).rejects.toThrow('version mismatch');
-  await expect(prepareMovement(g,c,{...world,edges:world.edges.map(e=>({...e,resourceId:'ab-block'}))},[exact],[train],limits))
-    .rejects.toThrow('grouped reservations');
+  const shared={...world,edges:world.edges.map(e=>({...e,resourceId:'ab-block'}))};
+  const group=await prepareMovement(g,c,shared,[exact],[train,{...train,trainId:'t2'}],limits);
+  const grouped=(await group.advance(await group.reserve(await group.initialize(0,123),reservation('trip','t1','forward',0)),0,10)).snapshot;
+  expect(grouped.state.trips[0].lanes).toEqual([0,0]);
+  expect(await group.previewReservation(grouped,reservation('second','t2','forward',210))).toEqual({
+    available:false,conflict:{resourceId:'ab-block',phaseIndex:0,startSimS:210,endSimS:421},
+  });
+  expect(await group.previewReservation(grouped,reservation('second','t2','forward',211))).toEqual({available:true});
+  const groupMid=(await group.advance(grouped,106,10)).snapshot;
+  const reopened=await group.restore(clone(groupMid));
+  const sharedView=await group.inspect(reopened);
+  const fullWindow={resourceId:'ab-block',lane:0,start:0,end:211,tripId:'trip'};
+  expect(sharedView.reservations).toEqual([{...fullWindow,phaseIndex:0}]);
+  expect(sharedView.occupied).toEqual([{...fullWindow,phaseIndex:1}]);
+  expect(sharedView.trips[0]).toMatchObject({edgeId:'bc',edgeDistanceM:9,speedMmPerS:10000});
+  expect((await group.previewReservation(reopened,reservation('second','t2','forward',210))).available).toBe(false);
+  const independent=await group.initialize(0,123);
+  const queued=await group.reserve(independent,reservation('future','t1','forward',10));
+  const cancelled=group.removeTrip(queued.state,'future',true);
+  expect(group.previewAggregateReservation(cancelled,reservation('second','t2','forward',10),0,true,'a')).toEqual({available:true});
+  const arrived=(await group.advance(reopened,211,10)).snapshot;
+  expect((await group.inspect(arrived)).reservations).toEqual([]);
+  const postSettlement=group.removeTrip(arrived.state,'trip',true);
+  expect(group.previewAggregateReservation(postSettlement,reservation('again','t2','forward',211),211,true,'a')).toEqual({available:true});
+  const extraLane={...shared,resources:shared.resources.map(r=>r.id==='ab-block'?{...r,capacity:2}:r)};
+  const twoLanes=await prepareMovement(g,c,extraLane,[exact],[train,{...train,trainId:'t2'}],limits);
+  const two=(await twoLanes.advance(await twoLanes.reserve(await twoLanes.initialize(0,123),reservation('trip','t1','forward',0)),0,10)).snapshot;
+  const altered=clone(two.state);altered.trips[0].lanes=[0,1];
+  expect(()=>twoLanes.decodeFleetBook(altered)).toThrow('inconsistent shared resource lane');
+  const concurrent=await twoLanes.reserve(two,reservation('second','t2','forward',0));
+  expect(concurrent.state.trips.map(t=>t.lanes)).toEqual([[1,1],[0,0]]);
  });
 });
 
