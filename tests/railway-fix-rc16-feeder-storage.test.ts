@@ -1,0 +1,72 @@
+import {describe,it,expect} from 'vitest';
+import {decodeFeederStorage,feederPolicy,recordFeederSettlement} from '../src/rail/economy/feeder-storage';
+import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
+import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
+
+const clone=<T>(v:T):T=>JSON.parse(JSON.stringify(v));
+const seed=20261203;
+const args={...NEW_PRIVATE_COMPANY_POLICY,companyName:'Feeder meter verification',difficulty:'realism',baseStationId:'s-csmt',starterModelId:'rc-ep-01',seed} as const;
+const p=feederPolicy({schemaVersion:1,regionId:'calibrated-test',capacityWh:100,chargeWhPerMinute:70,exportWhPerMinute:20,exportPaisePerKWh:1000,chargeEfficiencyBps:8000});
+const pulse=(tripId:string,settledAtSimS:number,brakingInputWh='100')=>({tripId,settledAtSimS,brakingInputWh,energyEvidenceSha256:'f'.repeat(64)});
+describe('shared provisional feeder meter',()=>{
+ it('makes same-minute capacity shared and carries forward excess storage',()=>{
+  const empty={schemaVersion:1,history:[]};
+  const a=recordFeederSettlement(empty,p,pulse('r1',120));
+  const b=recordFeederSettlement(a,p,pulse('r2',120));
+  expect(a.history[0]).toMatchObject({chargedWh:'70',exportedWh:'0',conversionLossWh:'18',unacceptedWh:'12',storedWh:'70'});
+  expect(b.history[1]).toMatchObject({chargedWh:'0',exportedWh:'20',storedWh:'50'});
+  const c=recordFeederSettlement(b,p,pulse('r3',180));
+  expect(c.history[2]).toMatchObject({chargedWh:'70',exportedWh:'20',storedWh:'100'});
+  expect(decodeFeederStorage(clone(c),p)).toEqual(c);
+  expect(()=>recordFeederSettlement(c,p,pulse('r3',300))).toThrow('duplicate trip');
+ });
+ it('uses the real settled electric wheel-work evidence and preserves cash conservation on recovery',async()=>{
+  const s=await createIndianPlayableScenario(args);
+  try{
+   let a=await s.runtime.initialize(0,seed,s.opening);
+   const sum=()=>a.snapshot().checksum,trainId=s.starterTrainId,templateId=s.starterTemplateId;
+   const q=await a.quoteTrip({quoteId:'feeder-electric',trainId,templateId},sum());
+   const d=await a.dispatch({commandId:'feeder-departure',quoteId:q.quote.quote.id},sum());
+   const eta=(await a.inspectManagement()).rows.find(r=>r.trainId===trainId)?.trip?.expectedArrivalSimS;
+   if(eta===undefined)throw Error('missing electrical trip');
+   await a.advance(eta,500,sum());
+   await a.settle({commandId:'feeder-terminal',tripId:d.receipt.tripId},sum());
+   const f=await a.inspectFinance(),row=f.gridMeter?.latest;
+   expect(row?.tripId).toBe(d.receipt.tripId);
+   expect(BigInt(row!.brakingInputWh)).toBeGreaterThan(0n);
+   expect(BigInt(row!.storedWh)).toBeGreaterThan(0n);
+   expect(row?.exportedWh).toBe('0');
+   expect(BigInt(row!.chargedWh)+BigInt(row!.conversionLossWh)+BigInt(row!.unacceptedWh)).toBe(BigInt(row!.brakingInputWh));
+   expect(f.accounting.balanceSheet.totalAssetsMinor).toBe(f.accounting.balanceSheet.totalLiabilitiesAndEquityMinor);
+   const saved=a.snapshot();a=await s.runtime.open(clone(saved));expect(a.snapshot()).toEqual(saved);
+   expect((await a.inspectFinance()).gridMeter?.latest).toEqual(row);
+   let m=await a.inspectManagement();
+   const out=m.templates.find(t=>t.id===templateId)!;
+   const back=m.templates.find(t=>t.origin===out.destination&&t.destination===out.origin&&t.modelId===out.modelId&&t.claims.some(c=>c.pricing.kind==='passenger'))!;
+   let registry=m.licensedRoutes!;
+   const assigned=registry.routes.find(x=>x.routeId===out.route.id)!;
+   const backLicence=registry.routes.find(x=>x.routeId===back.route.id)!;
+   await a.licensedRoute({eventId:'feeder-unassign',type:'unassign',routeId:assigned.routeId,routeVersion:assigned.version,expectedRouteRevision:registry.revision,trainId},sum());
+   registry=(await a.inspectManagement()).licensedRoutes!;
+   await a.licensedRoute({eventId:'feeder-return-assign',type:'assign',routeId:backLicence.routeId,routeVersion:backLicence.version,expectedRouteRevision:registry.revision,trainId},sum());
+   const stock=(await a.inspectFinance()).energy.inventory.find(x=>x.unit==='Wh')!;
+   const demand=back.requirements.find(x=>x.unit==='Wh')!;
+   if(BigInt(stock.available)<BigInt(demand.quantity))await a.finance({commandId:'feeder-buy-return',action:{type:'prepay-electricity',quantity:demand.quantity,expiresAtSimS:86400}},sum());
+   const q2=await a.quoteTrip({quoteId:'feeder-electric-back',trainId,templateId:back.id},sum());
+   const d2=await a.dispatch({commandId:'feeder-departure-back',quoteId:q2.quote.quote.id},sum());
+   m=await a.inspectManagement();const returnAt=m.rows.find(r=>r.trainId===trainId)?.trip?.expectedArrivalSimS;
+   if(returnAt===undefined)throw Error('missing return trip');
+   await a.advance(returnAt,500,sum());await a.settle({commandId:'feeder-back-close',tripId:d2.receipt.tripId},sum());
+   const proof=(await a.inspectFinance()).gridMeter!.latest!;
+   expect(proof.tripId).toBe(d2.receipt.tripId);
+   expect(BigInt(proof.exportedWh)).toBeGreaterThan(0n);
+   expect(BigInt(proof.exportCreditMinor)).toBe(BigInt(proof.exportedWh)*240n/1000n);
+   const accounting=(await a.inspectFinance()).accounting;
+   const gridPostings=accounting.journal.flatMap(x=>x.postings.filter(p=>p.accountId==='grid-export-revenue'));
+   expect(gridPostings).toHaveLength(1);
+   expect(gridPostings[0].creditMinor).toBe(proof.exportCreditMinor);
+   expect(BigInt(row!.storedWh)+BigInt(proof.chargedWh)-BigInt(proof.exportedWh)).toBe(BigInt(proof.storedWh));
+   expect((await s.runtime.open(clone(a.snapshot()))).snapshot()).toEqual(a.snapshot());
+  }finally{s.session.close();}
+ },30000);
+});
