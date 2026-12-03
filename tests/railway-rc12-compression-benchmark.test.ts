@@ -3,6 +3,7 @@ import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-sce
 import {privateRuntimePolicyV1} from '../src/rail/guest/private-runtime-policy';
 import {anchorClock, observeClock} from '../src/rail/offline';
 import {runCatchupBatch} from '../src/rail/offline/batch';
+import {PRIVATE_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
 
 const wallTickMs=5_000, seed=20261130;
 const productionEasy=privateRuntimePolicyV1('easy').offlinePolicy;
@@ -15,11 +16,15 @@ const journeys=['s-csmt','s-hwh','s-ndls'] as const;
  * only wall-to-simulation compression changes. Use the same authority that
  * catchup workers use for progression and settlement (no animation). */
 describe('RC-12 deterministic compression benchmark for fixed provisional V6 journeys',()=>{
- it('observes the arrival tick and keeps route, settlement and clock invariants at each rate',async()=>{
+ it.each([
+   {difficulty:'easy',starterModelId:'rc-dp-01',calibrated:false},
+   {difficulty:'easy',starterModelId:'rc-dp-01',calibrated:true},
+   {difficulty:'realism',starterModelId:'rc-ep-01',calibrated:true},
+ ] as const)('benchmarks $difficulty $starterModelId (calibrated: $calibrated) without changing settlement',async({difficulty,starterModelId,calibrated})=>{
   expect(rates).toEqual([300,180,120]); // 120 is an experimental test-only comparison.
   const measurements:{hub:string;template:string;distanceM:number;simS:number;rate:number;firstSettledWallMs:number;roundingLagMs:number}[]=[];
   for(const hub of journeys){
-   const sc=await createIndianPlayableScenario({companyName:'RC12 Clock Benchmark',seed,baseStationId:hub,starterModelId:'rc-dp-01',difficulty:'easy',economyStart:'starter-v2'});
+   const sc=await createIndianPlayableScenario({companyName:'RC12 Clock Benchmark',seed,baseStationId:hub,starterModelId,difficulty,economyStart:'starter-v2',...(calibrated?{tractionRevision:PRIVATE_TRACTION_REVISION}:{})});
    try{
     const initial=await sc.runtime.initialize(0,seed,sc.opening),templateId=sc.starterTemplateId;
     const template=(await initial.inspectManagement()).templates.find(t=>t.id===templateId)!;
@@ -36,7 +41,7 @@ describe('RC-12 deterministic compression benchmark for fixed provisional V6 jou
     expect(expectedArrival).toBe(template.durationS);
     for(const rate of rates){
      let authority=await sc.runtime.open(departure.snapshot);
-     const p={...productionEasy,simSecondsPerWallSecond:rate};
+     const p={...privateRuntimePolicyV1(difficulty).offlinePolicy,simSecondsPerWallSecond:rate};
      const sample=(elapsedMs:number)=>({wallMs:elapsedMs,monotonicMs:elapsedMs,sessionId:'compression-benchmark'});
      let clock=anchorClock(p,sample(0),authority.snapshot().simTimeS),observedArrivalMs=0;
      const expectedTick=Math.ceil(expectedArrival*1000/(rate*wallTickMs))*wallTickMs;

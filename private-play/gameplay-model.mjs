@@ -38,3 +38,29 @@ export function destinationChoices(templates){
 }
 export function percentStock(stock){if(!stock||BigInt(stock.capacity)<=0n)return null;return Number(BigInt(stock.onHand)*100n/BigInt(stock.capacity));}
 export function tutorialStep(trips){return trips.length===0?'create':trips.some(t=>t.closure?.outcome==='settled')?'done':'travel';}
+
+export function stationBookingLabels(t){
+ const terminal=t.stations.length-1;
+ return t.claims.flatMap(c=>{
+  const bank=t.freightCompartments?.find(x=>x.bucketId===c.bucketId);
+  if(!bank&&c.boardIndex===0&&c.alightIndex===terminal)return [];
+  const origin=t.stations[c.boardIndex],destination=t.stations[c.alightIndex];
+  if(!origin||!destination)return [];
+  return [`${bank?bank.commodityId.replaceAll('-',' ').replace(/^./,x=>x.toUpperCase()):c.pricing.kind==='passenger'?'Passengers':'Cargo'}: ${origin.name} to ${destination.name}`];
+ });
+}
+
+export function listedServiceChoices(templates){
+ const byDestination=new Map();
+ for(const template of templates){
+  const final=template.stations.at(-1);
+  if(!final)continue;
+  const group=byDestination.get(final.id)??[];
+  group.push(template);byDestination.set(final.id,group);
+ }
+ return [...byDestination.values()].flatMap(group=>group.map((template,i)=>{
+  const parts=stationBookingLabels(template),via=template.stations.slice(1,-1).map(x=>x.name).join(' / ');
+  const label=template.stations.at(-1).name+' · '+(template.route.distanceM/1000).toLocaleString('en-IN')+' km';
+  return {template,label,detail:parts.join(' · ')||(group.length>1?(via?`Variant ${i+1} via ${via}`:`Variant ${i+1}`):'')};
+ }));
+}

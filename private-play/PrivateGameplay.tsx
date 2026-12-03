@@ -8,7 +8,7 @@ import {RailwayFinanceScreen} from '../src/ui/railway/FinanceScreen';
 import {confirmReviewed} from '../src/ui/railway/confirm-reviewed';
 import {MissionChecklist} from './MissionChecklist';
 import {ServicePanel} from './ServicePanel';
-import {fleetBucket,serviceDestinations,destinationChoices,percentStock,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
+import {fleetBucket,serviceDestinations,destinationChoices,listedServiceChoices,percentStock,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
 import {FleetTrainDrawer} from './FleetTrainDrawer';
 import {RouteTicketReview,DepartureReceiptPanel,type RouteTicketDraft} from './RouteTicketReview';
 import {GeographicBackdrop,type GeographicStatus} from './GeographicBackdrop';
@@ -64,6 +64,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const freight=useMemo(()=>serviceDestinations(row,m?.templates??[],'freight'),[row,m?.templates]);
  const candidates=serviceKind==='freight'?freight:passenger;
  const choices=useMemo(()=>destinationChoices(candidates),[candidates]);
+ const listedChoices=useMemo(()=>listedServiceChoices(candidates),[candidates]);
  const chosen=candidates.find(t=>t.id===target);
  const registered=m?.licensedRoutes?.routes.find(r=>r.routeId===chosen?.route.id);
  const offer=m?.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.expiresAtSimS>m.simTimeS);
@@ -120,15 +121,18 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const backToPicker=()=>{if(busy)return;setTarget('');setPrepared(null);setQuoteId('');fit(candidates);};
  const cancelPicker=()=>{cancel();if(row)selectTrain(row.trainId);};
  async function executeChecked(cmd:Command,d:Data){const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);await session.store.execute(cmd,cursor(d.view));return load();}
- async function assignAndQuote(t:Template,trainId:string,d:Data){
+ async function assignAndQuote(t:Template,trainId:string,d:Data,planFuture=false){
   let registry=d.management.licensedRoutes;if(!registry)throw Error('Route registry unavailable');
   let registered=registry.routes.find(x=>x.routeId===t.route.id);if(!registered)throw Error('Route licence missing');
   const previous=registry.assignments.find(a=>a.trainId===trainId);
   if(previous&&previous.routeId!==registered.routeId){const old=registry.routes.find(x=>x.routeId===previous.routeId);if(!old)throw Error('Previous route missing');d=await executeChecked({requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'unassign',routeId:old.routeId,routeVersion:old.version,expectedRouteRevision:registry.revision,trainId}},d);registry=d.management.licensedRoutes!;registered=registry.routes.find(x=>x.routeId===t.route.id)!;}
   if(!registry.assignments.some(a=>a.trainId===trainId&&a.routeId===registered!.routeId))d=await executeChecked({requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'assign',routeId:registered.routeId,routeVersion:registered.version,expectedRouteRevision:registry.revision,trainId}},d);
-  const qid=key();await executeChecked({requestId:key(),kind:'quote',input:{quoteId:qid,trainId,templateId:t.id}},d);setQuoteId(qid);setPrepared(null);
+  const qid=key(),lead=planFuture?d.management.futureReservationMaxS:null;
+  if(planFuture&&!lead)throw Error('Advance reservation is not enabled for this saved company.');
+  await executeChecked({requestId:key(),kind:'quote',input:{quoteId:qid,trainId,templateId:t.id,...(lead?{plannedDepartureSimS:d.management.simTimeS+lead}:{})}},d);setQuoteId(qid);setPrepared(null);
  }
- const prepare=(draft:RouteTicketDraft)=>void run(async()=>{if(!chosen||!row)return;const d=await load();const current=d.management.rows.find(x=>x.trainId===row.trainId);const t=serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);if(!t||!current)throw Error('Route no longer eligible');const reg=d.management.licensedRoutes;if(!reg)throw Error('Route registry unavailable');
+ const prepare=(draft:RouteTicketDraft)=>void run(async()=>{if(!chosen||!row)return;const d=await load();const current=d.management.rows.find(x=>x.trainId===row.trainId);const t=chosen.relocationYardId?d.management.templates.find(x=>x.id===chosen.id&&x.origin===current?.nodeId&&x.modelId===current?.model.model.id):
+   serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);if(!t||!current)throw Error('Route no longer eligible');const reg=d.management.licensedRoutes;if(!reg)throw Error('Route registry unavailable');
   if(reg.routes.some(x=>x.routeId===t.route.id)){await assignAndQuote(t,current.trainId,d);return;}
   const cmd={requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'create',templateId:t.id,expectedRouteRevision:reg.revision,name:draft.name,color:draft.color,...(d.management.allowDynamicFares&&draft.fares.length?{fares:draft.fares}:{})}};
   const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);const fee=(checked.result as {feeMinor?:string}).feeMinor;if(typeof fee!=='string')throw Error('Exact licence fee unavailable');setPrepared({command:cmd,cursor:cursor(d.view),fee});
@@ -142,7 +146,36 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   if(result.kind==='review'){setPrepared({...prepared,cursor:result.cursor,fee:result.result.feeMinor});setError('The licence fee changed. Review the updated fee before confirming.');return;}
   setPrepared(null);await assignAndQuote(chosen,row.trainId,await load());
  });
- const depart=()=>void run(async()=>{if(!quoteId||!row)return;const d=await load();const offer=d.management.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.trainId===row.trainId);if(!offer||offer.quote.quote.expiresAtSimS<=d.management.simTimeS){setQuoteId('');throw Error('Departure quote expired or is no longer valid. Prepare a new quote before departing.');}await executeChecked({requestId:key(),kind:'dispatch',input:{commandId:key(),quoteId}},d);const next=await load();const t=next.management.trips.find(x=>x.receipt.quoteId===quoteId);if(!t)throw Error('Departure receipt not found; inspect saved history');setReceiptId(t.receipt.tripId);setPicking(false);setTarget('');setQuoteId('');setPrepared(null);setShowTrainDetail(false);setDrawer('enroute');setFollowDispatchTab(true);});
+ const prepareFuture=()=>void run(async()=>{
+  if(!chosen||!row)return;
+  const d=await load(),current=d.management.rows.find(x=>x.trainId===row.trainId);
+  const t=serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);
+  if(!t||!current)throw Error('Route no longer eligible');
+  await assignAndQuote(t,current.trainId,d,true);
+ });
+ const depart=()=>void run(async()=>{if(!quoteId||!row)return;const d=await load();const offer=d.management.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.trainId===row.trainId);if(!offer||offer.quote.quote.expiresAtSimS<=d.management.simTimeS||(offer.quote.plannedDepartureSimS!==undefined&&offer.quote.plannedDepartureSimS<=d.management.simTimeS)){setQuoteId('');throw Error('Departure quote expired or is no longer valid. Prepare a new quote before departing.');}await executeChecked({requestId:key(),kind:'dispatch',input:{commandId:key(),quoteId}},d);const next=await load();const t=next.management.trips.find(x=>x.receipt.quoteId===quoteId);if(!t)throw Error('Departure receipt not found; inspect saved history');setReceiptId(t.receipt.tripId);setPicking(false);setTarget('');setQuoteId('');setPrepared(null);setShowTrainDetail(false);setDrawer('enroute');setFollowDispatchTab(true);});
+ const seriesAction=(type:'register'|'cancel',repeatHours?:number,count?:number)=>void run(async()=>{
+  if(!chosen||!row)return;
+  const d=await load(),m=d.management;
+  if(!m.futureReservationMaxS||!m.licensedRoutes)throw Error('Recurring reservations are unavailable for this saved company.');
+  const existing=m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running');
+  if(type==='cancel'){
+   if(!existing)throw Error('No running service series for this train.');
+   await executeChecked({requestId:key(),kind:'commercial-series',input:{type,seriesId:existing.seriesId}},d);return;
+  }
+  const reciprocal=m.templates.find(t=>t.origin===chosen.destination&&t.destination===chosen.origin&&t.modelId===chosen.modelId&&
+   t.claims.some(c=>c.pricing.kind===(serviceKind==='freight'?'freight':'passenger'))&&m.licensedRoutes!.routes.some(r=>r.routeId===t.route.id));
+  if(!reciprocal)throw Error('Licence the reciprocal commercial route before starting a recurring service.');
+  await executeChecked({requestId:key(),kind:'commercial-series',input:{type,seriesId:key(),trainId:row.trainId,outboundTemplateId:chosen.id,inboundTemplateId:reciprocal.id,
+    firstDepartureSimS:m.simTimeS+600,intervalS:Number(repeatHours)*3600,count}},d);
+ });
+ const cancelReservedTrip=()=>void run(async()=>{
+  if(!receiptId)return;
+  const d=await load(),trip=d.management.trips.find(x=>x.receipt.tripId===receiptId);
+  const planned=trip?.receipt.quote.plannedDepartureSimS;
+  if(!trip||trip.closure||planned===undefined||planned<=d.management.simTimeS)throw Error('The train is no longer waiting for its reserved departure.');
+  await executeChecked({requestId:key(),kind:'cancel',input:{commandId:key(),tripId:receiptId}},d);
+ });
  const changeParking=(action:'park'|'unpark')=>void run(async()=>{
   if(!row)return;
   const d=await load(),train=d.management.rows.find(t=>t.trainId===row.trainId);
@@ -223,27 +256,33 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    onUnpark={canAct&&row?.state==='PARKED'&&row.maintenance.availability==='AVAILABLE'?()=>changeParking('unpark'):undefined}
    tutorial={tutorial==='create'}/>}
  {tutorial==='create'&&drawer&&!showTrainDetail&&(passenger.length>0||freight.length>0)&&!picking&&<div className="rc-coach">Click to create new route</div>}
+ {drawer&&showTrainDetail&&row&&m&&canAct&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
+  <div className="rc-game-error rc-industry-return" key={t.id}><button type="button" onClick={()=>{setPicking(true);closeDrawer();choose(t);}}>REVIEW EMPTY RETURN TO {t.stations.at(-1)?.name}</button></div>)}
  {picking&&!chosen&&<section className="rc-panel rc-destination-panel" aria-label="Route selection"><h2>Select a destination on the map or suggest a route</h2>
   <div className="rc-mode" aria-label="Available service modes">
    {passenger.length>0&&<button type="button" aria-pressed={serviceKind==='passenger'} onClick={()=>switchService('passenger')}>PAX</button>}
    {freight.length>0&&<button type="button" aria-pressed={serviceKind==='freight'} onClick={()=>switchService('freight')}>FREIGHT</button>}
   </div>
-  <p>{choices.size} verified service destinations · {row&&'rangeM' in row.model.model?(row.model.model.rangeM/1000)+' km train range':'No powered unit range'}</p>
+  <p>{choices.size} verified service destinations{listedChoices.length>choices.size?' · '+listedChoices.length+' service variants':''} · {row&&'rangeM' in row.model.model?(row.model.model.rangeM/1000)+' km train range':'No powered unit range'}</p>
   <div className="rc-panel-actions"><button className="rc-cancel" disabled={busy} onClick={cancelPicker}>CANCEL</button>
    <button disabled={!canAct||!candidates.length} onClick={()=>choose(candidates[0]!)}><Shuffle size={15}/> SUGGEST ROUTE</button></div>
   <details><summary>Choose a destination by name</summary><div className="rc-destination-list">
-   {[...choices].map(([id,t])=><button key={id} type="button" onClick={()=>choose(t)}>{t.stations.at(-1)!.name} · {(t.route.distanceM/1000).toLocaleString('en-IN')} km</button>)}
+   {listedChoices.map(({template,label,detail})=><button key={template.id} data-route-template={template.id} type="button" onClick={()=>choose(template)}>{label}{detail&&<small>{detail}</small>}</button>)}
   </div></details>
  </section>}
  {picking&&chosen&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
-   availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart}/>}
- {receipt&&<DepartureReceiptPanel trip={receipt} onClose={()=>setReceiptId('')}/>}
+   availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
+   onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
+   series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}
+   onRegisterSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?(h,n)=>seriesAction('register',h,n):undefined}
+   onCancelSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
+ {receipt&&<DepartureReceiptPanel trip={receipt} stations={m?.templates.find(t=>t.id===receipt.receipt.templateId)?.stations} atSimS={m?.simTimeS} onCancelReservation={cancelReservedTrip} busy={busy} onClose={()=>setReceiptId('')}/>}
  {mail&&<section className="rc-panel" aria-label="Notifications"><h2>Notifications</h2><p>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</p><button onClick={()=>setMail(false)}>Close</button></section>}
  {sub==='checklist'&&<MissionChecklist store={session.store} runSerialized={runAction} onExit={closeSub} revision={data.view.revision}/>}
  {sub==='service'&&m&&<ServicePanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} management={m} onRefresh={load} onClose={closeSub}
    blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}
  {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={closeSub} initialUnit={energyUnit} revision={data.view.revision}/>}
- {sub==='finance'&&m&&<FinancePreview cash={cash(m.liquidity.availableCashMinor)} stage={m.governance.stage} onClose={closeSub}/>}
+ {sub==='finance'&&m&&<FinancePreview store={session.store} revision={data.view.revision} onClose={closeSub}/>}
  {settings&&<SettingsOverlay batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
  {data?.view.catchupPending&&<div className="rc-game-error">Offline catch-up pending. <button onClick={()=>wake.current()}>Continue</button></div>}
  {error&&<div className="rc-game-error" role="alert"><button aria-label="Dismiss error" onClick={()=>setError('')}>×</button>{error}</div>}

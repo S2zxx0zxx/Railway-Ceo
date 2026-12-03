@@ -65,13 +65,22 @@ const odResponse=object({
   // Passenger: paise per boarded passenger. Freight: paise per loaded tonne.
   marginalCostMinor:minor,
 });
-export const decodeDispatchPricing=object({
+const dispatchPricingShape={
   schemaVersion:version1,
   provenance:enumeration(['CALIBRATED_GAME']),
   tripVariableCostMinor:minor,
   responses:distinct(list(odResponse,1,128),x=>x.bucketId),
   candidates:distinct(list(object({id,prices:distinct(list(object({bucketId:id,price:candidatePrice}),1,128),x=>x.bucketId)}),1,16),x=>x.id),
+};
+const monthlyFactor=(v:unknown,p?:string)=>integer(v,p,5000,15000);
+const privateDemandCycle=object({schemaVersion:version1,
+  yearS:(v:unknown,p?:string)=>integer(v,p,86400),
+  passengerSeasonBps:list(monthlyFactor,12,12),freightSeasonBps:list(monthlyFactor,12,12),
+  passengerMinQualityBps:basisPoints,freightMinQualityBps:basisPoints,
 });
+const baselinePricing=object(dispatchPricingShape),cyclicPricing=object({...dispatchPricingShape,demandCycle:privateDemandCycle});
+export const decodeDispatchPricing=(v:unknown,p='dispatch pricing'):ReturnType<typeof baselinePricing>&{demandCycle?:ReturnType<typeof privateDemandCycle>}=>
+  Object.hasOwn(record(v,p),'demandCycle')?cyclicPricing(v,p):baselinePricing(v,p);
 export type DispatchPricing=ReadonlyTree<ReturnType<typeof decodeDispatchPricing>>;
 export type CandidatePrice=ReadonlyTree<ReturnType<typeof candidatePrice>>;
 export type PricingClaim=Readonly<{bucketId:string;distanceM:number;kind:'passenger'|'freight';requested:number;configuredPassengerRefundMinor?:string}>;
@@ -107,6 +116,21 @@ export function validateDispatchPricing(policy:DispatchPricing,claims:readonly P
   }
 }
 
+export type PricingRuntimeContext = Readonly<{simTimeS:number;conditionBps:number}>;
+
+/** Authorized annual simulation clock, not a civil calendar or a second timer. */
+export function pricingDemandFactors(policy:DispatchPricing,kind:PricingClaim['kind'],ctx:PricingRuntimeContext){
+  const c=policy.demandCycle;
+  if(!c)return {seasonBps:10000,qualityBps:10000};
+  const at=BigInt(integer(ctx.simTimeS,'pricing simulation seconds')),year=BigInt(c.yearS);
+  const month=Number((at%year)*12n/year);
+  const condition=BigInt(basisPoints(ctx.conditionBps,'pricing train condition'));
+  const min=BigInt(kind==='passenger'?c.passengerMinQualityBps:c.freightMinQualityBps);
+  return {seasonBps:(kind==='passenger'?c.passengerSeasonBps:c.freightSeasonBps)[month],
+    qualityBps:Number(min+(10000n-min)*condition/10000n)};
+}
+const multiplier=(baseline:number,live:number)=>Math.min(100000,Number(BigInt(baseline)*BigInt(live)/10000n));
+
 /** Pick an entire price vector, not each claim in isolation. Caller supplies
  * the same pure OD allocator used by dispatch, including shared segment seats,
  * competition, current stock and physical cargo capacity. The returned book
@@ -114,17 +138,20 @@ export function validateDispatchPricing(policy:DispatchPricing,claims:readonly P
 export function selectDispatchPricing<T>(
   policy:DispatchPricing,claims:readonly PricingClaim[],generalizedTimeS:number,
   reserve:(requested:ReadonlyMap<string,number>)=>{book:T;allocated:ReadonlyMap<string,number>},
+  ctx?:PricingRuntimeContext,
 ){
+  if(policy.demandCycle&&!ctx)fail('seasonal pricing requires authoritative simulation and train state');
+  const factors=new Map(claims.map(c=>[c.bucketId,ctx?pricingDemandFactors(policy,c.kind,ctx):{seasonBps:10000,qualityBps:10000}]));
   const responses=new Map(policy.responses.map(r=>[r.bucketId,r]));
   let best: {id:string;prices:ReadonlyMap<string,CandidatePrice>;book:T;gross:bigint;contribution:bigint}|undefined;
   for(const candidate of policy.candidates){
     const prices=new Map(candidate.prices.map(row=>[row.bucketId,row.price]));
     const requested=new Map(claims.map(c=>{
-      const r=responses.get(c.bucketId)!,price=prices.get(c.bucketId)!;
+      const r=responses.get(c.bucketId)!,price=prices.get(c.bucketId)!,live=factors.get(c.bucketId)!;
       return [c.bucketId,estimateDemand({
         baseDemand:r.baseUnits,fareMinor:unitPrice(price,c.distanceM),referenceFareMinor:r.referenceUnitPriceMinor,
         generalizedTimeS,referenceTimeS:r.referenceTimeS,fareElasticityBps:r.fareElasticityBps,timeElasticityBps:r.timeElasticityBps,
-        serviceQualityBps:r.serviceQualityBps,seasonBps:r.seasonBps,minRatioBps:r.minRatioBps,maxRatioBps:r.maxRatioBps,maxDemand:c.requested,
+        serviceQualityBps:multiplier(r.serviceQualityBps,live.qualityBps),seasonBps:multiplier(r.seasonBps,live.seasonBps),minRatioBps:r.minRatioBps,maxRatioBps:r.maxRatioBps,maxDemand:c.requested,
       })];
     }));
     // Commercial dispatch cannot omit every demand claim. One zero-response

@@ -1,3 +1,4 @@
+import {PRIVATE_WEAR_LINER,canFitWearLiner} from './reliability-refit';
 import {beginRailwayProfile} from '../profiling';
 import {
   compactAppendLog,
@@ -14,7 +15,7 @@ import { object, list, distinct, id, sha256, enumeration, refine, version1, reco
 import type { RollingStockCatalog } from '../catalog';
 import { RailGraph, type ReadonlyTree } from '../graph';
 import { canonicalRequest, profileHash, digest } from '../routing';
-import { trustAndFreeze } from '../authenticated-state';
+import { appendTrustedArray,trustAndFreeze } from '../authenticated-state';
 import { validateRouteSnapshot } from '../quotes';
 
 const fail=(s:string):never=>{throw new TypeError('Operations: '+s);};
@@ -37,7 +38,10 @@ const wearRule=object({modelId:id,maintenanceIntervalM:positiveM,agePeriodS:posi
 const roleTerms=object({roleId:id,kind:enumeration(['crew','staff']),minorPerPeriod:minor,regularDutyS:seconds,maxDutyS:seconds,overtimeFactorBps:factor});
 const roleRequirement=object({roleId:id,count:(v,p)=>integer(v,p,1,1000)});
 const staffing=object({modelId:id,roles:distinct(list(roleRequirement,1,1000),x=>x.roleId)});
-const workforcePolicy=object({roles:distinct(list(roleTerms,1,1000),r=>r.roleId),staffing:distinct(list(staffing,1,10000),r=>r.modelId)});
+const workforceShape={roles:distinct(list(roleTerms,1,1000),r=>r.roleId),staffing:distinct(list(staffing,1,10000),r=>r.modelId)};
+const legacyWorkforce=object(workforceShape),restedWorkforce=object({...workforceShape,crewRestS:positiveS});
+const workforcePolicy=(v:unknown,p='workforce'):Decoded<typeof legacyWorkforce>&{crewRestS?:number}=>
+ Object.hasOwn(record(v,p),'crewRestS')?restedWorkforce(v,p):legacyWorkforce(v,p);
 const policyShape={id,trackRates:distinct(list(trackRate,0,10000),x=>key(x.regionId,x.trackClass)),terminalRates:distinct(list(terminalRate,0,10000),x=>key(x.stationId,x.activity)),crewRates:distinct(list(crewRate,0,10000),x=>x.roleId),crew:distinct(list(crewMember,0,10000),x=>x.employeeId),staff:distinct(list(staffMember,0,10000),x=>x.employeeId),payrollOriginSimS:seconds,payrollPeriodS:positiveS,wearRules:distinct(list(wearRule,1,10000),x=>x.modelId)};
 const depotRule=object({depotId:id,slots:(v,p)=>integer(v,p,1,1000),modelIds:distinct(list(id,1,10000),x=>x),feeMinor:minor});
 const resaleRule=refine(object({modelId:id,minProceedsMinor:minor,maxProceedsMinor:minor}),x=>BigInt(x.minProceedsMinor)<=BigInt(x.maxProceedsMinor),'resale bounds inverted');
@@ -80,6 +84,7 @@ const depreciationEvent=object({type:enumeration(['depreciate']),trainId:id,atSi
 const disposalEvent=(v:unknown,p='dispose'):Dispose=>Object.hasOwn(record(v,p),'evidence')?boundDispose(v,p):legacyDispose(v,p);
 const tripEvent=object({type:enumeration(['trip']),trip});
 const payrollEvent=object({type:enumeration(['overhead']),period:overhead});
+const fitWearLiner=object({type:enumeration(['fit-wear-liner']),installId:id,trainId:id,atSimS:seconds});
 const hireEvent=object({type:enumeration(['hire-staff']),employeeId:id,roleId:id,atSimS:seconds});
 const fireEvent=object({type:enumeration(['fire-staff']),employeeId:id,atSimS:seconds});
 const dutyMember=object({employeeId:id,shiftId:id});
@@ -87,6 +92,7 @@ const dutyEvent=refine(object({type:enumeration(['assign-duty']),tripId:id,train
 const cancelDutyEvent=object({type:enumeration(['cancel-duty']),tripId:id,atSimS:seconds});
 function event(input:unknown,path='event'){
   const r=record(input,path);
+  if(r.type==='fit-wear-liner')return fitWearLiner(input,path);
   if(r.type==='hire-staff')return hireEvent(input,path);
   if(r.type==='fire-staff')return fireEvent(input,path);
   if(r.type==='assign-duty')return dutyEvent(input,path);
@@ -192,7 +198,7 @@ type ServicePolicy=Decoded<typeof serviceTerms>;
 type AssetTerms=Decoded<typeof assetTerms>;
 type ServiceRecord={job:Decoded<typeof decodeServiceJob>;scheduled:boolean;repair:boolean;conditionBeforeBps:number;targetConditionBps:number;scheduledCostMinor:string;repairCostMinor:string;depotId?:string;depotFeeMinor?:string};
 type MaintenanceRuntime={service:ServicePolicy;asset:AssetTerms;lastServiceSimS:number;lastServiceOdometerM:number;active:ServiceRecord|null;depreciatedThroughSimS:number;disposedAtSimS:number|null};
-type TrainRuntime={opening:Decoded<typeof opening>;conditionBps:number;odometerM:number;lastArrivalSimS:number;lastActivitySimS:number;maintenance:MaintenanceRuntime|null;configEvent?:Decoded<typeof configureEvent>};
+type TrainRuntime={opening:Decoded<typeof opening>;conditionBps:number;odometerM:number;lastArrivalSimS:number;lastActivitySimS:number;maintenance:MaintenanceRuntime|null;configEvent?:Decoded<typeof configureEvent>;wearLiner?:WearLinerReceipt};
 function cumulative(a:AssetTerms,elapsed:bigint){
   const purchase=BigInt(a.purchaseMinor),residual=min(purchase,BigInt(a.residualMinor)),life=BigInt(a.usefulLifeS);
   return (purchase-residual)*min(elapsed,life)/life;
@@ -222,6 +228,7 @@ function availability(tr:TrainRuntime,r:Rule,at:number){
   if(d.scheduled)return 'SERVICE_DUE' as const;
   return 'AVAILABLE' as const;
 }
+type WearLinerReceipt=Readonly<{type:'fit-wear-liner';installId:string;trainId:string;atSimS:number;expenseMinor:string;wearReductionBps:number}>;
 type Employment={employeeId:string;roleId:string;hiredAtSimS:number;firedAtSimS:number|null};
 type Duty=Decoded<typeof dutyEvent>&{status:'assigned'|'settled'|'cancelled';closedAtSimS:number|null};
 type ShiftInterval={start:number;end:number};
@@ -423,13 +430,31 @@ function cloneTrainRuntime(tr:TrainRuntime):TrainRuntime{
     lastActivitySimS:tr.lastActivitySimS,
     maintenance:tr.maintenance?{...tr.maintenance}:null,
     ...(tr.configEvent?{configEvent:tr.configEvent}:{}),
+    ...(tr.wearLiner?{wearLiner:tr.wearLiner}:{}),
   };
+}
+function conflictsWithRest(start:number,end:number,otherStart:number,otherEnd:number,rest:number){
+ // Differences avoid overflowing the supported time domain when applying
+ // rest to a last duty near the upper bound of the simulation clock.
+ return start-otherEnd<rest&&otherStart-end<rest;
 }
 function stepDelta(node:OpNode,e:Event):Omit<OpDelta,'parent'>{
   const ctx=getStaticCtx(node),p=ctx.policy,wf=ctx.wf,roles=ctx.roles,staffingByModel=ctx.staffingByModel,lifecycle=ctx.lifecycle,depots=ctx.depots,resaleRules=ctx.resaleRules,rules=ctx.rules,crew=ctx.crew,rates=ctx.rates;
   const at=e.type==='trip'?e.trip.settledAtSimS:e.type==='overhead'?e.period.settledAtSimS:e.atSimS;
   if(at<getLastSettlement(node))fail('settlement time moved backward');
   const d:Omit<OpDelta,'parent'>={lastSettlement:at};
+  if(e.type==='fit-wear-liner'){
+    const prev=lookupOpTrain(node,e.trainId)??fail('unknown train for wear liner'),m=prev.maintenance;
+    if(prev.wearLiner||!m||m.disposedAtSimS!==null||m.active||prev.conditionBps<PRIVATE_WEAR_LINER.minimumConditionBps||
+      !canFitWearLiner(prev.opening.train.modelId)||collectActiveDuties(node).some(x=>x.trainId===e.trainId))
+      fail('train unavailable or incompatible with wear liner');
+    if(hasInOpSet(node,s=>s.evidenceIds,x=>x.evidenceIdAdd,e.installId))fail('duplicate wear liner installation');
+    const receipt:WearLinerReceipt={type:e.type,installId:e.installId,trainId:e.trainId,atSimS:at,expenseMinor:PRIVATE_WEAR_LINER.expenseMinor,
+      wearReductionBps:PRIVATE_WEAR_LINER.wearReductionBps};
+    d.trainChange=[e.trainId,{...cloneTrainRuntime(prev),wearLiner:receipt,lastActivitySimS:at}];
+    d.evidenceIdAdd=e.installId;d.receiptAdded=receipt;
+    return d;
+  }
   if(e.type==='hire-staff'||e.type==='fire-staff'||e.type==='assign-duty'||e.type==='cancel-duty'){
     if(!wf)fail('dynamic workforce policy unavailable');
     if(e.type==='hire-staff'){
@@ -456,6 +481,12 @@ function stepDelta(node:OpNode,e:Event):Omit<OpDelta,'parent'>{
       for(const m of e.members){
         const x=lookupOpEmployee(node,m.employeeId)??fail('unknown duty employee'),r=roles.get(x.roleId)!;
         if(x.firedAtSimS!==null||r.kind!=='crew'||x.hiredAtSimS>e.startSimS||e.endSimS-e.startSimS>r.maxDutyS)fail('invalid crew duty employment or duration');
+        if(wf?.crewRestS){
+          const rest=wf.crewRestS;
+          if(collectEmployeeShifts(node,m.employeeId).some(x=>conflictsWithRest(e.startSimS,e.endSimS,x.start,x.end,rest))||
+            collectActiveDuties(node).some(x=>x.members.some(c=>c.employeeId===m.employeeId)&&conflictsWithRest(e.startSimS,e.endSimS,x.startSimS,x.endSimS,rest)))
+            fail('crew rest window conflicts with duty');
+        }
         if(hasInOpSet(node,s=>s.dutyShiftIds,x=>x.dutyShiftIdsAdd,m.shiftId)||hasInOpSet(node,s=>s.shiftIds,x=>x.shiftIdsAdd,m.shiftId))fail('duplicate duty shift ID');
         addDutyShiftIds.push(m.shiftId);counts.set(x.roleId,(counts.get(x.roleId)??0)+1);
       }
@@ -606,7 +637,9 @@ function stepDelta(node:OpNode,e:Event):Omit<OpDelta,'parent'>{
   const crewMinor=money(payroll.reduce((n,x)=>n+BigInt(x.costMinor),0n));
   const tr=cloneTrainRuntime(prevTr);
   const age=BigInt(tr.opening.ageAtAcquisitionS)+BigInt(t.departureSimS-tr.opening.acquiredAtSimS);
-  const w=wear(rules.get(tr.opening.train.modelId)!,t.distanceM,age,t.loadFactorBps,tr.conditionBps);
+  const unmodified=wear(rules.get(tr.opening.train.modelId)!,t.distanceM,age,t.loadFactorBps,tr.conditionBps);
+  const loss=tr.wearLiner?Number(ceil(BigInt(unmodified.wearBps)*BigInt(10000-tr.wearLiner.wearReductionBps),10000n)):unmodified.wearBps;
+  const w=tr.wearLiner?{...unmodified,wearBps:loss,afterConditionBps:tr.conditionBps-loss}:unmodified;
   tr.conditionBps=w.afterConditionBps;tr.odometerM=checkedAdd(tr.odometerM,t.distanceM);tr.lastArrivalSimS=t.arrivalSimS;tr.lastActivitySimS=t.arrivalSimS;
   d.trainChange=[t.trainId,tr];
   d.tripIdAdd=t.tripId;
@@ -739,6 +772,7 @@ type OperatingReceipt=
   |{type:'service-complete';jobId:string;trainId:string;completedAtSimS:number;conditionBeforeBps:number;conditionAfterBps:number;totalCostMinor:string}
   |{type:'depreciation';trainId:string;throughSimS:number;purchaseMinor:string;residualMinor:string;effectiveResidualMinor:string;accumulatedDepreciationMinor:string;bookValueMinor:string;noncashExpenseMinor:string;cashExpenseMinor:string}
   |{type:'disposal';trainId:string;disposedAtSimS:number;purchaseMinor:string;residualMinor:string;effectiveResidualMinor:string;accumulatedDepreciationMinor:string;bookValueMinor:string;noncashExpenseMinor:string;resaleProceedsMinor:string;disposalGainLossMinor:string}
+  |WearLinerReceipt
   |{type:'trip';tripId:string;trainId:string;track:{regionId:string;trackClass:string;distanceM:number;costMinor:string}[];terminals:{stopIndex:number;activity:Decoded<typeof activity>;stationId:string;costMinor:string}[];trackMinor:string;terminalMinor:string;payroll:{employeeId:string;roleId:string;durationS:number;costMinor:string}[];crewMinor:string;wear:{beforeConditionBps:number;ageFactorBps:number;loadFactorBps:number;conditionFactorBps:number;wearBps:number;afterConditionBps:number};odometerM:number;totalCostMinor:string};
 interface OperatingView{
   revision:number;
@@ -838,11 +872,21 @@ export function findOperatingTripEvent(catalog:RollingStockCatalog,input:unknown
   }
   return undefined;
 }
+export function findTrainWearLiner(catalog:RollingStockCatalog,input:unknown,trainId:string){
+  return lookupOpTrain(readOperatingNode(catalog,input),trainId)?.wearLiner??null;
+}
 export function findOperatingTrain(catalog:RollingStockCatalog,input:unknown,trainId:string){
   const t=lookupOpTrain(readOperatingNode(catalog,input),trainId);
   if(!t)return undefined;
   return {trainId,conditionBps:t.conditionBps,odometerM:t.odometerM,lastArrivalSimS:t.lastArrivalSimS,lastActivitySimS:t.lastActivitySimS};
 }
+/** Use the same cumulative depreciation as a disposal at the given time. */
+export function projectOperatingAssetAt(catalog:RollingStockCatalog,input:unknown,trainId:string,atSimS:number){
+  const t=lookupOpTrain(readOperatingNode(catalog,input),trainId),m=t?.maintenance;
+  if(!t||!m||m.disposedAtSimS!==null||atSimS<m.depreciatedThroughSimS)fail('train asset is not available for valuation');
+  return calculateDepreciation({asset:m!.asset,fromElapsedS:m!.depreciatedThroughSimS-t!.opening.acquiredAtSimS,toElapsedS:atSimS-t!.opening.acquiredAtSimS});
+}
+
 export function findOperatingMaintenance(catalog:RollingStockCatalog,input:unknown,trainId:string){
   const node=readOperatingNode(catalog,input),t=lookupOpTrain(node,trainId);
   if(!t)return undefined;
@@ -851,6 +895,30 @@ export function findOperatingMaintenance(catalog:RollingStockCatalog,input:unkno
 }
 export function findOperatingDuty(catalog:RollingStockCatalog,input:unknown,tripId:string){
   return lookupOpDuty(readOperatingNode(catalog,input),tripId);
+}
+// Production dispatcher uses the same eligibility rule that the operating
+// reducer independently rechecks. Prefer the employee rested longest, then
+// stable ID; use recorded worked intervals, not wall-clock timestamps.
+export function selectRestedOperatingCrew(catalog:RollingStockCatalog,input:unknown,trainId:string,start:number,end:number){
+ const node=readOperatingNode(catalog,input),ctx=getStaticCtx(node),rest=ctx.wf?.crewRestS??0;
+ const train=lookupOpTrain(node,trainId)??fail('unknown owned train');
+ const requirement=ctx.staffingByModel.get(train.opening.train.modelId)??fail('missing model staffing');
+ const duties=collectActiveDuties(node),roster=buildOperatingView(node).workforce?.employees??[];
+ const result:string[]=[];
+ for(const {roleId,count} of requirement){
+  const role=ctx.roles.get(roleId)??fail('unknown crew role');
+  if(end<=start||end-start>role.maxDutyS)fail('crew duty duration exceeded');
+  const eligible=roster.flatMap(e=>{
+   if(e.roleId!==roleId||e.firedAtSimS!==null||e.hiredAtSimS>start||
+     duties.some(d=>d.members.some(m=>m.employeeId===e.employeeId)&&conflictsWithRest(start,end,d.startSimS,d.endSimS,rest)))return [];
+   const past=collectEmployeeShifts(node,e.employeeId);
+   if(past.some(x=>conflictsWithRest(start,end,x.start,x.end,rest)))return [];
+   return [{id:e.employeeId,last:past.reduce((latest,x)=>x.end<=start?Math.max(latest,x.end):latest,-1)}];
+  }).sort((a,b)=>a.last-b.last||order(a.id,b.id));
+  if(eligible.length<count)fail('no rested crew available');
+  result.push(...eligible.slice(0,count).map(e=>e.id));
+ }
+ return result.sort(order);
 }
 export function hasOperatingShiftOverlap(catalog:RollingStockCatalog,input:unknown,employeeIds:readonly string[],startSimS:number,endSimS:number):boolean{
   const node=readOperatingNode(catalog,input);
@@ -972,7 +1040,7 @@ function appendOperatingEvent(catalog:RollingStockCatalog,input:unknown,q:Decode
   if(q.expectedRevision!==prev.revision)fail('STALE_OPERATING_REVISION');
   const cleanEvent=canonicalEvent(q.event);
   const delta=stepDelta(prevNode,cleanEvent);
-  const nextEvents=[...(prev.events as Event[]),cleanEvent];
+  const nextEvents=appendTrustedArray(prev.events as Event[],[cleanEvent]) as Event[];
   let archive=prev.archive as DomainArchive<Event>|undefined;
   let finalEvents=nextEvents;
   let compacted=false;
@@ -1102,7 +1170,7 @@ export async function appendAcquiredTrain(catalog:RollingStockCatalog,input:unkn
  if(hasInOpSet(prevNode,st=>st.evidenceIds,x=>x.evidenceIdAdd,e.evidence!.evidenceId))fail('acquisition evidence already consumed');
  if(s.opening.length>=DOMAIN_MAX_LIST_SIZE)fail('operating history limit');
  const nextOpening=[...(s.opening as Book['opening']),o].sort((a,b)=>order(a.train.id,b.train.id));
- const nextEvents=[...(s.events as Event[]),e];
+ const nextEvents=appendTrustedArray(s.events as Event[],[e]) as Event[];
  let archive=s.archive as DomainArchive<Event>|undefined;
  let finalEvents=nextEvents;
  if(finalEvents.length>=DOMAIN_COMPACT_TRIGGER){
@@ -1120,7 +1188,7 @@ export async function appendDynamicTrain(catalog:RollingStockCatalog,input:unkno
  if(lookupOpTrain(prevNode,o.train.id)||o.train.companyId!==s.companyId||o.train.state!=='PARKED'||o.train.baseId===null||o.train.routeId!==null||o.odometerM!==0||o.ageAtAcquisitionS!==0)fail('invalid or duplicate dynamic train');
  if(s.opening.length>=DOMAIN_MAX_LIST_SIZE)fail('operating history limit');
  const nextOpening=[...(s.opening as Book['opening']),o].sort((a,b)=>order(a.train.id,b.train.id));
- const nextEvents=[...(s.events as Event[]),e];
+ const nextEvents=appendTrustedArray(s.events as Event[],[e]) as Event[];
  let archive=s.archive as DomainArchive<Event>|undefined;
  let finalEvents=nextEvents;
  if(finalEvents.length>=DOMAIN_COMPACT_TRIGGER){

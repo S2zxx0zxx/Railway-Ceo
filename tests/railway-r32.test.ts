@@ -91,3 +91,21 @@ describe('R32 short advance queue parity',()=>{
   expect(q).toEqual(before);
  });
 });
+
+describe('R32 fused checked enqueue and advance',()=>{
+ it.each([1,2,64])('has identical canonical history and replay for budget %s',async budget=>{
+  const {engine,s}=await setup();
+  const a=await engine.enqueue(s,[req(100),...Array.from({length:450},(_,i)=>req(5+i%50))]);
+  const r=[req(2,'chain'),req(3),req(2,'add',7)];
+  const staged=await engine.advance(await engine.enqueue(copy(a),r),7,budget);
+  const fused=await engine.enqueueAndAdvance(copy(a),r,7,budget);
+  expect(fused).toEqual(staged);
+  expect(await engine.restore(copy(fused.snapshot))).toEqual(staged.snapshot);
+ });
+ it('rejects wrong mandatory ordering and reducer failure without changing input',async()=>{
+  const {engine,s}=await setup({nextBoundary:x=>({simTimeS:x.boundary,kind:'review'})});
+  await expect(engine.enqueueAndAdvance(s,[req(10),req(10,'review',0)],10,8)).rejects.toThrow('mandatory boundary');
+  await expect(engine.enqueueAndAdvance(s,[req(1),req(2,'explode')],3,5)).rejects.toThrow('fixture failure');
+  expect(s.state).toEqual(init);expect(s.sequence).toBe(0);
+ });
+});

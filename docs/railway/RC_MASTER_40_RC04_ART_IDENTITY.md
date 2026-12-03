@@ -13,7 +13,7 @@ The owner selected all four as the highest-tier set, to sit at the bottom of the
 | `95558` (locked Horizon X master) | WEBP RGB, 1536 × 874 | 304,814 | `0cb2a6592113f7c8be0b3ef318aad5e97a17a008df45aab3f9af5d7abcc82964` |
 | `97532` | WEBP RGB, 1536 × 874 | 340,228 | `d3f945d25e78d5ca584428572116b0126fc4492f78594b2aefffcbfc94cce7cd` |
 
-All six copies examined decoded fully. The four selected files are distinct by actual bytes; the base-name `95558.webp` and the other two recovered `95558` filename variations are exact byte aliases of the same WEBP. No resampling, retouching, conversion or deduplication of the user's originals was performed. These hashes identify the recovered WEBP bytes, not the earlier reference filenames ending in `.png`; this audit did not obtain and hash those exact PNG bytes or verify any claimed transformation chain.
+All six copies examined decoded fully. The four selected files are distinct by actual bytes; the base-name `95558.webp` and the other two recovered `95558` filename variations are exact byte aliases of the same WEBP. No resampling, retouching, conversion or deduplication of the user's originals was performed. A readback of the two exact attachments used to lock the Horizon X master identifies them as `95558(2).webp` and `95558(3).webp`, both the byte-identical uploads already hashed above, even though the chat called the image `95558.png`. The other three numbered selections also resolve to the matching same-conversation WEBP uploads. The received WEBPs, not an assumed PNG, are the authoritative reference bytes. A separately named PNG would be a different source until its derivation is verified. No upstream PNG-to-WEBP transformation was proved.
 
 ## Comparison and remaining gate
 

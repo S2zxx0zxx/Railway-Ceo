@@ -60,7 +60,7 @@ export function prepareFleet(graph:RailGraph,companyId:string,input:unknown){
     if(baseCount>=y.base.capacity+bExtra)fail('base capacity exhausted');
     return y;
   }
-  function project(starts:readonly Start[],history:readonly FleetRecord[],trips:readonly Trip[],closures:readonly Closure[],jobs:readonly Job[],dynamic?:{extra?:readonly {trainId:string;yardId:string;nodeId:string}[];retired?:readonly string[];yardExtras?:Readonly<Record<string,number>>}){
+  function project(starts:readonly Start[],history:readonly FleetRecord[],trips:readonly Trip[],closures:readonly Closure[],jobs:readonly Job[],dynamic?:{extra?:readonly {trainId:string;yardId:string;nodeId:string}[];retired?:readonly string[];liquidated?:ReadonlySet<string>;yardExtras?:Readonly<Record<string,number>>}){
     const extraCount=dynamic?.extra?.length??0;
     if(starts.length!==config.opening.length+extraCount||history.length>config.maxHistory)fail('fleet opening or history limit');
     const rows:Row[]=[],rowByTrain=new Map<string,Row>();
@@ -142,8 +142,9 @@ export function prepareFleet(graph:RailGraph,companyId:string,input:unknown){
     if(dynamic?.retired){
       for(const tid of dynamic.retired){
         const r=rowByTrain.get(tid);
-        if(!r||r.state!=='PARKED'||r.yardId===null||r.tripId||r.jobId)return fail('invalid retired train state');
-        decYard(r.yardId);
+        if(!r||r.tripId||r.jobId||r.inboundYardId)return fail('invalid retired train state');
+        if(r.state==='PARKED'&&r.yardId!==null)decYard(r.yardId);
+        else if(!dynamic.liquidated?.has(tid)||r.yardId!==null||!['IDLE','ASSIGNED'].includes(r.state))return fail('invalid retired train state');
         r.yardId=null;r.state='OUT_OF_SERVICE';r.routeId=null;
       }
     }

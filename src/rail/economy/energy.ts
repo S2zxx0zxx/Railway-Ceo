@@ -7,7 +7,7 @@ import { RailGraph, type ReadonlyTree } from '../graph';
 import { RailCompatibility } from '../compatibility';
 import { canonicalRequest, profileHash, digest } from '../routing';
 import { validateRouteSnapshot } from '../quotes';
-import { trustAndFreeze } from '../authenticated-state';
+import { appendTrustedArray,trustAndFreeze } from '../authenticated-state';
 import { continuousElectricEnergy } from '../movement/continuous-electric';
 import { continuousDieselConsumption } from '../movement/continuous-work';
 import {
@@ -581,7 +581,7 @@ function appendEnergyEvent(input:unknown,q:Decoded<typeof command>):EnergyBook{
   if(prev.revision!==q.expectedRevision)fail('STALE_ENERGY_REVISION');
   const cleanEvent=canonicalEvent(q.event);
   const delta=validateAndStepDelta(prevNode,cleanEvent);
-  const nextEvents=[...(prev.events as Event[]),cleanEvent];
+  const nextEvents=appendTrustedArray(prev.events as Event[],[cleanEvent]) as Event[];
   let archive=prev.archive as DomainArchive<Event>|undefined;
   let finalEvents=nextEvents;
   let compacted=false;

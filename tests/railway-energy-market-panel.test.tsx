@@ -45,3 +45,11 @@ it('limits a purchase to exact affordable raw quantity rounded against the displ
  expect(quoteEnergyEstimate(11235956n,price)).toBeGreaterThan(100000000n);
  expect(affordableEnergy(5n,0n,price,10000)).toBe(5n);
 });
+
+it('limits a purchase by current regional supply without applying legacy market limits',()=>{
+ const price={priceMinor:'100',priceQuantity:'100'};
+ expect(affordableEnergy(120n,100n,price)).toBe(100n);
+ expect(affordableEnergy(120n,100n,price,0,30n)).toBe(30n);
+ expect(affordableEnergy(120n,100n,price,10000,0n)).toBe(0n);
+ expect(affordableEnergy(20n,100n,price,0,30n)).toBe(20n);
+});

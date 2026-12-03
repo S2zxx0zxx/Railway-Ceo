@@ -47,3 +47,25 @@ This is deterministic renewal of the already configured game allowance, not
 a claim about industrial output. Industry production, input consumption,
 contracts, seasonal/commodity volume calibration and mixed wagon or axle
 physics remain separate.
+
+## Consistent commodity on shared industrial OD stock
+
+The new `bulk-od-v2` policy resolves one commodity per directed industrial
+OD before constructing dispatch templates. Previously the Nagpur–Bengaluru
+mixed service treated shared container stock as parcels, while the dedicated
+freight service treated it as containers. A shared window now has the same
+commodity and density regardless of the booking template; each train retains
+its own usable L and rated kg. Unrelated routes and the reverse direction
+still use existing game rules. A duplicated or inconsistent directed
+industrial authority is rejected at configuration preparation.
+
+The actual private gameplay test licenses and runs an electric freight train
+and a mixed train from Nagpur to Bengaluru. Their respective capacities are
+1,430,000 kg and 302,500 kg using the same 550,000 g/m³ container density. Both
+claims reserve from one stock and, after settlement, their delivered kg sum
+equals the original reservation total; money postings and reopen are verified.
+The old `bulk-v1` choice still produces its earlier policy, with unchanged
+opening resources and authenticated configuration identity. This aligns
+already authored game profiles; it does not assert physical composition,
+measured density, axle load, use of separate wagon compartments, or real
+industry statistics.

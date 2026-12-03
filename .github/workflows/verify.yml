@@ -9,6 +9,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -20,9 +23,46 @@ jobs:
       - run: npm ci --no-audit --no-fund
       - run: npm run typecheck
       - run: npx tsc --noEmit -p tsconfig.private-play.json
-      - run: npm test
+      - name: Run game tests outside the dedicated active-campaign jobs
+        run: npm test -- --exclude tests/railway-rc11-20-active-passenger-campaign.test.ts --exclude tests/railway-rc19-active-freight-campaign.test.ts
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:
           name: railway-development-dist
           path: railway-dist
+  active-campaign:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - kind: passenger
+            file: tests/railway-rc11-20-active-passenger-campaign.test.ts
+            artifact: rc39-active-horizon-evidence
+          - kind: freight
+            file: tests/railway-rc19-active-freight-campaign.test.ts
+            artifact: rc19-freight-horizon-evidence
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm ci --no-audit --no-fund
+      - name: Run active ${{ matrix.kind }} campaign without competing tests
+        env:
+          RAILWAY_CAMPAIGN_EVIDENCE: ${{ runner.temp }}/rc39-active-horizons.ndjson
+          CAMPAIGN_TEST: ${{ matrix.file }}
+        run: |
+          git rev-parse HEAD > "${RUNNER_TEMP}/rc39-tested-commit.txt"
+          npm test -- "$CAMPAIGN_TEST"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ runner.temp }}/rc39-active-horizons.ndjson
+            ${{ runner.temp }}/rc39-tested-commit.txt
+          if-no-files-found: error

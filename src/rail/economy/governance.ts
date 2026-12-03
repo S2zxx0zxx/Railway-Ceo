@@ -7,7 +7,7 @@ import { immutableReplayCache } from '../immutable-replay';
 import { beginRailwayProfile } from '../profiling';
 import { sha256Sync } from '../domain-checkpoint';
 import type { RollingStockCatalog } from '../catalog';
-import { inspectAccountingTimeline, applyAccountingCommand, decodeAccountingSourceVersions, allAccountingTransactions, findAccountingTransaction, type AccountingSources, type AccountingBook } from './accounting';
+import { inspectAccountingTimelineIndex, applyAccountingCommand, decodeAccountingSourceVersions, allAccountingTransactions, findAccountingTransaction, type AccountingSources, type AccountingBook } from './accounting';
 import { valueCompany } from './company';
 import { decodeDemandBook, allDemandTrips, diffDemandSince, findDemandTrip, type DemandBook } from './demand';
 import { decodeRevenueBook, allRevenueRecords, diffRevenueSince, findRevenueRecord, type RevenueBook } from './revenue';
@@ -27,7 +27,7 @@ const positiveCount=refine(integer,x=>x>0,'positive count required');
 const positiveMoney=refine(minor,x=>x!=='0','positive money required');
 const shortId=refine(id,x=>x.length<=64&&!x.includes(':'),'short recovery ID required');
 function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}return v as ReadonlyTree<T>;}
-const metric=enumeration(['completed-trips','on-time-trips','served-routes','service-completions','subsidy-claims']);
+const metric=enumeration(['completed-trips','on-time-trips','served-routes','service-completions','subsidy-claims','paid-passenger-trips','paid-freight-trips']);
 const milestone=object({id,metric,target:positiveCount});
 const unlock=object({id,minCompletedTrips:integer,minReliabilityBps:basisPoints,minAvailableCashMinor:minor,minEquityMinor:minor,requiredMilestones:distinct(list(id,0,1000),x=>x),fleetLimit:integer});
 const policyShape={id,companyId:id,startSimS:seconds,reviewPeriodS:positiveS,gracePeriodS:positiveS,minOperatingCashMinor:minor,minPayoffEquityMinor:minor,rescueBudgetMinor:minor,maxRescues:integer,rescueTermS:positiveS,rescueInterestBps:basisPoints,liquidationRecoveryBps:basisPoints,milestones:distinct(list(milestone,0,1000),x=>x.id),unlocks:distinct(list(unlock,0,1000),x=>x.id)};
@@ -59,7 +59,7 @@ function canonicalPolicyAndHash(p:GovernancePolicy):{canon:GovernancePolicy;hash
   }
   return {canon,hash:h};
 }
-type Timeline=Awaited<ReturnType<typeof inspectAccountingTimeline>>;
+type Timeline=Awaited<ReturnType<typeof inspectAccountingTimelineIndex>>;
 type Snapshot=Timeline['initial'];
 type Stage='HEALTHY'|'GRACE'|'LIQUIDATION'|'RESTART_AUTHORIZED';
 const safeTime=(n:bigint)=>n>BigInt(MAX_INTEGER)?null:Number(n);
@@ -146,7 +146,7 @@ class GovCowMap<K,V>{
 }
 type LifecycleSeed={
   policyHash:string;startSimS:number;openingCashMinor:string;initial:Snapshot;processedLen:number;
-  firstPoint:Timeline['timeline'][number]|null;lastPoint:Timeline['timeline'][number]|null;lastTx:ReturnType<typeof allAccountingTransactions>[number]|null;
+  firstPoint:NonNullable<ReturnType<Timeline['timeline']['at']>>|null;lastPoint:NonNullable<ReturnType<Timeline['timeline']['at']>>|null;lastTx:ReturnType<typeof allAccountingTransactions>[number]|null;
   stage:Stage;since:number|null;deadline:bigint|null;liquidatedAt:number|null;boundary:bigint;used:bigint;count:number;restartId:string|null;policyBound:boolean;
   recoveryIds:Set<string>;claimedRewards:Set<string>;earnedPoints:bigint;history:{atSimS:number;state:Stage;reasons:string[]}[];
   settledTrips:GovCowSet;recognizedGrants:Set<string>;
@@ -169,7 +169,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   if(txCount!==x.timeline.length)fail('accounting timeline mismatch');
   const seedMap=lifecycleSeeds.get(c.catalog);
   const prev=seedMap?.get(policyHash);
-  const canContinue=prev!==undefined&&prev.startSimS===x.book.startSimS&&prev.openingCashMinor===x.book.openingCashMinor&&same(x.initial,prev.initial)&&x.timeline.length>=prev.processedLen&&(prev.processedLen===0||(x.timeline[0]===prev.firstPoint&&x.timeline[prev.processedLen-1]===prev.lastPoint&&accountingTxAt(x.book,prev.processedLen-1)===prev.lastTx));
+  const canContinue=prev!==undefined&&prev.startSimS===x.book.startSimS&&prev.openingCashMinor===x.book.openingCashMinor&&same(x.initial,prev.initial)&&x.timeline.length>=prev.processedLen&&(prev.processedLen===0||(x.timeline.at(0)===prev.firstPoint&&x.timeline.at(prev.processedLen-1)===prev.lastPoint&&accountingTxAt(x.book,prev.processedLen-1)===prev.lastTx));
   let stage:Stage=canContinue?prev!.stage:'HEALTHY';
   let since:number|null=canContinue?prev!.since:null;
   let deadline:bigint|null=canContinue?prev!.deadline:null;
@@ -208,11 +208,11 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   const getEnergy=()=>cachedEnergy??(cachedEnergy=inspectEnergyBook(c.energy));
   const getDemand=()=>cachedDemand??(cachedDemand=decodeDemandBook(c.demand));
   const getRevenue=()=>cachedRevenue??(cachedRevenue=decodeRevenueBook(c.revenue,getDemand()));
-  function historicalCount(m:Decoded<typeof metric>,at:number){
+  function historicalCount(m:Decoded<typeof metric>,at:number):number{
     const demand=getDemand(),revenue=getRevenue();
     const served=new Set(allDemandTrips(demand).filter(t=>t.status==='served').map(t=>t.tripId));
     const completed=allRevenueRecords(revenue).filter(r=>served.has(r.terms.tripId)&&settledTrips.has(r.terms.tripId)&&!r.binding.serviceId.startsWith('r36:relocation:')&&r.closed?.evidence.arrivalSimS!=null&&r.closed.evidence.arrivalSimS<=at);
-    switch(m){case 'completed-trips':return completed.length;case 'on-time-trips':return completed.filter(r=>r.closed!.evidence.arrivalSimS!-r.binding.dispatchSimS<=r.terms.promisedDurationS).length;case 'served-routes':return new Set(completed.map(r=>JSON.stringify(r.binding.stopIds))).size;case 'service-completions':return getOps().receipts.filter(r=>r.type==='service-complete'&&r.completedAtSimS<=at).length;case 'subsidy-claims':return inspectIncentiveBook(c.incentives,demand,revenue).receipts.filter(r=>r.type==='subsidy'&&r.subsidyRevenueMinor!=='0'&&recognizedGrants.has(r.tripId)).length;}
+    switch(m){case 'completed-trips':return completed.length;case 'on-time-trips':return completed.filter(r=>r.closed!.evidence.arrivalSimS!-r.binding.dispatchSimS<=r.terms.promisedDurationS).length;case 'served-routes':return new Set(completed.map(r=>JSON.stringify(r.binding.stopIds))).size;case 'service-completions':return getOps().receipts.filter(r=>r.type==='service-complete'&&r.completedAtSimS<=at).length;case 'paid-passenger-trips':return completed.filter(r=>BigInt(r.closed!.totals.passengerGrossMinor)>BigInt(r.closed!.totals.passengerRefundMinor)).length;case 'paid-freight-trips':return completed.filter(r=>BigInt(r.closed!.totals.cargoGrossMinor)>0n).length;case 'subsidy-claims':return inspectIncentiveBook(c.incentives,demand,revenue).receipts.filter(r=>r.type==='subsidy'&&r.subsidyRevenueMinor!=='0'&&recognizedGrants.has(r.tripId)).length;}
   }
   if(p.progression){
     const ordinary=x.book.policy.ordinary;
@@ -221,7 +221,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   if(!canContinue)assess(x.initial);
   const startJ=canContinue?prev!.processedLen:0;
   for(let j=startJ;j<x.timeline.length;j++){
-    const point=x.timeline[j],a=accountingTxAt(x.book,j).action,t=parseTag(point.commandId),at=point.before.atSimS;
+    const point=x.timeline.at(j)!,a=accountingTxAt(x.book,j).action,t=parseTag(point.commandId),at=point.before.atSimS;
     if(state()==='RESTART_AUTHORIZED')fail('archived company history cannot advance');
     if(BigInt(at)>boundary)fail('missing periodic solvency review boundary');
     if(BigInt(at)===boundary)boundary+=BigInt(p.reviewPeriodS);
@@ -238,7 +238,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
       if(state()!=='GRACE')fail('recovery loan requires grace state');
       let borrow=a;
       if(t.kind==='refinance'){
-        const next=accountingTxAt(x.book,j+1),nextPoint=x.timeline[j+1];
+        const next=accountingTxAt(x.book,j+1),nextPoint=x.timeline.at(j+1);
         if(a.type!=='repay'||!next||!nextPoint||next.commandId!==tag('refinance-loan',t.id)||next.action.type!=='borrow'||next.action.atSimS!==at)return fail('refinance must be an atomic payoff and replacement loan');
         const old=x.view.liquidityView.loans.find(l=>l.loan.id===a.loanId);
         const payment=x.view.liquidityView.receipts.find(r=>r.type==='repay'&&r.commandId.startsWith('r29-'+j+'-'));
@@ -271,20 +271,20 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
     else if(a.type==='borrow'&&a.offerId&&p.progression?.recoveryOfferIds.includes(a.offerId))fail('designated recovery offer cannot be used ordinarily');
     if(a.type==='settle-trip')settledTrips.add(a.tripId);
     if(a.type==='subsidy')recognizedGrants.add(a.tripId);
-    assess(x.timeline[j].after);
+    assess(point.after);
   }
   if(settledTrips.depth>=63)settledTrips=settledTrips.flatten();
   let map=seedMap;if(!map){map=new Map();lifecycleSeeds.set(c.catalog,map);}
   const lastTx=txCount>0?accountingTxAt(x.book,txCount-1):null;
-  map.set(policyHash,{policyHash,startSimS:x.book.startSimS,openingCashMinor:x.book.openingCashMinor,initial:x.initial,processedLen:x.timeline.length,firstPoint:x.timeline[0]??null,lastPoint:x.timeline.at(-1)??null,lastTx,stage,since,deadline,liquidatedAt,boundary,used,count,restartId,policyBound,recoveryIds:new Set(recoveryIds),claimedRewards:new Set(claimedRewards),earnedPoints,history:[...history],settledTrips,recognizedGrants:new Set(recognizedGrants)});
+  map.set(policyHash,{policyHash,startSimS:x.book.startSimS,openingCashMinor:x.book.openingCashMinor,initial:x.initial,processedLen:x.timeline.length,firstPoint:x.timeline.at(0)??null,lastPoint:x.timeline.at(-1)??null,lastTx,stage,since,deadline,liquidatedAt,boundary,used,count,restartId,policyBound,recoveryIds:new Set(recoveryIds),claimedRewards:new Set(claimedRewards),earnedPoints,history:[...history],settledTrips,recognizedGrants:new Set(recognizedGrants)});
   while(map.size>8)map.delete(map.keys().next().value!);
   return {stage:state(),policyBound,since,deadline:deadline===null?null:safeTime(deadline),liquidatedAt,nextReviewSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(boundary),nextActionDueSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(deadline!==null&&state()==='GRACE'?min(boundary,deadline):boundary),rescueUsedMinor:money(used),rescueRemainingMinor:money(BigInt(p.rescueBudgetMinor)-used),rescueCount:count,restartId,history,...(p.progression?{progression:{difficulty:p.progression.difficulty,scenarioPolicySha256:p.progression.scenarioPolicySha256,claimedMilestones:[...claimedRewards].sort(),earnedPoints:Number(earnedPoints)}}:{})};
 }
-type TripFlags={inActiveD:boolean;inServed:boolean;inActiveR:boolean;commercial:boolean;closed:boolean;completed:boolean;onTime:boolean;routeKey:string|null};
+type TripFlags={inActiveD:boolean;inServed:boolean;inActiveR:boolean;commercial:boolean;closed:boolean;completed:boolean;onTime:boolean;paidPassenger:boolean;paidFreight:boolean;routeKey:string|null};
 type CommercialMeta={
   dBook:DemandBook;rBook:RevenueBook;tripMeta:GovCowMap<string,TripFlags>;
   activeDemand:GovCowSet;activeSorted:string[]|null;activeDRMismatch:number;
-  closedCommercialCount:number;completedCount:number;onTimeCount:number;
+  closedCommercialCount:number;completedCount:number;onTimeCount:number;paidPassengerCount:number;paidFreightCount:number;
   routeCounts:GovCowMap<string,number>;distinctRouteCount:number;
   maxDispatchSimS:number;maxArrivalSimS:number;
   lastTouched:readonly string[];
@@ -308,7 +308,7 @@ function getCommercialMeta(catalog:RollingStockCatalog,d:DemandBook,r:RevenueBoo
     let tripMeta=new GovCowMap(prev.tripMeta);
     let activeDemand=new GovCowSet(prev.activeDemand);
     const activeSorted=prev.activeSorted?[...prev.activeSorted]:null;
-    let mismatch=prev.activeDRMismatch,closedCount=prev.closedCommercialCount,completedCount=prev.completedCount,onTimeCount=prev.onTimeCount;
+    let mismatch=prev.activeDRMismatch,closedCount=prev.closedCommercialCount,completedCount=prev.completedCount,onTimeCount=prev.onTimeCount,paidPassengerCount=prev.paidPassengerCount,paidFreightCount=prev.paidFreightCount;
     let routeCounts=new GovCowMap(prev.routeCounts);
     let distinctRouteCount=prev.distinctRouteCount,maxDispatchSimS=prev.maxDispatchSimS,maxArrivalSimS=prev.maxArrivalSimS;
     const touched=new Set<string>(dDiff);
@@ -321,6 +321,7 @@ function getCommercialMeta(catalog:RollingStockCatalog,d:DemandBook,r:RevenueBoo
         if(old.closed)closedCount--;
         if(old.completed)completedCount--;
         if(old.onTime)onTimeCount--;
+        if(old.paidPassenger)paidPassengerCount--;if(old.paidFreight)paidFreightCount--;
         if(old.routeKey!==null){const c2=(routeCounts.get(old.routeKey)??0)-1;routeCounts.set(old.routeKey,c2);if(c2===0)distinctRouteCount--;}
       }
       const dt=findDemandTrip(d,tid),rt=findRevenueRecord(r,tid);
@@ -332,21 +333,24 @@ function getCommercialMeta(catalog:RollingStockCatalog,d:DemandBook,r:RevenueBoo
       const arr=closed?rt!.closed!.evidence.arrivalSimS:null;
       const completed=closed&&inServed&&arr!==null;
       const onTime=completed&&BigInt(arr!)-BigInt(rt!.binding.dispatchSimS)<=BigInt(rt!.terms.promisedDurationS);
+      const paidPassenger=completed&&BigInt(rt!.closed!.totals.passengerGrossMinor)>BigInt(rt!.closed!.totals.passengerRefundMinor);
+      const paidFreight=completed&&BigInt(rt!.closed!.totals.cargoGrossMinor)>0n;
       const routeKey=completed?JSON.stringify(rt!.binding.stopIds):null;
       if(inActiveD){activeDemand.add(tid);if(activeSorted)insertSortedStr(activeSorted,tid);}
       if(inActiveD!==inActiveR)mismatch++;
       if(closed)closedCount++;
       if(completed)completedCount++;
       if(onTime)onTimeCount++;
+      if(paidPassenger)paidPassengerCount++;if(paidFreight)paidFreightCount++;
       if(routeKey!==null){const c2=(routeCounts.get(routeKey)??0)+1;routeCounts.set(routeKey,c2);if(c2===1)distinctRouteCount++;}
       if(dt&&dt.dispatchSimS>maxDispatchSimS)maxDispatchSimS=dt.dispatchSimS;
       if(arr!==null&&arr!==undefined&&arr>maxArrivalSimS)maxArrivalSimS=arr;
-      tripMeta.set(tid,{inActiveD,inServed,inActiveR,commercial,closed,completed,onTime,routeKey});
+      tripMeta.set(tid,{inActiveD,inServed,inActiveR,commercial,closed,completed,onTime,paidPassenger,paidFreight,routeKey});
     }
     if(tripMeta.depth>=63)tripMeta=tripMeta.flatten();
     if(activeDemand.size===0||list.length>=2)activeDemand=activeDemand.flatten();
     if(routeCounts.depth>=63)routeCounts=routeCounts.flatten();
-    next={dBook:d,rBook:r,tripMeta,activeDemand,activeSorted,activeDRMismatch:mismatch,closedCommercialCount:closedCount,completedCount,onTimeCount,routeCounts,distinctRouteCount,maxDispatchSimS,maxArrivalSimS,lastTouched:[...touched]};
+    next={dBook:d,rBook:r,tripMeta,activeDemand,activeSorted,activeDRMismatch:mismatch,closedCommercialCount:closedCount,completedCount,onTimeCount,paidPassengerCount,paidFreightCount,routeCounts,distinctRouteCount,maxDispatchSimS,maxArrivalSimS,lastTouched:[...touched]};
     break;
   }
   if(!next){
@@ -355,7 +359,7 @@ function getCommercialMeta(catalog:RollingStockCatalog,d:DemandBook,r:RevenueBoo
     const demMap=new Map<string,(typeof dAll)[number]>();for(const dt of dAll)demMap.set(dt.tripId,dt);
     const ids=new Set<string>();for(const dt of dAll)ids.add(dt.tripId);for(const rec of rAll)ids.add(rec.terms.tripId);
     const tripMap=new Map<string,TripFlags>(),activeSet=new Set<string>(),routeMap=new Map<string,number>();
-    let mismatch=0,closedCount=0,completedCount=0,onTimeCount=0,maxDispatchSimS=-Infinity,maxArrivalSimS=-Infinity;
+    let mismatch=0,closedCount=0,completedCount=0,onTimeCount=0,paidPassengerCount=0,paidFreightCount=0,maxDispatchSimS=-Infinity,maxArrivalSimS=-Infinity;
     for(const tid of ids){
       const dt=demMap.get(tid),rt=revMap.get(tid);
       const inActiveD=dt?.status==='reserved';
@@ -366,18 +370,21 @@ function getCommercialMeta(catalog:RollingStockCatalog,d:DemandBook,r:RevenueBoo
       const arr=closed?rt!.closed!.evidence.arrivalSimS:null;
       const completed=closed&&inServed&&arr!==null;
       const onTime=completed&&BigInt(arr!)-BigInt(rt!.binding.dispatchSimS)<=BigInt(rt!.terms.promisedDurationS);
+      const paidPassenger=completed&&BigInt(rt!.closed!.totals.passengerGrossMinor)>BigInt(rt!.closed!.totals.passengerRefundMinor);
+      const paidFreight=completed&&BigInt(rt!.closed!.totals.cargoGrossMinor)>0n;
       const routeKey=completed?JSON.stringify(rt!.binding.stopIds):null;
       if(inActiveD)activeSet.add(tid);
       if(inActiveD!==inActiveR)mismatch++;
       if(closed)closedCount++;
       if(completed)completedCount++;
       if(onTime)onTimeCount++;
+      if(paidPassenger)paidPassengerCount++;if(paidFreight)paidFreightCount++;
       if(routeKey!==null)routeMap.set(routeKey,(routeMap.get(routeKey)??0)+1);
       if(dt&&dt.dispatchSimS>maxDispatchSimS)maxDispatchSimS=dt.dispatchSimS;
       if(arr!==null&&arr!==undefined&&arr>maxArrivalSimS)maxArrivalSimS=arr;
-      tripMap.set(tid,{inActiveD,inServed,inActiveR,commercial,closed,completed,onTime,routeKey});
+      tripMap.set(tid,{inActiveD,inServed,inActiveR,commercial,closed,completed,onTime,paidPassenger,paidFreight,routeKey});
     }
-    next={dBook:d,rBook:r,tripMeta:new GovCowMap(undefined,tripMap),activeDemand:new GovCowSet(undefined,activeSet),activeSorted:[...activeSet].sort(cmpStr),activeDRMismatch:mismatch,closedCommercialCount:closedCount,completedCount,onTimeCount,routeCounts:new GovCowMap(undefined,routeMap),distinctRouteCount:routeMap.size,maxDispatchSimS,maxArrivalSimS,lastTouched:[]};
+    next={dBook:d,rBook:r,tripMeta:new GovCowMap(undefined,tripMap),activeDemand:new GovCowSet(undefined,activeSet),activeSorted:[...activeSet].sort(cmpStr),activeDRMismatch:mismatch,closedCommercialCount:closedCount,completedCount,onTimeCount,paidPassengerCount,paidFreightCount,routeCounts:new GovCowMap(undefined,routeMap),distinctRouteCount:routeMap.size,maxDispatchSimS,maxArrivalSimS,lastTouched:[]};
   }
   list.push(next);
   while(list.length>4)list.shift();
@@ -418,7 +425,7 @@ function getOpsMeta(catalog:RollingStockCatalog,o:OperatingBook):OpsMeta{
 const evalReplayCache=immutableReplayCache<Awaited<ReturnType<typeof computeEvaluate>>>();
 async function computeEvaluate(input:unknown,c:AccountingSources,p:GovernancePolicy,policyHash:string){
   const endT=beginRailwayProfile('governance.eval.timeline');
-  const x=await inspectAccountingTimeline(input,c);
+  const x=await inspectAccountingTimelineIndex(input,c);
   endT();
   const endV=beginRailwayProfile('governance.eval.value');
   const v=await valueCompany(input,c,{companyId:p.companyId,shares:null,stock:null});
@@ -462,13 +469,23 @@ async function computeEvaluate(input:unknown,c:AccountingSources,p:GovernancePol
   if(!cm.activeSorted)cm.activeSorted=cm.activeDemand.toArray().sort(cmpStr);
   const active=cm.activeSorted;
   if(om.maxOpAtSimS>l.simTimeS)fail('operations ahead of accounting clock');
-  if(cm.maxDispatchSimS>l.simTimeS||cm.maxArrivalSimS>l.simTimeS)fail('trip ahead of accounting clock');
+  if(cm.maxArrivalSimS>l.simTimeS)fail('trip ahead of accounting clock');
+  if(cm.maxDispatchSimS>l.simTimeS){
+    const locked=new Map<string,number>();
+    for(const tx of allAccountingTransactions(x.book)){
+      const a=tx.action;
+      if(a.type==='reserve-trip'&&a.plannedDepartureSimS!==undefined&&a.atSimS<=l.simTimeS)
+        locked.set(a.tripId,a.plannedDepartureSimS);
+    }
+    if(d.trips.some(t=>t.dispatchSimS>l.simTimeS&&(locked.get(t.tripId)!==t.dispatchSimS||!['reserved','released'].includes(t.status))))
+      fail('trip ahead of accounting clock without a matching future cash reservation');
+  }
   const life=lifecycle(p,x,c,policyHash);
   const completedCount=cm.completedCount,closedCount=cm.closedCommercialCount,onTime=cm.onTimeCount;
   const reliability=closedCount?Number(BigInt(onTime)*10000n/BigInt(closedCount)):null;
   const fleet=opSum.activeAssetCount;
   const activeJobs=opSum.activeJobCount;
-  const counts:Record<Decoded<typeof metric>,number>={'completed-trips':completedCount,'on-time-trips':onTime,'served-routes':cm.distinctRouteCount,'service-completions':om.serviceCompleteCount,'subsidy-claims':inc.receipts.filter(t=>t.type==='subsidy'&&t.subsidyRevenueMinor!=='0').length};
+  const counts:Record<Decoded<typeof metric>,number>={'completed-trips':completedCount,'on-time-trips':onTime,'served-routes':cm.distinctRouteCount,'service-completions':om.serviceCompleteCount,'paid-passenger-trips':cm.paidPassengerCount,'paid-freight-trips':cm.paidFreightCount,'subsidy-claims':inc.receipts.filter(t=>t.type==='subsidy'&&t.subsidyRevenueMinor!=='0').length};
   const missions=p.milestones.map(m=>({...decodeMission({id:m.id,target:m.target,progress:Math.min(m.target,counts[m.metric])}),metric:m.metric,completed:counts[m.metric]>=m.target}));
   const unlocks=p.unlocks.map(u=>{
     const missing:string[]=[];
@@ -493,7 +510,7 @@ async function evaluate(input:unknown,c:AccountingSources,policyInput:unknown){
   try{
     const p=decodeGovernancePolicy(policyInput);
     const {canon,hash}=canonicalPolicyAndHash(p);
-    return await evalReplayCache(canon,[input,c.catalog,c.demand,c.revenue,c.operations,c.energy,c.incentives,c.market,c.equity,c.routes],()=>computeEvaluate(input,c,canon,hash));
+    return await evalReplayCache(canon,[input,c.catalog,c.demand,c.revenue,c.operations,c.energy,c.incentives,c.market,c.equity,c.routes,c.feeder?.policy,c.feeder?.book],()=>computeEvaluate(input,c,canon,hash));
   }finally{end();}
 }
 export async function evaluateSolvency(input:unknown,c:AccountingSources,policy:unknown){return (await evaluate(input,c,policy)).view;}

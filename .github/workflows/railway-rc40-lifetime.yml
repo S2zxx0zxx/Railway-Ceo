@@ -1,0 +1,48 @@
+name: RC40 synthetic terminal lifetime
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - 'src/rail/offline/private-save-profile.ts'
+      - 'src/rail/offline/batch.ts'
+      - 'src/rail/scheduler/index.ts'
+      - 'src/rail/authenticated-state.ts'
+      - 'src/rail/domain-checkpoint.ts'
+      - 'src/rail/dispatch/index.ts'
+      - 'src/rail/movement/index.ts'
+      - 'src/rail/economy/demand.ts'
+      - 'src/rail/economy/accounting.ts'
+      - 'src/rail/economy/governance.ts'
+      - 'tools/stress/railway-stress.ts'
+      - 'tests/railway-rc38-lifetime-workload.test.ts'
+      - '.github/workflows/railway-rc40-lifetime.yml'
+permissions:
+  contents: read
+jobs:
+  lifetime-terminal:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 21
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.23.5'
+      - run: npm ci --no-audit --no-fund
+      - name: Run 5001 synthetic aggregate receipts and reopen
+        run: |
+          set -euo pipefail
+          mkdir -p rc40-lifetime
+          git rev-parse HEAD > rc40-lifetime/source-commit.txt
+          git rev-parse 'HEAD^{tree}' > rc40-lifetime/source-tree.txt
+          node tools/stress/capture-environment.mjs rc40-lifetime
+          RC38_LIFETIME_WORKLOAD=1 RC38_LIFETIME_EVIDENCE=rc40-lifetime npx vitest run tests/railway-rc38-lifetime-workload.test.ts 2>&1 | tee rc40-lifetime/run.log
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: rc40-synthetic-terminal-lifetime
+          path: rc40-lifetime/
+          if-no-files-found: error
+          retention-days: 30
