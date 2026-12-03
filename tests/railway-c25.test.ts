@@ -83,6 +83,50 @@ const settle=(a:Authority,tripId:string,commandId='finish')=>a.settle({commandId
 const cancel=(a:Authority,tripId:string,commandId='cancel')=>a.cancel({commandId,tripId},a.snapshot().checksum);
 
 describe('C25 actual station-delivery and energy lifecycle',()=>{
+ it('locks optimized passenger and freight prices into reservation, refund and settlement across restart',async()=>{
+  const response=(bucketId:string,baseUnits:number,price:string,ceiling:string,elasticity:number,marginalCostMinor:string)=>({
+   bucketId,baseUnits,referenceUnitPriceMinor:price,floorUnitPriceMinor:price,ceilingUnitPriceMinor:ceiling,referenceTimeS:110,
+   fareElasticityBps:elasticity,timeElasticityBps:0,serviceQualityBps:10000,seasonBps:10000,
+   minRatioBps:5000,maxRatioBps:30000,marginalCostMinor,
+  });
+  const option=(id:string,passenger:string,freight:string)=>({id,prices:[
+   {bucketId:'p',price:{kind:'passenger',policy:{...fare,baseMinor:passenger}}},
+   {bucketId:'f',price:{kind:'freight',rateMinorPerTonneKm:freight,serviceFactorBps:10000}},
+  ]});
+  const dynamicPricing={schemaVersion:1,provenance:'CALIBRATED_GAME',tripVariableCostMinor:'1000',
+   responses:[response('p',20,'100','200',-20000,'20'),response('f',10,'100000','180000',0,'1000')],
+   candidates:[option('base','100','100000'),option('both-high','200','180000'),option('mixed','100','180000')],
+  };
+  const {authority:a,runtime,catalog}=await fixture({actual:true,refund:'15',template:{dynamicPricing}});
+  const before=copy(a.snapshot()),o=await quote(a);
+  expect(o.quote.quote.expectedRevenueMinor).toBe('3800');
+  expect(a.snapshot()).toEqual(before);
+  const first=await dispatch(a),tripId=first.receipt.tripId;
+  const locked=first.snapshot.state.revenue.records[0].terms;
+  expect(locked.passengers).toMatchObject([{quantity:20,policy:{baseMinor:'100'}}]);
+  expect(locked.cargo).toMatchObject([{massKg:10,rateMinorPerTonneKm:'180000'}]);
+  expect(first.snapshot.state.demand.trips[0].claims.map(x=>x.allocated).sort()).toEqual([10,20]);
+  const restored=await runtime.open(copy(first.snapshot));
+  await advance(restored,110);
+  const result=await settle(restored,tripId);
+  expect(result.snapshot.state.revenue.records[0].closed!.totals).toMatchObject({
+   passengerGrossMinor:'2000',passengerRefundMinor:'300',cargoGrossMinor:'1800',netRevenueMinor:'3500',
+  });
+  const accounts=await financial(restored,catalog);
+  expect(accounts.revenueMinor).toBe('3800');
+  expect(accounts.balances).toContainEqual({accountId:'refund',debitBalanceMinor:'300'});
+  const replay=await runtime.open(copy(result.snapshot));
+  expect((await settle(replay,tripId)).replayed).toBe(true);
+  expect(replay.snapshot()).toEqual(result.snapshot);
+  await expect(fixture({actual:true,refund:'101',template:{dynamicPricing}})).rejects.toThrow('refund limit');
+  // Same route and price response, but four seats of outstanding demand:
+  // the high passenger fare still sells all four, changing the chosen mix.
+  const scarce=(await fixture({actual:true,passengers:4,refund:'15',template:{dynamicPricing}})).authority;
+  expect((await quote(scarce)).quote.quote.expectedRevenueMinor).toBe('2600');
+  const scarceReceipt=await dispatch(scarce);
+  expect(scarceReceipt.snapshot.state.revenue.records[0].terms.passengers).toMatchObject([{quantity:4,policy:{baseMinor:'200'}}]);
+ });
+
  it('settles a synthetic physics-constrained journey on its actual duration and energy after reopening',async()=>{
   const {authority:a,runtime,movement,catalog}=await fixture({actual:true,bound:true,market:true,physics:true});
   const duration=movement.plans[0].durationS;
