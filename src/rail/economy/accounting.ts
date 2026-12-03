@@ -49,9 +49,9 @@ import {
   type OperatingBook,
 } from './operations';
 import { allIncentiveEvents, decodeIncentiveBook, diffIncentiveSince, inspectIncentiveBook, type IncentiveBook } from './incentives';
-import {decodeFictionalEquityBook,inspectFictionalEquityBook} from './equity';
+import {decodeFictionalEquityBook,inspectFictionalEquityBook,dividendLimit,DIVIDEND_PERIOD_S} from './equity';
 import {decodeLicensedRouteBook,inspectLicensedRoutes} from '../dispatch/route-book';
-import { createLiquidityReplay, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow } from './liquidity';
+import { createLiquidityReplay, inspectLiquidityBook, decodeFinancingPolicy, decodeBorrowEvent, prepareOrdinaryBorrow, inspectLoanServicingAt } from './liquidity';
 import type { RollingStockCatalog } from '../catalog';
 import type { ReadonlyTree } from '../graph';
 
@@ -80,7 +80,7 @@ type Expense=Decoded<typeof expenseAccount>;
 const revenueAccounts=['passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue'] as const;
 const nonOperatingAccounts=['depreciation','interest','disposal-gain','disposal-loss'] as const;
 // Keep historical view ordering. These classifications do not change the postings or saved accounting book.
-const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity',...revenueAccounts,...expenseAccounts,...nonOperatingAccounts,'payroll-payable'] as const;
+const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity',...revenueAccounts,...expenseAccounts,...nonOperatingAccounts,'payroll-payable','dividends-paid'] as const;
 type Account=typeof accounts[number];
 const profitAndLossAccounts=new Set<Account>([...revenueAccounts,...expenseAccounts,...nonOperatingAccounts]);
 export function isProfitAndLossAccount(account:Account):boolean{return profitAndLossAccounts.has(account);}
@@ -89,6 +89,7 @@ const operatingAccountSet=new Set<string>(expenseAccounts);
 const financingPolicy=decodeFinancingPolicy;
 const advance=object({type:enumeration(['advance']),atSimS:seconds});
 const routeLicence=object({type:enumeration(['route-licence']),atSimS:seconds,eventId:id});
+const equityDistribution=object({type:enumeration(['equity-distribution']),atSimS:seconds,eventId:id,reserveMinor:minor});
 const equityIssue=object({type:enumeration(['equity-issue']),atSimS:seconds,eventId:id});
 const borrow=decodeBorrowEvent;
 const repay=object({type:enumeration(['repay']),atSimS:seconds,loanId:id,amountMinor:minor});
@@ -113,7 +114,7 @@ const reverse=object({type:enumeration(['reverse']),atSimS:seconds,targetCommand
 const yardUpgrade=object({type:enumeration(['yard-upgrade']),atSimS:seconds,eventId:id,yardId:id,costMinor:minor});
 function action(v:unknown,path='action'){
   switch(record(v,path).type){
-    case 'route-licence':return routeLicence(v,path);case 'equity-issue':return equityIssue(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
+    case 'route-licence':return routeLicence(v,path);case 'equity-issue':return equityIssue(v,path);case 'equity-distribution':return equityDistribution(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
     case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'accrue-payroll-arrears':return payrollAccrual(v,path);case 'pay-payroll-arrears':return payrollPayment(v,path);case 'maintenance':return service(v,path);case 'fit-wear-liner':return fitWearLiner(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
@@ -543,7 +544,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   for(let k=0;k<rows.length;k++){
     const idx=baseIdx+k;
     const row=rows[k],a=row.action;
-    if(a.type==='equity-issue'||a.type==='route-licence')await authenticate();
+    if(a.type==='equity-issue'||a.type==='equity-distribution'||a.type==='route-licence')await authenticate();
     if(row.commandId==='r29-opening'||commands.has(row.commandId))fail('duplicate or reserved command ID');
     if(a.atSimS<now)fail('accounting time reversed');now=a.atSimS;
     const legs:Leg[]=[],evidence:unknown[]=[];
@@ -579,6 +580,23 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       if(b.accountingSha256!==await digest({...s,schemaVersion:1,revision:idx,transactions:prefixTxs}))fail('equity issuance opening digest mismatch');
       evidence.push(source.policy,event,r);
       cashIn('issued-equity',BigInt(r.companyContributionMinor),'equity','financing');
+    }else if(a.type==='equity-distribution'){
+      use('equity-distribution',a.eventId);
+      const source=c.eq??fail('missing dividend equity source'),event=source.events.find(e=>e.eventId===a.eventId);
+      const receipt=c.equity?.dividends?.find(x=>x.eventId===a.eventId);
+      if(event?.type!=='dividend'||!receipt)return fail('missing dividend ownership evidence');
+      const snap=snapshot(liquidity.summary()),b=event.basis,l=liquidity.summary();
+      const priorProfit=revenueAccounts.reduce((n,k)=>n-balance(k),0n)-expenseAccounts.reduce((n,k)=>n+balance(k),0n)-nonOperatingAccounts.reduce((n,k)=>n+balance(k),0n);
+      if(event.atSimS!==now||b.accountingRevision!==idx||b.availableCashMinor!==snap.availableCashMinor||b.payoffEquityMinor!==snap.payoffAdjustedEquityMinor||snap.overdueLoans||snap.payrollPayableMinor)fail('dividend basis mismatch');
+      const prefixTxs=allPrefixTxs(s,commands.toMap(),idx);
+      if(b.accountingSha256!==await digest({...s,schemaVersion:1,revision:idx,transactions:prefixTxs}))fail('dividend opening digest mismatch');
+      const near=inspectLoanServicingAt(liquidity.snapshot(),now+Math.min(DIVIDEND_PERIOD_S,Number.MAX_SAFE_INTEGER-now));
+      const reserve=near.loans.reduce((n,l)=>n+BigInt(l.paymentDueMinor),BigInt(source.policy.minAvailableCashMinor));
+      if(a.reserveMinor!==String(reserve))fail('dividend cash reserve mismatch');
+      const cap=dividendLimit({availableMinor:snap.availableCashMinor,reserveMinor:a.reserveMinor,profitMinor:String(priorProfit),paidMinor:String(balance('dividends-paid')),payoffEquityMinor:snap.payoffAdjustedEquityMinor,unpostedInterestMinor:String(BigInt(l.totalPayoffMinor)-BigInt(l.totalDebtMinor))});
+      if(BigInt(receipt.amountMinor)>BigInt(cap))fail('dividend exceeds distributable amount');
+      evidence.push(source.policy,event,receipt);
+      cashOut('dividends-paid',BigInt(receipt.amountMinor),'financing');
     }else if(a.type==='borrow'){
       liquid(a);const n=BigInt(a.principalMinor);post(legs,'cash','loan-principal',n);flows.financing.in+=n;
     }else if(a.type==='repay'){
@@ -813,7 +831,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   const operatingCosts=expenseAccounts.reduce((n,x)=>n+balance(x),0n);
   const margin=revenues-operatingCosts,operating=margin-balance('depreciation'),profit=operating-balance('interest')-balance('disposal-gain')-balance('disposal-loss');
   const equity=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation')+balance('loan-principal')+balance('interest-payable')+balance('payroll-payable');
-  if(equity!==BigInt(s.openingCashMinor)+profit-balance('issued-equity'))fail('equity reconciliation mismatch');
+  if(equity!==BigInt(s.openingCashMinor)+profit-balance('issued-equity')-balance('dividends-paid'))fail('equity reconciliation mismatch');
   const assetTotal=balance('cash')+balance('energy-inventory')+balance('train-assets')+balance('accumulated-depreciation'),liabilityTotal=-balance('loan-principal')-balance('interest-payable')-balance('payroll-payable');
   if(assetTotal!==liabilityTotal+equity)fail('balance sheet mismatch');
 
@@ -850,7 +868,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   let viewObj=null as null|{
     revision:number;sourceVersions:SourceVersions;journal:JournalEntry[];liquidity:ReturnType<typeof liquidity.snapshot>;liquidityView:ReturnType<typeof inspectLiquidityBook>;
     balances:{accountId:Account;debitBalanceMinor:string}[];revenueMinor:string;operatingCostsMinor:string;operatingMarginMinor:string;operatingProfitMinor:string;accountingProfitMinor:string;equityMinor:string;
-    balanceSheet:Record<string,string>;cashFlow:{category:Flow;cashInMinor:string;cashOutMinor:string;netMinor:string}[];pending:{energyLots:string[];energyReservations:string[];trips:string[];operations:number;incentives:number;assets:number;marketFees?:{kind:'capacity'|'consultant';id:string}[];equityIssues?:string[];routeFees?:string[]};
+    balanceSheet:Record<string,string>;cashFlow:{category:Flow;cashInMinor:string;cashOutMinor:string;netMinor:string}[];pending:{energyLots:string[];energyReservations:string[];trips:string[];operations:number;incentives:number;assets:number;marketFees?:{kind:'capacity'|'consultant';id:string}[];equityIssues?:string[];dividends?:string[];routeFees?:string[]};
   };
   let timeline:FinancialPoint[]=[];
   if(needView){
@@ -985,12 +1003,14 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     };
     const pendingRouteFees=c.routes?.fees.filter(x=>!claims.has(key('route-licence',x.eventId))).map(x=>x.eventId)??[];
     const pendingEquityIssues=c.equity?.receipts.filter(x=>x.type==='issue'&&!claims.has(key('equity-issue',x.eventId))).map(x=>x.eventId)??[];
+    const pendingDividends=c.equity?.dividends?.filter(x=>!claims.has(key('equity-distribution',x.eventId))).map(x=>x.eventId);
+    if(c.equity?.totalDividendsMinor&&pendingDividends?.length===0&&balance('dividends-paid')!==BigInt(c.equity.totalDividendsMinor))fail('dividend cash reconciliation mismatch');
     if(c.equity&&pendingEquityIssues.length===0&&-balance('issued-equity')!==BigInt(c.equity.companyContributionsMinor))fail('equity capital reconciliation mismatch');
     const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),...(balance('payroll-payable')?{payrollPayableMinor:money(-balance('payroll-payable'))}:{}),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
     const journal=flattenChunks(journalChunks);Object.freeze(journal);frozenViews.add(journal);
     timeline=flattenChunks(timelineChunks);Object.freeze(timeline);frozenViews.add(timeline);
     const liquiditySnap=liquidity.snapshot();frozenViews.add(liquiditySnap);
-    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>accountId!=='payroll-payable'||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
+    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>(accountId!=='payroll-payable'&&accountId!=='dividends-paid')||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(pendingDividends?{dividends:pendingDividends}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
     endNeedView();
   }
   const nextSeed:ReplaySeed={
