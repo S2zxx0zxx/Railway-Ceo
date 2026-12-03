@@ -1,3 +1,4 @@
+import type {RollingStockCatalog} from '../catalog';
 import { decodeFreightLoad } from '../economy/freight-payload';
 import { digest } from '../routing';
 
@@ -9,6 +10,7 @@ export const isPrivateFreightLoadRevision=(revision:unknown):revision is Private
   revision===PRIVATE_FREIGHT_LOAD_REVISION||revision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION;
 export const PRIVATE_FREIGHT_COHORT_REVISION = 'industrial-cohorts-v1' as const;
 export const PRIVATE_FREIGHT_RETURN_REVISION = 'container-returns-v1' as const;
+export const PRIVATE_WAGON_LOADING_REVISION='balanced-cart-axles-v1' as const;
 
 const volumeByModelId = Object.freeze({
   'rc-fl-01': 2_100_000,
@@ -58,6 +60,7 @@ export async function preparePrivateFreightLoads() {
  * calibrated. Inputs are the trusted, authored dedicated corridor registry. */
 export async function prepareSharedPrivateFreightLoads(
   corridors:readonly Readonly<{id:string;origin:string;destination:string}>[],
+  catalogForWagons?:RollingStockCatalog,
 ){
   const authorities=corridors.map(c=>{
     const cargo=Object.hasOwn(cargoByCorridor,c.id)?cargoByCorridor[c.id as keyof typeof cargoByCorridor]:
@@ -84,8 +87,23 @@ export async function prepareSharedPrivateFreightLoads(
     if(dedicatedFreight&&(!configured||key(configured.origin,configured.destination)!==od))
       throw Error('Industrial route does not match trusted directed OD '+corridorId);
     const {commodityId,bulkDensityGPerM3}=byOD.get(od)??parcels;
+    const usableVolumeL=volumeByModelId[modelId as keyof typeof volumeByModelId];
+    let wagons:unknown;
+    if(catalogForWagons&&dedicatedFreight&&(modelId==='rc-fl-01'||modelId==='rc-fl-02')){
+      const parts=modelId==='rc-fl-01'?[['rc-fw-01',12],['rc-fw-02',6]] as const:[['rc-fw-01',10],['rc-fw-02',10]] as const;
+      const volumePerWagonL=Math.floor(usableVolumeL/parts.reduce((n,[,count])=>n+count,0));
+      const groups=parts.map(([wagonModelId,count])=>{
+        const car=catalogForWagons.entry(wagonModelId),stock=car.model;
+        if('energyPerKm' in car||stock.capacitySeats!==0||stock.cargoCapacityKg===0)
+          throw Error('Private axle policy needs the materialized freight wagon entry');
+        return {wagonModelId,count,tareKg:stock.massKg,vehiclePayloadKg:stock.cargoCapacityKg,usableVolumePerWagonL:volumePerWagonL,axlesPerWagon:4};
+      });
+      // Fictional corridor class, not a surveyed or statutory axle limit.
+      wagons={schemaVersion:1,consistTareKg:catalogForWagons.entry(modelId).model.massKg,groups,
+        axleLimitKg:corridorId==='tata-bsp-steel'?21000:22500};
+    }
     return decodeFreightLoad({
-      schemaVersion:1,commodityId,bulkDensityGPerM3,usableVolumeL:volumeByModelId[modelId as keyof typeof volumeByModelId],
+      schemaVersion:1,commodityId,bulkDensityGPerM3,usableVolumeL,...(wagons?{wagons}:{}),
       evidence:{classification:PRIVATE_FREIGHT_LOAD_POLICY_V1.classification,sourceSha256},
     });
   };

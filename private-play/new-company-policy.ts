@@ -11,7 +11,7 @@ import {NEW_PRIVATE_MARKET_CHOICE} from './market-start-policy';
 import {PRIVATE_FULL_COST_FARE_REVISION} from '../src/rail/guest/private-fare-policy';
 import {PRIVATE_LOADED_TRACTION_REVISION} from '../src/rail/guest/private-traction-policy';
 import {PRIVATE_PASSENGER_DEMAND_REVISION} from '../src/rail/guest/private-passenger-gravity';
-import {PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION} from '../src/rail/guest/private-freight-load-policy';
+import {PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_WAGON_LOADING_REVISION} from '../src/rail/guest/private-freight-load-policy';
 
 /** Only creation uses these defaults. Reopening uses the persisted recipe. */
 export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
@@ -32,5 +32,6 @@ export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  passengerRefundRevision:LOCKED_PAID_REFUNDS,
  commercialReservationRevision:PRIVATE_FUTURE_RESERVATION,
  feederRevision:PRIVATE_FEEDER_STORAGE,
+ wagonLoadingRevision:PRIVATE_WAGON_LOADING_REVISION,
  farePolicyRevision:PRIVATE_FULL_COST_FARE_REVISION,passengerDemandRevision:PRIVATE_PASSENGER_DEMAND_REVISION,
 } as const);
