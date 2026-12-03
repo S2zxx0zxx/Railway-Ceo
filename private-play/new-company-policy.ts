@@ -1,3 +1,4 @@
+import {PRIVATE_MARKET_VALUATION} from '../src/rail/economy/private-market-valuation';
 import {PRIVATE_GAME_IPO} from '../src/rail/economy/equity';
 import {PRIVATE_WEAR_LINER} from '../src/rail/economy/reliability-refit';
 import {PRIVATE_CREW_REST_REVISION} from '../src/rail/guest/private-indian-scenarios';
@@ -13,6 +14,7 @@ export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  ...NEW_PRIVATE_MARKET_CHOICE,economyStart:'starter-v2',
  freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,
  freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,
+ stockValuationRevision:PRIVATE_MARKET_VALUATION,
  ipoRevision:PRIVATE_GAME_IPO.policyId,
  saleValuationRevision:SALE_DATE_VALUATION,
  wearLinerRevision:PRIVATE_WEAR_LINER.id,
