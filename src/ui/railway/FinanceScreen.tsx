@@ -124,6 +124,7 @@ export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revi
   <h4>Shareholders</h4>
   {eq.shares.holdings.map(h=><Pair key={h.ownerId} label={h.ownerId}>{h.shares} shares ({Math.round(h.shares*10000/eq.shares.issued)/100}%)</Pair>)}
   <h4>Issue fictional IPO equity</h4>
+  {f.ipoEligibilityPolicy&&'classification' in f.ipoEligibilityPolicy&&<p>Game policy: minimum {f.ipoEligibilityPolicy.minCompanyAgeSimS/86400} simulation days, {f.ipoEligibilityPolicy.minCompletedTrips} completed trips, positive 7-day operating margin, no debt or payroll arrears, and existing cash and equity floors.</p>}
   <label>Investor syndicate<select value={npcBuyer} disabled={busy} onChange={e=>update(()=>setIpoBuyer(e.target.value))}>{eqPol.npcs.map(n=>{const b=eq.npcBudgets.find(x=>x.ownerId===n.ownerId);return <option key={n.ownerId} value={n.ownerId}>{n.ownerId} · budget {money(b?.availableMinor??n.openingBudgetMinor)}</option>;})}</select></label>
   <label>Shares to issue<input inputMode="numeric" value={ipoShares} disabled={busy} onChange={e=>update(()=>setIpoShares(e.target.value))}/></label>
   {btn('Preview IPO share issue',{type:'ipo-issue',buyerId:npcBuyer,shares:sharesNum},!f.ipoEligibility.eligible?f.ipoEligibility.reason:!npcBuyer||sharesNum<1?'Select investor and share quantity.':eq.shares.issued+sharesNum>eqPol.maxIssued?'Exceeds maximum issued cap.':'')}

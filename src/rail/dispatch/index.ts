@@ -988,15 +988,18 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   const terminalId=async(commandId:string,kind:string)=>'r35:'+kind+':'+await digest({configurationSha256,commandId,kind});
   const financeId=async(q:string)=>'r44:'+await digest({configurationSha256,commandId:q});
-  function ipoBasis(s:DispatchState,a:Awaited<ReturnType<typeof inspectAccountingBook>>,g:Awaited<ReturnType<typeof evaluateSolvency>>,at:number){
+  async function ipoBasis(s:DispatchState,a:Awaited<ReturnType<typeof inspectAccountingBook>>,g:Awaited<ReturnType<typeof evaluateSolvency>>,at:number){
     const loan=inspectLoanDefaultsAt(a.liquidity,at),eq=s.equity;
     const payoffEquityMinor=String(BigInt(a.equityMinor)+BigInt(a.liquidityView.totalDebtMinor)-BigInt(loan.totalPayoffMinor));
-    return {...loan,payoffEquityMinor,eligibility:evaluateIpoEligibility(ipoEligibilityPolicy,{
+    const gameWindow=ipoEligibilityPolicy&&'classification' in ipoEligibilityPolicy&&at>s.accounting.startSimS
+       ?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(s.accounting.startSimS,at-7*86400),endSimS:at}):null;
+    const recentOperatingMarginMinor=gameWindow?String(BigInt(gameWindow.revenueMinor)-BigInt(gameWindow.operatingCostsMinor)):null;
+    return {...loan,payoffEquityMinor,recentOperatingMarginMinor,eligibility:evaluateIpoEligibility(ipoEligibilityPolicy,{
       simTimeS:at,companyOpenedSimS:eq?.policy.startSimS??null,completedTrips:g.completedTrips,governanceStage:g.stage,
       equityConfigured:!!eq,stockConfigured:!!s.stock,payoffEquityMinor,availableCashMinor:a.liquidityView.availableCashMinor,
       minPayoffEquityMinor:eq?.policy.minPayoffEquityMinor??null,minAvailableCashMinor:eq?.policy.minAvailableCashMinor??null,
       maturedUnpaidLoans:loan.maturedUnpaidLoans,overdueInstallments:loan.overdueInstallments,
-      unpaidPayrollMinor:a.balanceSheet.payrollPayableMinor??'0',
+      unpaidPayrollMinor:a.balanceSheet.payrollPayableMinor??'0',recentOperatingMarginMinor,
     })};
   }
   async function runFinance(s:DispatchState,q:ReturnType<typeof financeCommand>,at:number){
@@ -1110,7 +1113,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const yardExtras={...(next.yardExtras??{}),[action.yardId]:curExtra+cm.yardStepCapacity};
       next={...next,yardExtras,accounting:await post(next,{type:'yard-upgrade',atSimS:at,eventId:aid,yardId:action.yardId,costMinor:cm.yardExpandCostMinor},aid)};
     }else if(action.type==='ipo-issue'||action.type==='ipo-trade'){
-      const basis=ipoBasis(s,a,g,at);
+      const basis=await ipoBasis(s,a,g,at);
       if(action.type==='ipo-issue'&&!basis.eligibility.eligible)fail(basis.eligibility.code+': '+basis.eligibility.reason);
       if(g.stage!=='HEALTHY')fail('equity action requires healthy company');
       const eqBook=next.equity??fail('fictional equity not configured');
@@ -1785,7 +1788,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:ipoBasis(s,accounting,governance,current.simTimeS).eligibility,commerce});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
