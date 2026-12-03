@@ -10,7 +10,7 @@ import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { prepareDispatch } from '../dispatch';
+import { LOCKED_PAID_REFUNDS, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
 import { createRevenueBook } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
@@ -52,6 +52,7 @@ export interface IndianScenarioChoice {
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
   tractionRevision?: typeof PRIVATE_TRACTION_REVISION;
   farePolicyRevision?: PrivateFarePolicyRevision;
+  passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 
@@ -796,7 +797,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifecycle = {
     schemaVersion: 1,
     templates: lifeTemplates,
-    ...(preciseEnergy.size?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
+    ...(preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{actualSettlement:{partialDelivery:'reached-stations',...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 
