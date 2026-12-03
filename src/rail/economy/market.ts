@@ -32,12 +32,19 @@ const regionalV1=object({schemaVersion:version1,...regionalCommon,rules:distinct
 const version2=(v:unknown,p='schemaVersion'):2=>integer(v,p,2,2) as 2;
 const regionalV2=object({schemaVersion:version2,...regionalCommon,rules:distinct(list(object({...regionalShape,deliveryCapacity:positive}),1,3),r=>r.unit)});
 const regionalDynamics=(v:unknown,p='regionalDynamics')=>record(v,p).schemaVersion===2?regionalV2(v,p):regionalV1(v,p);
-const supplierRules=object({supplierId:id,leadTimeS:positiveSeconds,priceMultiplierBps:(v,p)=>integer(v,p,5000,20000),
- shippingMinorPerPriceQuantity:minor,capacity:distinct(list(object({unit,quantity:positive}),1,3),x=>x.unit)});
-const supplierNetwork=object({schemaVersion:version1,homeRegionId:id,suppliers:distinct(list(supplierRules,2,8),x=>x.supplierId)});
+const supplierRuleShape={supplierId:id,leadTimeS:positiveSeconds,priceMultiplierBps:(v:unknown,p?:string)=>integer(v,p,5000,20000),
+ shippingMinorPerPriceQuantity:minor,capacity:distinct(list(object({unit,quantity:positive}),1,3),x=>x.unit)};
+const supplierRules=object(supplierRuleShape);
+const regionalSupplierRule=object(regionalShape);
+const dynamicSupplier=object({...supplierRuleShape,rules:distinct(list(regionalSupplierRule,1,3),x=>x.unit)});
+const supplierV1=object({schemaVersion:version1,homeRegionId:id,suppliers:distinct(list(supplierRules,2,8),x=>x.supplierId)});
+const supplierV2=object({schemaVersion:version2,homeRegionId:id,classification:enumeration(['CALIBRATED_GAME']),
+ seasonLengthTicks:positiveSeconds,suppliers:distinct(list(dynamicSupplier,2,8),x=>x.supplierId)});
+const supplierNetwork=(v:unknown,p:string)=>record(v,p).schemaVersion===2?supplierV2(v,p):supplierV1(v,p);
+type Supplier=Decoded<typeof supplierRules>|Decoded<typeof dynamicSupplier>;
 const legacyConfig=object(configShape),extendedConfig=object({...configShape,procurementPolicy}),
   regionalConfig=object({...configShape,regionalDynamics}),fullConfig=object({...configShape,procurementPolicy,regionalDynamics});
-type Config=Decoded<typeof legacyConfig>&{procurementPolicy?:Decoded<typeof procurementPolicy>;regionalDynamics?:Decoded<typeof regionalDynamics>;supplierNetwork?:Decoded<typeof supplierNetwork>};
+type Config=Decoded<typeof legacyConfig>&{procurementPolicy?:Decoded<typeof procurementPolicy>;regionalDynamics?:Decoded<typeof regionalDynamics>;supplierNetwork?:ReturnType<typeof supplierNetwork>};
 function config(v:unknown,p='config'):Config{
   const r=record(v,p),regional=Object.hasOwn(r,'regionalDynamics'),procurement=Object.hasOwn(r,'procurementPolicy');
   const {supplierNetwork:net,...base}=r;
@@ -47,7 +54,17 @@ function config(v:unknown,p='config'):Config{
   if(network.suppliers.some(s=>s.supplierId===network.homeRegionId||s.capacity.some(a=>!decoded.rules.some(x=>x.unit===a.unit))))
    fail('supplier region and unit coverage mismatch');
   network.suppliers.sort((a,b)=>order(a.supplierId,b.supplierId));
-  for(const r of network.suppliers)sortUnits(r.capacity);
+  for(const r of network.suppliers){
+   sortUnits(r.capacity);
+   if('rules' in r){
+    sortUnits(r.rules);
+    if(r.rules.length!==r.capacity.length||r.rules.some((x,i)=>x.unit!==r.capacity[i].unit))fail('supplier dynamics must cover supplier units exactly');
+    for(const x of r.rules){
+     x.disruptions.sort((a,b)=>a.startTick-b.startTick||order(a.id,b.id));
+     if(x.disruptions.some((d,i)=>i>0&&x.disruptions[i-1].endTick>d.startTick))fail('overlapping supplier market disruptions');
+    }
+   }
+  }
   return {...decoded,supplierNetwork:network};
 }
 const amount=object({unit,quantity:positive});
@@ -112,8 +129,10 @@ function nextSeed(s:number):number{
 }
 type RegionalPolicy=NonNullable<Config['regionalDynamics']>;
 function regionalBalance(regional:RegionalPolicy,index:number,tick:number){
-  const rule=regional.rules[index];
-  const season=rule.seasonal[Math.floor(Math.max(0,tick-1)/regional.seasonLengthTicks)%rule.seasonal.length];
+  return normalizedBalance(regional.rules[index],regional.seasonLengthTicks,tick);
+}
+function normalizedBalance(rule:Decoded<typeof regionalSupplierRule>,seasonLengthTicks:number,tick:number){
+  const season=rule.seasonal[Math.floor(Math.max(0,tick-1)/seasonLengthTicks)%rule.seasonal.length];
   const outage=rule.disruptions.find(d=>d.startTick<=tick&&tick<d.endTick);
   return {
     demand:BigInt(season.demandBps)*10000n,
@@ -182,18 +201,33 @@ function supplierUnit(c:Config,supplierId:string,u:Unit){
  return {supplier,capacity};
 }
 const supplierKey=(s:string,u:Unit)=>JSON.stringify([s,u]);
+function supplierPeriod(c:Config,s:Supplier,quantity:string,u:Unit,tick:number,base:bigint){
+ const regional=c.supplierNetwork;
+ let capacity=BigInt(quantity),factor=BigInt(s.priceMultiplierBps);
+ if(regional?.schemaVersion===2&&'rules' in s){
+  const rule=s.rules.find(r=>r.unit===u)??fail('supplier dynamics unit unavailable');
+  const {demand,supply}=normalizedBalance(rule,regional.seasonLengthTicks,tick);
+  // Distinct fictional supplier calendars: bounded +/-500 bps on the
+  // indicative rate; period delivery uses only physically available quota.
+  factor+=500n*(demand-supply)/(demand+supply);
+  const adjusted=capacity*supply/100000000n;
+  capacity=adjusted>MAX_DECIMAL?MAX_DECIMAL:adjusted;
+ }
+ return {capacity,price:ceil(base*factor,10000n)+BigInt(s.shippingMinorPerPriceQuantity)};
+}
 function contractDelivery(c:Config,t:ContractTerms,tick:number,at:number,delivered:Map<string,bigint>){
  if(!t.supplierId)return availableDelivery(c,tick,delivered,t.unit);
  if(t.readyAtSimS===undefined||at<t.readyAtSimS)return 0n;
- const {capacity}=supplierUnit(c,t.supplierId,t.unit);
- return BigInt(capacity.quantity)-(delivered.get(supplierKey(t.supplierId,t.unit))??0n);
+ const {supplier,capacity}=supplierUnit(c,t.supplierId,t.unit);
+ return supplierPeriod(c,supplier,capacity.quantity,t.unit,tick,0n).capacity-(delivered.get(supplierKey(t.supplierId,t.unit))??0n);
 }
-function supplierView(c:Config,prices:Map<Unit,bigint>,delivered:Map<string,bigint>){
+function supplierView(c:Config,tick:number,prices:Map<Unit,bigint>,delivered:Map<string,bigint>){
  if(!c.supplierNetwork)return {};
  return {suppliers:c.supplierNetwork.suppliers.map(s=>({supplierId:s.supplierId,leadTimeS:s.leadTimeS,
   offers:s.capacity.map(a=>{const r=c.rules.find(r=>r.unit===a.unit)!;
-   return {unit:a.unit,priceQuantity:r.priceQuantity,landedIndicativePriceMinor:money(ceil(prices.get(a.unit)!*BigInt(s.priceMultiplierBps),10000n)+BigInt(s.shippingMinorPerPriceQuantity)),
-    availableThisTick:String(BigInt(a.quantity)-(delivered.get(supplierKey(s.supplierId,a.unit))??0n))};
+   const {price,capacity}=supplierPeriod(c,s,a.quantity,a.unit,tick,prices.get(a.unit)!);
+   return {unit:a.unit,priceQuantity:r.priceQuantity,landedIndicativePriceMinor:money(price),
+    availableThisTick:String(capacity-(delivered.get(supplierKey(s.supplierId,a.unit))??0n))};
   })}))};
 }
 const notExpired=(atSimS:number,expiresAtSimS:number)=>atSimS<expiresAtSimS;
@@ -284,7 +318,7 @@ function replay(input:unknown):CachedMarketReplay{
       const readyAt=regional?seconds(simTimeS+regional.supplier.leadTimeS):undefined;
       if(readyAt!==undefined&&readyAt>=a.expiresAtSimS)fail('supplier logistics lead exceeds contract term');
       const base=prices.get(u)!;
-      const p=regional?ceil(base*BigInt(regional.supplier.priceMultiplierBps),10000n)+BigInt(regional.supplier.shippingMinorPerPriceQuantity):base;
+      const p=regional?supplierPeriod(c,regional.supplier,regional.capacity.quantity,u,tick,base).price:base;
       const discount=regional?0:discountAt(r,simTimeS);
       const total=money(ceil(BigInt(a.quantity)*p*(10000n-BigInt(discount)),BigInt(r.priceQuantity)*10000n));
       const t:ContractTerms={id:a.contractId,unit:u,quantity:a.quantity,totalPriceMinor:total,issuedAtSimS:simTimeS,expiresAtSimS:a.expiresAtSimS,spotPriceMinor:money(p),spotPriceQuantity:r.priceQuantity,discountBps:discount,
@@ -327,7 +361,7 @@ function replay(input:unknown):CachedMarketReplay{
   const next=tickAt(tick+1);
   const nextUpdateSimS=next>BigInt(MAX_INTEGER)||tick===10000?null:Number(next);
   const frozenBook=trustAndFreeze(s) as Book;
-  const view=trustAndFreeze({revision:s.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,prices:c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})),history,contracts,energy,inventory,...deliveryView(c,tick,delivered),...supplierView(c,prices,delivered),procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:[...prepaidIds].sort(order),consultants:[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:notExpired(simTimeS,x.expiresAtSimS)})),fees}:null}) as ReadonlyTree<MarketView>;
+  const view=trustAndFreeze({revision:s.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,prices:c.rules.map(r=>({unit:r.unit,priceQuantity:r.priceQuantity,priceMinor:money(prices.get(r.unit)!)})),history,contracts,energy,inventory,...deliveryView(c,tick,delivered),...supplierView(c,tick,prices,delivered),procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:[...prepaidIds].sort(order),consultants:[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:notExpired(simTimeS,x.expiresAtSimS)})),fees}:null}) as ReadonlyTree<MarketView>;
   const res:CachedMarketReplay={book:frozenBook,view,runtime:{rules,delivered,prices,history,terms,cap,consultants,usedConsultants,usedUpgrades,prepaidIds,fees,simTimeS,tick,rng}};
   trustedMarketReplays.set(frozenBook,res);
   return res;
@@ -355,7 +389,7 @@ function buildViewForNextAction(prev:CachedMarketReplay,nextActions:readonly Boo
   const policy=c.procurementPolicy;
   const view=trustAndFreeze({
     revision:nextBook.revision,simTimeS,tick,rngState:rng,nextUpdateSimS,secondsUntilUpdate:nextUpdateSimS===null?null:nextUpdateSimS-simTimeS,
-    prices:nextPrices,history,contracts,energy,inventory,...deliveryView(c,tick,delivered),...supplierView(c,prices,delivered),
+    prices:nextPrices,history,contracts,energy,inventory,...deliveryView(c,tick,delivered),...supplierView(c,tick,prices,delivered),
     procurement:policy?{policyId:policy.policyId,policyRevision:policy.revision,electricityMode:policy.electricityMode,prepaidContractIds:prev.view.procurement!.prepaidContractIds,consultants:rt?.consultants||rt?.simTimeS!==undefined?[...consultants.values()].sort((a,b)=>order(a.unit,b.unit)).map(x=>({...x,active:notExpired(simTimeS,x.expiresAtSimS)})):prev.view.procurement!.consultants,fees}:null,
   }) as ReadonlyTree<MarketView>;
   trustedMarketReplays.set(nextBook,{book:nextBook,view,runtime:nextRuntime});
