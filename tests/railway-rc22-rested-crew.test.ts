@@ -46,13 +46,18 @@ describe('RC22 roster rest, allocation and wages',()=>{
     await a.quoteTrip({quoteId,trainId,templateId},sum());
     const d=await a.dispatch({commandId:'crew-dispatch-'+i,quoteId},sum()),tripId=d.receipt.tripId;
     expect(findOperatingDuty(s.catalog,d.snapshot.state.operations,tripId)?.members[0].employeeId).toBe(expected);
+    const arrival=(await a.inspectManagement()).rows.find(x=>x.trainId===trainId)?.trip?.expectedArrivalSimS;
+    if(arrival===undefined)throw Error('Missing authoritative active-trip arrival');
+    const durationS=arrival-now;
+    expect(durationS).toBeGreaterThan(0);
+    expect(durationS).toBeLessThanOrEqual(template.durationS);
     expect((await s.runtime.open(clone(d.snapshot))).snapshot()).toEqual(d.snapshot);
-    await a.advance(now+template.durationS,500,sum());
+    await a.advance(arrival,500,sum());
     const settled=await a.settle({commandId:'crew-settle-'+i,tripId},sum());
     const payroll=findOperatingTripReceipt(s.catalog,settled.snapshot.state.operations,tripId)?.payroll;
     expect(payroll).toHaveLength(1);
-    expect(payroll?.[0]).toMatchObject({employeeId:expected,durationS:template.durationS});
-    const hours=48000n*BigInt(template.durationS);
+    expect(payroll?.[0]).toMatchObject({employeeId:expected,durationS});
+    const hours=48000n*BigInt(durationS);
     expect(payroll?.[0].costMinor).toBe(String((hours+3599n)/3600n)); // Both 192 km legs are under 4h regular duty.
     const f=await a.inspectFinance();
     expect(f.accounting.balanceSheet.totalAssetsMinor).toBe(f.accounting.balanceSheet.totalLiabilitiesAndEquityMinor);

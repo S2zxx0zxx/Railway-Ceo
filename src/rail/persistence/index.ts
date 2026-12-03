@@ -23,7 +23,7 @@ function authenticatedBytes(s:string){
 }
 const raw=(v:unknown)=>v;
 const dbName='railway-ceo-save-v1';
-const kinds=['quote','dispatch','bulk','settle','cancel','fleet','advance','catchup','finance','achievement','licensed-route'] as const;
+const kinds=['quote','dispatch','bulk','settle','cancel','fleet','advance','catchup','finance','achievement','licensed-route','commercial-series'] as const;
 const kind=enumeration(kinds);
 const request=object({requestId:id,kind,input:raw});
 type Request=ReturnType<typeof request>;
@@ -336,6 +336,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
       case 'licensed-route':result=(await c.licensedRoute(captured,checksum)).result;break;
+      case 'commercial-series':result=(await c.commercialSeries(captured,checksum)).result;break;
       case 'quote':result=await c.quoteTrip(captured,checksum);break;
         case 'dispatch':result=(await c.dispatch(captured,checksum)).receipt;break;
         case 'bulk':result=(await c.bulkDispatch(captured,checksum)).results;break;
@@ -385,6 +386,7 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
       }
       case 'finance':result=(await c.finance(captured,checksum)).result;break;
       case 'licensed-route':result=(await c.licensedRoute(captured,checksum)).result;break;
+      case 'commercial-series':result=(await c.commercialSeries(captured,checksum)).result;break;
       case 'quote':result=await c.quoteTrip(captured,checksum);break;
       case 'dispatch':{const {snapshot,...r}=await c.dispatch(captured,checksum);result=r;break;}
       case 'bulk':{const {snapshot,...r}=await c.bulkDispatch(captured,checksum);result=r;break;}

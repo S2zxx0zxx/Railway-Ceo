@@ -23,6 +23,8 @@ describe('atomic future commercial dispatch',()=>{
    const quote=await a.quoteTrip(req,checksum());
    expect(quote.quote.plannedDepartureSimS).toBe(departure);
    expect(a.snapshot()).toEqual(before);
+   a=await runtime.openPersisted(clone(before),clone(a.persistedQuotes()));
+   expect(a.issuedQuotes()).toEqual([quote]);
    await expect(a.quoteTrip({...req,plannedDepartureSimS:departure+1},checksum())).rejects.toThrow('quote ID conflict');
    const d=await a.dispatch({commandId:'reserve-future',quoteId:req.quoteId},checksum());
    expect(d.receipt.atSimS).toBe(0);
