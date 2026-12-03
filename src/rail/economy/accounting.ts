@@ -886,7 +886,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     balances:{accountId:Account;debitBalanceMinor:string}[];revenueMinor:string;operatingCostsMinor:string;operatingMarginMinor:string;operatingProfitMinor:string;accountingProfitMinor:string;equityMinor:string;
     balanceSheet:Record<string,string>;cashFlow:{category:Flow;cashInMinor:string;cashOutMinor:string;netMinor:string}[];pending:{energyLots:string[];energyReservations:string[];trips:string[];operations:number;incentives:number;assets:number;marketFees?:{kind:'capacity'|'consultant';id:string}[];equityIssues?:string[];dividends?:string[];routeFees?:string[]};
   };
-  let timeline:FinancialPoint[]=[];
+
   if(needView){
     const endNeedView=beginRailwayProfile('accounting.replay.needView');
     const l=freezeView(liquidity.inspect()) as ReturnType<typeof inspectLiquidityBook>;
@@ -1023,10 +1023,12 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     if(c.equity?.totalDividendsMinor&&pendingDividends?.length===0&&balance('dividends-paid')!==BigInt(c.equity.totalDividendsMinor))fail('dividend cash reconciliation mismatch');
     if(c.equity&&pendingEquityIssues.length===0&&-balance('issued-equity')!==BigInt(c.equity.companyContributionsMinor))fail('equity capital reconciliation mismatch');
     const balanceSheet={cashMinor:money(balance('cash')),energyInventoryMinor:money(balance('energy-inventory')),trainCostMinor:money(balance('train-assets')),accumulatedDepreciationMinor:money(-balance('accumulated-depreciation')),netTrainAssetsMinor:money(balance('train-assets')+balance('accumulated-depreciation')),totalAssetsMinor:money(assetTotal),loanPrincipalMinor:money(-balance('loan-principal')),interestPayableMinor:money(-balance('interest-payable')),...(balance('payroll-payable')?{payrollPayableMinor:money(-balance('payroll-payable'))}:{}),totalLiabilitiesMinor:money(liabilityTotal),equityMinor:signed(equity),totalLiabilitiesAndEquityMinor:money(liabilityTotal+equity)};
-    const journal=flattenChunks(journalChunks);Object.freeze(journal);frozenViews.add(journal);
-    timeline=flattenChunks(timelineChunks);Object.freeze(timeline);frozenViews.add(timeline);
+    const journal=lazyFrozenFlatten(journalChunks);
     const liquiditySnap=liquidity.snapshot();frozenViews.add(liquiditySnap);
-    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>(accountId!=='payroll-payable'&&accountId!=='dividends-paid'&&accountId!=='grid-export-revenue')||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(pendingDividends?{dividends:pendingDividends}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
+    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,get journal(){return journal();},liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>(accountId!=='payroll-payable'&&accountId!=='dividends-paid'&&accountId!=='grid-export-revenue')||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(pendingDividends?{dividends:pendingDividends}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
+    Object.freeze(viewObj);
+    for(const [k,v] of Object.entries(Object.getOwnPropertyDescriptors(viewObj)))if(k!=='journal'&&'value' in v)freezeView(v.value);
+    frozenViews.add(viewObj);
     endNeedView();
   }
   const nextSeed:ReplaySeed={
@@ -1048,10 +1050,25 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       dependencies.set(outBookHash,{footprint,seed:nextSeed});while(dependencies.size>4)dependencies.delete(dependencies.keys().next().value!);
     }
   }
-  return {book:frozenOut,initial,timeline,view:viewObj!};
+  return {book:frozenOut,initial,timelineChunks,view:viewObj!};
   } finally { finishProfile(); }
 }
-function flattenChunks<T>(chunks:(readonly T[])[]):T[]{
+function lazyFrozenFlatten<T>(chunks:readonly (readonly T[])[]){
+  let result:T[]|undefined;
+  return ()=>result??=Object.freeze(flattenChunks(chunks)) as T[];
+}
+function indexFrozenChunks<T>(chunks:readonly (readonly T[])[]){
+  let length=0;
+  const ends=chunks.map(chunk=>length+=chunk.length);
+  return Object.freeze({length,at(index:number):T|undefined{
+    if(index<0)index+=length;
+    if(!Number.isSafeInteger(index)||index<0||index>=length)return undefined;
+    let lo=0,hi=ends.length-1;
+    while(lo<hi){const mid=(lo+hi)>>>1;if(index<ends[mid])hi=mid;else lo=mid+1;}
+    return chunks[lo][index-(lo?ends[lo-1]:0)];
+  }});
+}
+function flattenChunks<T>(chunks:readonly (readonly T[])[]):T[]{
   if(chunks.length===0)return [];
   if(chunks.length===1)return [...chunks[0]];
   const out:T[]=[];
@@ -1116,7 +1133,13 @@ export async function inspectAccountingBook(input:unknown,c:AccountingSources){r
  * After = committed candidate effect. Never trusts externally supplied metrics. */
 export async function inspectAccountingTimeline(input:unknown,c:AccountingSources){
   const x=await validatedReplay(input,c);
-  return freezeView({book:x.book,initial:x.initial??fail('missing initial snapshot'),timeline:x.timeline,view:x.view});
+  return freezeView({book:x.book,initial:x.initial??fail('missing initial snapshot'),timeline:flattenChunks(x.timelineChunks),view:x.view});
+}
+/** Exact replay projection for governance. Index spans the original immutable
+ * chunks without formatting the entire public timeline for every transition. */
+export async function inspectAccountingTimelineIndex(input:unknown,c:AccountingSources){
+  const x=await validatedReplay(input,c);
+  return Object.freeze({book:x.book,initial:x.initial??fail('missing initial snapshot'),timeline:indexFrozenChunks(x.timelineChunks),view:x.view});
 }
 export async function applyAccountingCommand(input:unknown,c:AccountingSources,cmd:unknown):Promise<AccountingBook>{
   const isTrusted=typeof input==='object'&&input!==null&&trustedAccountingBooks.has(input);

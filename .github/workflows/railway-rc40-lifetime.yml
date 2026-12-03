@@ -7,6 +7,7 @@ on:
       - 'src/rail/offline/batch.ts'
       - 'src/rail/scheduler/index.ts'
       - 'src/rail/authenticated-state.ts'
+      - 'src/rail/domain-checkpoint.ts'
       - 'src/rail/dispatch/index.ts'
       - 'src/rail/movement/index.ts'
       - 'src/rail/economy/demand.ts'

@@ -7,7 +7,7 @@ import { immutableReplayCache } from '../immutable-replay';
 import { beginRailwayProfile } from '../profiling';
 import { sha256Sync } from '../domain-checkpoint';
 import type { RollingStockCatalog } from '../catalog';
-import { inspectAccountingTimeline, applyAccountingCommand, decodeAccountingSourceVersions, allAccountingTransactions, findAccountingTransaction, type AccountingSources, type AccountingBook } from './accounting';
+import { inspectAccountingTimelineIndex, applyAccountingCommand, decodeAccountingSourceVersions, allAccountingTransactions, findAccountingTransaction, type AccountingSources, type AccountingBook } from './accounting';
 import { valueCompany } from './company';
 import { decodeDemandBook, allDemandTrips, diffDemandSince, findDemandTrip, type DemandBook } from './demand';
 import { decodeRevenueBook, allRevenueRecords, diffRevenueSince, findRevenueRecord, type RevenueBook } from './revenue';
@@ -59,7 +59,7 @@ function canonicalPolicyAndHash(p:GovernancePolicy):{canon:GovernancePolicy;hash
   }
   return {canon,hash:h};
 }
-type Timeline=Awaited<ReturnType<typeof inspectAccountingTimeline>>;
+type Timeline=Awaited<ReturnType<typeof inspectAccountingTimelineIndex>>;
 type Snapshot=Timeline['initial'];
 type Stage='HEALTHY'|'GRACE'|'LIQUIDATION'|'RESTART_AUTHORIZED';
 const safeTime=(n:bigint)=>n>BigInt(MAX_INTEGER)?null:Number(n);
@@ -146,7 +146,7 @@ class GovCowMap<K,V>{
 }
 type LifecycleSeed={
   policyHash:string;startSimS:number;openingCashMinor:string;initial:Snapshot;processedLen:number;
-  firstPoint:Timeline['timeline'][number]|null;lastPoint:Timeline['timeline'][number]|null;lastTx:ReturnType<typeof allAccountingTransactions>[number]|null;
+  firstPoint:NonNullable<ReturnType<Timeline['timeline']['at']>>|null;lastPoint:NonNullable<ReturnType<Timeline['timeline']['at']>>|null;lastTx:ReturnType<typeof allAccountingTransactions>[number]|null;
   stage:Stage;since:number|null;deadline:bigint|null;liquidatedAt:number|null;boundary:bigint;used:bigint;count:number;restartId:string|null;policyBound:boolean;
   recoveryIds:Set<string>;claimedRewards:Set<string>;earnedPoints:bigint;history:{atSimS:number;state:Stage;reasons:string[]}[];
   settledTrips:GovCowSet;recognizedGrants:Set<string>;
@@ -169,7 +169,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   if(txCount!==x.timeline.length)fail('accounting timeline mismatch');
   const seedMap=lifecycleSeeds.get(c.catalog);
   const prev=seedMap?.get(policyHash);
-  const canContinue=prev!==undefined&&prev.startSimS===x.book.startSimS&&prev.openingCashMinor===x.book.openingCashMinor&&same(x.initial,prev.initial)&&x.timeline.length>=prev.processedLen&&(prev.processedLen===0||(x.timeline[0]===prev.firstPoint&&x.timeline[prev.processedLen-1]===prev.lastPoint&&accountingTxAt(x.book,prev.processedLen-1)===prev.lastTx));
+  const canContinue=prev!==undefined&&prev.startSimS===x.book.startSimS&&prev.openingCashMinor===x.book.openingCashMinor&&same(x.initial,prev.initial)&&x.timeline.length>=prev.processedLen&&(prev.processedLen===0||(x.timeline.at(0)===prev.firstPoint&&x.timeline.at(prev.processedLen-1)===prev.lastPoint&&accountingTxAt(x.book,prev.processedLen-1)===prev.lastTx));
   let stage:Stage=canContinue?prev!.stage:'HEALTHY';
   let since:number|null=canContinue?prev!.since:null;
   let deadline:bigint|null=canContinue?prev!.deadline:null;
@@ -221,7 +221,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
   if(!canContinue)assess(x.initial);
   const startJ=canContinue?prev!.processedLen:0;
   for(let j=startJ;j<x.timeline.length;j++){
-    const point=x.timeline[j],a=accountingTxAt(x.book,j).action,t=parseTag(point.commandId),at=point.before.atSimS;
+    const point=x.timeline.at(j)!,a=accountingTxAt(x.book,j).action,t=parseTag(point.commandId),at=point.before.atSimS;
     if(state()==='RESTART_AUTHORIZED')fail('archived company history cannot advance');
     if(BigInt(at)>boundary)fail('missing periodic solvency review boundary');
     if(BigInt(at)===boundary)boundary+=BigInt(p.reviewPeriodS);
@@ -238,7 +238,7 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
       if(state()!=='GRACE')fail('recovery loan requires grace state');
       let borrow=a;
       if(t.kind==='refinance'){
-        const next=accountingTxAt(x.book,j+1),nextPoint=x.timeline[j+1];
+        const next=accountingTxAt(x.book,j+1),nextPoint=x.timeline.at(j+1);
         if(a.type!=='repay'||!next||!nextPoint||next.commandId!==tag('refinance-loan',t.id)||next.action.type!=='borrow'||next.action.atSimS!==at)return fail('refinance must be an atomic payoff and replacement loan');
         const old=x.view.liquidityView.loans.find(l=>l.loan.id===a.loanId);
         const payment=x.view.liquidityView.receipts.find(r=>r.type==='repay'&&r.commandId.startsWith('r29-'+j+'-'));
@@ -271,12 +271,12 @@ function lifecycle(p:GovernancePolicy,x:Timeline,c:AccountingSources,policyHash:
     else if(a.type==='borrow'&&a.offerId&&p.progression?.recoveryOfferIds.includes(a.offerId))fail('designated recovery offer cannot be used ordinarily');
     if(a.type==='settle-trip')settledTrips.add(a.tripId);
     if(a.type==='subsidy')recognizedGrants.add(a.tripId);
-    assess(x.timeline[j].after);
+    assess(point.after);
   }
   if(settledTrips.depth>=63)settledTrips=settledTrips.flatten();
   let map=seedMap;if(!map){map=new Map();lifecycleSeeds.set(c.catalog,map);}
   const lastTx=txCount>0?accountingTxAt(x.book,txCount-1):null;
-  map.set(policyHash,{policyHash,startSimS:x.book.startSimS,openingCashMinor:x.book.openingCashMinor,initial:x.initial,processedLen:x.timeline.length,firstPoint:x.timeline[0]??null,lastPoint:x.timeline.at(-1)??null,lastTx,stage,since,deadline,liquidatedAt,boundary,used,count,restartId,policyBound,recoveryIds:new Set(recoveryIds),claimedRewards:new Set(claimedRewards),earnedPoints,history:[...history],settledTrips,recognizedGrants:new Set(recognizedGrants)});
+  map.set(policyHash,{policyHash,startSimS:x.book.startSimS,openingCashMinor:x.book.openingCashMinor,initial:x.initial,processedLen:x.timeline.length,firstPoint:x.timeline.at(0)??null,lastPoint:x.timeline.at(-1)??null,lastTx,stage,since,deadline,liquidatedAt,boundary,used,count,restartId,policyBound,recoveryIds:new Set(recoveryIds),claimedRewards:new Set(claimedRewards),earnedPoints,history:[...history],settledTrips,recognizedGrants:new Set(recognizedGrants)});
   while(map.size>8)map.delete(map.keys().next().value!);
   return {stage:state(),policyBound,since,deadline:deadline===null?null:safeTime(deadline),liquidatedAt,nextReviewSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(boundary),nextActionDueSimS:state()==='RESTART_AUTHORIZED'?null:safeTime(deadline!==null&&state()==='GRACE'?min(boundary,deadline):boundary),rescueUsedMinor:money(used),rescueRemainingMinor:money(BigInt(p.rescueBudgetMinor)-used),rescueCount:count,restartId,history,...(p.progression?{progression:{difficulty:p.progression.difficulty,scenarioPolicySha256:p.progression.scenarioPolicySha256,claimedMilestones:[...claimedRewards].sort(),earnedPoints:Number(earnedPoints)}}:{})};
 }
@@ -425,7 +425,7 @@ function getOpsMeta(catalog:RollingStockCatalog,o:OperatingBook):OpsMeta{
 const evalReplayCache=immutableReplayCache<Awaited<ReturnType<typeof computeEvaluate>>>();
 async function computeEvaluate(input:unknown,c:AccountingSources,p:GovernancePolicy,policyHash:string){
   const endT=beginRailwayProfile('governance.eval.timeline');
-  const x=await inspectAccountingTimeline(input,c);
+  const x=await inspectAccountingTimelineIndex(input,c);
   endT();
   const endV=beginRailwayProfile('governance.eval.value');
   const v=await valueCompany(input,c,{companyId:p.companyId,shares:null,stock:null});
