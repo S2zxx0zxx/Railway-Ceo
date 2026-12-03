@@ -15,10 +15,11 @@ import { SaveRecoveryScreen } from './SaveRecoveryScreen';
 import { StarterSelectionScreen } from './StarterSelectionScreen';
 import { isStarter } from './starter-selection-model.mjs';
 import { PrivateGameplay } from './PrivateGameplay';
+import { decodeStoredMarketPolicy, NEW_PRIVATE_MARKET_CHOICE, type PrivateMarketChoice } from './market-start-policy';
 
 const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
-interface SavedChoice {
+interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
   starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2';
 }
@@ -35,6 +36,7 @@ function loadChoice(): SavedChoice | null {
     const raw = localStorage.getItem(CHOICE_KEY);
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<SavedChoice>;
+    const marketChoice=decodeStoredMarketPolicy(p.marketPolicy);
     if(typeof p.companyName !== 'string' || !p.companyName.trim() || p.companyName.length>40 ||
       (p.country!==undefined && p.country!==SUPPORTED_COUNTRY) ||
       (p.difficulty!=='easy' && p.difficulty!=='realism') ||
@@ -42,7 +44,7 @@ function loadChoice(): SavedChoice | null {
       !INDIAN_STARTER_CHOICES.some(s=>s.modelId===p.starterModelId) ||
       (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
       (p.economyStart!==undefined && p.economyStart!=='starter-v2')) return null;
-    return {companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart};
+    return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
@@ -126,7 +128,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       let choiceWritten=false;
       let oldRaw:string|null=null;
       try {
-        const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2'};
+        const choice:SavedChoice={...NEW_PRIVATE_MARKET_CHOICE,...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2'};
         sc=await build(choice);
         if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
         // Keep the configuration available before durable initialization, as required by legacy saves.
