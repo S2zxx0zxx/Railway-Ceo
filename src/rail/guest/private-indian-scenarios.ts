@@ -1,3 +1,4 @@
+import {PRIVATE_LONG_SAVE,PRIVATE_LONG_SAVE_BOUNDS} from '../offline/private-save-profile';
 import {PRIVATE_PAID_MISSIONS} from '../progression/paid-missions';
 import {PRIVATE_FLEET_PROGRESS} from '../progression/fleet-progress';
 import {PRIVATE_CAPEX_INDEX} from '../economy/region-index';
@@ -62,6 +63,7 @@ export interface IndianScenarioChoice {
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
+  longSaveRevision?:typeof PRIVATE_LONG_SAVE;
   paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS;
   fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS;
   capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX;
@@ -772,7 +774,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     anchors,
     opening: [{ trainId: starterTrainId, yardId: null }],
     relocations: relocTemplates,
-    maxHistory: 20000,
+    maxHistory: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxFleetHistory:20000,
   };
 
   const events = [
@@ -798,7 +800,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     templates: configTemplates,
     maxPending: 2000,
     maxQuotes: 500,
-    maxReceipts: 5000,
+    maxReceipts: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxReceipts:5000,
     maxBulk: 20,
     allowDynamicFares: true,
     ...(weeklyPassengerAnchors.length?{recurringPassenger:{schemaVersion:1,periodS:PRIVATE_PASSENGER_PERIOD_S,anchors:weeklyPassengerAnchors}}:{}),
@@ -842,7 +844,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
 
   const session = createGuestSession({
     runtime,
-    limits: { maxJournalEntries: 5000, maxBytes: 32000000 },
+    limits: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.save:{ maxJournalEntries:5000,maxBytes:32000000 },
     offlinePolicy,
     startSimS: 0,
     seed,

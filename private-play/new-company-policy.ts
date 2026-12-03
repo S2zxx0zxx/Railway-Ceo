@@ -1,3 +1,4 @@
+import {PRIVATE_LONG_SAVE} from '../src/rail/offline/private-save-profile';
 import {PRIVATE_PAID_MISSIONS} from '../src/rail/progression/paid-missions';
 import {PRIVATE_FLEET_PROGRESS} from '../src/rail/progression/fleet-progress';
 import {PRIVATE_CAPEX_INDEX} from '../src/rail/economy/region-index';
@@ -17,6 +18,7 @@ export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
  ...NEW_PRIVATE_MARKET_CHOICE,economyStart:'starter-v2',
  freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,
  freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_TRACTION_REVISION,
+ longSaveRevision:PRIVATE_LONG_SAVE,
  paidMissionsRevision:PRIVATE_PAID_MISSIONS,
  fleetProgressRevision:PRIVATE_FLEET_PROGRESS,
  capexIndexRevision:PRIVATE_CAPEX_INDEX,
