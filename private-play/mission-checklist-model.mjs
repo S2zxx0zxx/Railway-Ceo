@@ -11,6 +11,8 @@ export function checklistGroups(missions){
 
 export function missionTitle(mission){
  switch(mission.metric){
+ case 'paid-passenger-trips': return 'Complete your first paid passenger service';
+ case 'paid-freight-trips': return mission.target===1?'Deliver your first paid freight':'Complete '+mission.target+' paid freight deliveries';
  case 'completed-trips': return mission.target===1?'Complete your first trip':`Complete ${mission.target} trips`;
  case 'served-routes': return `Serve ${mission.target} different routes`;
  case 'on-time-trips': return `Complete ${mission.target} trips on time`;
@@ -26,6 +28,8 @@ export function missionCommand(mission,requestId){
 
 export function missionEvidenceLabel(mission){
  switch(mission.metric){
+ case 'paid-passenger-trips':return 'paid passenger settlements';
+ case 'paid-freight-trips':return 'paid freight settlements';
  case 'completed-trips':return 'settled trips';
  case 'served-routes':return 'distinct served routes';
  case 'on-time-trips':return 'on-time arrivals';

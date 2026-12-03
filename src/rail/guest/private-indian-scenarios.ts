@@ -1,3 +1,4 @@
+import {PRIVATE_PAID_MISSIONS} from '../progression/paid-missions';
 import {PRIVATE_FLEET_PROGRESS} from '../progression/fleet-progress';
 import {PRIVATE_CAPEX_INDEX} from '../economy/region-index';
 import {PRIVATE_MARKET_VALUATION} from '../economy/private-market-valuation';
@@ -61,6 +62,7 @@ export interface IndianScenarioChoice {
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
+  paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS;
   fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS;
   capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX;
   dividendRevision?:typeof DIVIDEND_POLICY;
@@ -657,7 +659,11 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     {id:'network-builder',metric:'served-routes',target:8,points:75},
     {id:'depot-veteran',metric:'service-completions',target:8,points:50},
   ] as const;
-  const campaign=seededStarter?extendedMissions:[];
+  const campaign=[...(seededStarter?extendedMissions:[]),...(choice.paidMissionsRevision===PRIVATE_PAID_MISSIONS?[
+    {id:'paid-passenger-debut',metric:'paid-passenger-trips',target:1,points:5},
+    {id:'first-commercial-freight',metric:'paid-freight-trips',target:1,points:15},
+    {id:'freight-regular',metric:'paid-freight-trips',target:10,points:30},
+  ] as const:[])];
   const governancePolicy = {
     id: 'in-gov-policy-v1',
     companyId,
