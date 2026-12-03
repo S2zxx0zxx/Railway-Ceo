@@ -40,7 +40,7 @@ import {
   findOperatingMaintenance,
   findOperatingOpening,
   findOperatingOverheadReceipt,
-  findOperatingServiceStartReceipt,
+  findOperatingServiceStartReceipt,findTrainWearLiner,
   findOperatingTripEvent,
   findOperatingTripReceipt,
   inspectOperatingBook,
@@ -101,6 +101,7 @@ const asset=object({type:enumeration(['acquire-asset']),atSimS:seconds,trainId:i
 const overhead=object({type:enumeration(['overhead']),atSimS:seconds,periodIndex:integer});
 const payrollAccrual=object({type:enumeration(['accrue-payroll-arrears']),atSimS:seconds,periodIndex:integer});
 const payrollPayment=object({type:enumeration(['pay-payroll-arrears']),atSimS:seconds,amountMinor:minor});
+const fitWearLiner=object({type:enumeration(['fit-wear-liner']),atSimS:seconds,installId:id,trainId:id});
 const service=object({type:enumeration(['maintenance']),atSimS:seconds,jobId:id});
 const depreciation=object({type:enumeration(['depreciation']),atSimS:seconds,trainId:id,throughSimS:seconds});
 const dispose=object({type:enumeration(['disposal']),atSimS:seconds,trainId:id});
@@ -114,7 +115,7 @@ function action(v:unknown,path='action'){
   switch(record(v,path).type){
     case 'route-licence':return routeLicence(v,path);case 'equity-issue':return equityIssue(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
-    case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'accrue-payroll-arrears':return payrollAccrual(v,path);case 'pay-payroll-arrears':return payrollPayment(v,path);case 'maintenance':return service(v,path);
+    case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'accrue-payroll-arrears':return payrollAccrual(v,path);case 'pay-payroll-arrears':return payrollPayment(v,path);case 'maintenance':return service(v,path);case 'fit-wear-liner':return fitWearLiner(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
     case 'fine':return fine(v,path);case 'campaign':return campaign(v,path);case 'reclassify':return reclassify(v,path);case 'reverse':return reverse(v,path);case 'yard-upgrade':return yardUpgrade(v,path);
     default:return fail('unknown accounting action');
@@ -382,6 +383,7 @@ function matchesIncrementalSources(seed:ReplaySeed,c:Sources):boolean{
     else if(ev.type==='depreciate'){if(seed.claims.has(key('depreciation',ev.trainId,ev.atSimS)))return false;}
     else if(ev.type==='dispose'){if(seed.claims.has(key('disposal',ev.trainId,ev.atSimS)))return false;}
     else if(ev.type==='overhead'){if(seed.claims.has(key('overhead',ev.period.periodIndex)))return false;}
+    else if(ev.type==='fit-wear-liner'){if(seed.claims.has(key('fit-wear-liner',ev.installId)))return false;}
     else if(ev.type==='service-start'){if(seed.claims.has(key('maintenance',ev.jobId)))return false;}
     else if(ev.type==='assign-duty'||ev.type==='cancel-duty'||ev.type==='service-complete'||ev.type==='hire-staff'||ev.type==='fire-staff'){/* does not alter existing settled accounting evidence */}
     else return false;
@@ -407,6 +409,7 @@ async function dependencyFootprint(s:Book,c:Sources):Promise<string|null>{
     else if(a.type==='depreciation')rows.push(findOperatingDepreciationReceipt(c.catalog,c.o,a.trainId,a.throughSimS)??null);
     else if(a.type==='disposal')rows.push(findOperatingDisposalReceipt(c.catalog,c.o,a.trainId)??null);
     else if(a.type==='overhead'||a.type==='accrue-payroll-arrears')rows.push(findOperatingOverheadReceipt(c.catalog,c.o,a.periodIndex)??null);
+    else if(a.type==='fit-wear-liner')rows.push(findTrainWearLiner(c.catalog,c.o,a.trainId));
     else if(a.type==='maintenance')rows.push(findOperatingServiceStartReceipt(c.catalog,c.o,a.jobId)??null);
     else return null;
   }
@@ -721,6 +724,11 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       const amount=BigInt(a.amountMinor);
       if(amount<=0n||amount>-balance('payroll-payable'))fail('payroll payment exceeds arrears or is nonpositive');
       cashOut('payroll-payable',amount);
+    }else if(a.type==='fit-wear-liner'){
+      use('fit-wear-liner',a.installId);
+      const item=findTrainWearLiner(c.catalog,c.o,a.trainId)??fail('missing approved refit');
+      if(item.installId!==a.installId)fail('refit command mismatch');
+      at(item.atSimS);evidence.push(item);cashOut('maintenance',BigInt(item.expenseMinor));
     }else if(a.type==='maintenance'){
       use('maintenance',a.jobId);
       const r=findOperatingServiceStartReceipt(c.catalog,c.o,a.jobId);
@@ -895,7 +903,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     }
 
     const opKeyFor=(x:ReturnType<typeof allOperatingReceipts>[number]):string|null=>{
-      switch(x.type){case 'trip':return key('trip',x.tripId);case 'overhead':return key('overhead',x.periodIndex);case 'service-start':return key('maintenance',x.job.id);case 'depreciation':return key('depreciation',x.trainId,x.throughSimS);case 'disposal':return key('disposal',x.trainId,x.disposedAtSimS);default:return null;}
+      switch(x.type){case 'trip':return key('trip',x.tripId);case 'overhead':return key('overhead',x.periodIndex);case 'service-start':return key('maintenance',x.job.id);case 'fit-wear-liner':return key('fit-wear-liner',x.installId);case 'depreciation':return key('depreciation',x.trainId,x.throughSimS);case 'disposal':return key('disposal',x.trainId,x.disposedAtSimS);default:return null;}
     };
     let nextOpReceiptLen:number;
     if(prevPm){
