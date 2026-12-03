@@ -8,11 +8,12 @@ import type { PrivateRuntimeDifficulty } from './private-runtime-policy';
 export const PRIVATE_FARE_POLICY_REVISION = 'contribution-fares-v1' as const;
 export const PRIVATE_TARIFF_FARE_POLICY_REVISION = 'contribution-fares-v2' as const;
 export const PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION = 'contribution-fares-v3' as const;
-export type PrivateFarePolicyRevision=typeof PRIVATE_FARE_POLICY_REVISION|typeof PRIVATE_TARIFF_FARE_POLICY_REVISION|typeof PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION;
+export const PRIVATE_FULL_COST_FARE_REVISION = 'contribution-fares-v4' as const;
+export type PrivateFarePolicyRevision=typeof PRIVATE_FARE_POLICY_REVISION|typeof PRIVATE_TARIFF_FARE_POLICY_REVISION|typeof PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION|typeof PRIVATE_FULL_COST_FARE_REVISION;
 export const usesPrivateCalibratedTariff=(value:unknown)=>
- value===PRIVATE_TARIFF_FARE_POLICY_REVISION||value===PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION;
+ value===PRIVATE_TARIFF_FARE_POLICY_REVISION||value===PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION||value===PRIVATE_FULL_COST_FARE_REVISION;
 export function privateCampaignPassengerFare(fare:Readonly<{baseMinor:string;rateMinorPerKm:string;discountBps:number;capMinor:string}>, difficulty:PrivateRuntimeDifficulty, revision:unknown) {
- if(revision!==PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION||difficulty!=='easy')return fare;
+ if((revision!==PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION&&revision!==PRIVATE_FULL_COST_FARE_REVISION)||difficulty!=='easy')return fare;
  // CALIBRATED_GAME: Easy's more costly diesel starter needs to earn its
  // replacement reserve from paid service after the temporary grant expires.
  const rebase=(field:string)=>String(BigInt(minor(field))*13000n/10000n);
@@ -25,6 +26,13 @@ export const isPrivateFarePolicyRevision=(value:unknown):value is PrivateFarePol
  * Easy rounds a 25% gameplay uplift, Realism takes the reference directly. */
 export const privateFreightTariffV2=(difficulty:PrivateRuntimeDifficulty)=>
  ({rateMinorPerTonneKm:difficulty==='easy'?'216':'173',serviceFactorBps:10000} as const);
+/** Easy v4 uses a fictional 230 paise/t-km reference; the v3 campaign
+ * required 3.77% additional receipts to cover full-cost loss. Add 6.48%
+ * to allow for candidate rounding and a small reserve margin. */
+export function privateCampaignFreightTariff(difficulty:PrivateRuntimeDifficulty,revision:unknown){
+ const previous=privateFreightTariffV2(difficulty);
+ return revision===PRIVATE_FULL_COST_FARE_REVISION&&difficulty==='easy'?{...previous,rateMinorPerTonneKm:'230' as const}:previous;
+}
 /** Opening capture of the OD pool at reference service weight, before
  * availability caps and price response. These are fictional target loads
  * selected to make the cited monetary scale usable with the game's costs.

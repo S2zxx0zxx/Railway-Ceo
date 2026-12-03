@@ -62,7 +62,7 @@ let priorFreight=0;
 for(const days of [1,7,30,90,365]){
  const rows=freight.filter(x=>x.days===days), sample=rows[0];
  const evidence=rows.length===1&&Number.isSafeInteger(sample.trips)&&sample.trips>priorFreight&&hash64(sample.checksum)&&
-  hash64(sample.configurationSha256)&&(days!==365||positive(sample.accountingProfitMinor));
+  hash64(sample.configurationSha256)&&(days!==365||(positive(sample.accountingProfitMinor)&&positive(sample.cashChangeAfterStartupCapexMinor)));
  need(evidence,'Industrial freight lacks active, full-cost evidence at day '+days);
  if(evidence)priorFreight=sample.trips;
 }

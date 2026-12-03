@@ -53,6 +53,7 @@ describe('RC19 production-recipe freight campaign',()=>{
 
    let a=await funded.runtime.initialize(0,seed,funded.opening);
    const check=()=>a.snapshot().checksum;
+   const openingCash=(await a.inspectFinance()).accounting.liquidityView.cashMinor;
    const advanceTo=async (target:number)=>{
     for(let i=0;i<40;i++){
      const out=await a.advance(target,120,check());
@@ -61,6 +62,8 @@ describe('RC19 production-recipe freight campaign',()=>{
     throw new Error('Freight campaign clock failed to reach '+target);
    };
    await a.finance({commandId:'campaign-buy-freight',action:buy},check());
+   const postStartupCapexCash=(await a.inspectFinance()).accounting.liquidityView.cashMinor;
+   expect(BigInt(postStartupCapexCash)).toBeLessThan(BigInt(openingCash));
    await a.fleetCommand({commandId:'campaign-unpark',action:'unpark',trainId,yardId:null},check());
    const buyElectricity=async(commandId:string,templateId:string)=>{
     const term=(await a.inspectManagement()).templates.find(t=>t.id===templateId)!.requirements.find(x=>x.unit==='Wh')!;
@@ -159,7 +162,13 @@ describe('RC19 production-recipe freight campaign',()=>{
     expect(accounting.liquidityView.reservedCashMinor).toBe('0');
     expect(saved.state.revenue.records.filter(x=>x.closed&&BigInt(x.closed.totals.cargoGrossMinor)>0n)).toHaveLength(seq);
     expect(seq).toBeGreaterThan(prior);prior=seq;
-    if(process.env.RAILWAY_CAMPAIGN_EVIDENCE)appendFileSync(process.env.RAILWAY_CAMPAIGN_EVIDENCE,JSON.stringify({mode:'funded-electric-freight',days,trips:seq,cash:accounting.liquidityView.cashMinor,accountingProfitMinor:accounting.accountingProfitMinor,operatingCostsMinor:accounting.operatingCostsMinor,revenueMinor:accounting.revenueMinor,debtMinor:finance.loanPayoff.totalPayoffMinor,checksum:saved.checksum,configurationSha256:funded.runtime.configurationSha256})+'\n');
+    if(process.env.RAILWAY_CAMPAIGN_EVIDENCE)appendFileSync(process.env.RAILWAY_CAMPAIGN_EVIDENCE,JSON.stringify({mode:'funded-electric-freight',days,trips:seq,cash:accounting.liquidityView.cashMinor,openingCash,postStartupCapexCash,cashChangeAfterStartupCapexMinor:String(BigInt(accounting.liquidityView.cashMinor)-BigInt(postStartupCapexCash)),accountingProfitMinor:accounting.accountingProfitMinor,operatingCostsMinor:accounting.operatingCostsMinor,revenueMinor:accounting.revenueMinor,debtMinor:finance.loanPayoff.totalPayoffMinor,checksum:saved.checksum,configurationSha256:funded.runtime.configurationSha256})+'\n');
+    if(days===365){
+     expect(BigInt(accounting.accountingProfitMinor)).toBeGreaterThan(0n);
+     // Liquidity from operating a funded fixture is measured after the one
+     // initial train acquisition, not before. Keep both balances in evidence.
+     expect(BigInt(accounting.liquidityView.cashMinor)).toBeGreaterThan(BigInt(postStartupCapexCash));
+    }
    }
    expect(totals).toHaveLength(52);
   } finally {production.session.close();funded.session.close();}

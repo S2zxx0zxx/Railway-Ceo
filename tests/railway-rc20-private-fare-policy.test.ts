@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {createPrivateFarePolicy,privateCampaignPassengerFare,PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION,PRIVATE_TARIFF_FARE_POLICY_REVISION,usesPrivateCalibratedTariff} from '../src/rail/guest/private-fare-policy';
+import {createPrivateFarePolicy,privateCampaignPassengerFare,privateCampaignFreightTariff,PRIVATE_FULL_COST_FARE_REVISION,PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION,PRIVATE_TARIFF_FARE_POLICY_REVISION,usesPrivateCalibratedTariff} from '../src/rail/guest/private-fare-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {prepareDispatch} from '../src/rail/dispatch';
 import {prepareMovement} from '../src/rail/movement';
@@ -31,6 +31,10 @@ describe('RC20 private game fare calibration and authority',()=>{
   expect(privateCampaignPassengerFare(prior,'easy',PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION)).toEqual({baseMinor:'3250',rateMinorPerKm:'169',discountBps:0,capMinor:'312000'});
   expect(usesPrivateCalibratedTariff(PRIVATE_TARIFF_FARE_POLICY_REVISION)).toBe(true);
   expect(usesPrivateCalibratedTariff(PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION)).toBe(true);
+  expect(privateCampaignPassengerFare(prior,'easy',PRIVATE_FULL_COST_FARE_REVISION)).toEqual(privateCampaignPassengerFare(prior,'easy',PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION));
+  expect(privateCampaignFreightTariff('easy',PRIVATE_ACTIVE_CAMPAIGN_FARE_REVISION).rateMinorPerTonneKm).toBe('216');
+  expect(privateCampaignFreightTariff('realism',PRIVATE_FULL_COST_FARE_REVISION).rateMinorPerTonneKm).toBe('173');
+  expect(privateCampaignFreightTariff('easy',PRIVATE_FULL_COST_FARE_REVISION).rateMinorPerTonneKm).toBe('230');
  });
  it('locks constrained price windows, original route cost, units, and demand sensitivity',()=>{
   const claims=[

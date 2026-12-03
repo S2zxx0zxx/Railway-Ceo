@@ -6,7 +6,7 @@ import {PRIVATE_MARKET_VALUATION} from '../economy/private-market-valuation';
 import {PRIVATE_GAME_IPO,DIVIDEND_POLICY} from '../economy/equity';
 import {PRIVATE_WEAR_LINER} from '../economy/reliability-refit';
 import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
-import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateFreightTariffV2, privateFreightOutsideWeightV2, privateCampaignPassengerFare, usesPrivateCalibratedTariff, type PrivateFarePolicyRevision} from './private-fare-policy';
+import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateCampaignFreightTariff, privateFreightOutsideWeightV2, privateCampaignPassengerFare, usesPrivateCalibratedTariff, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
 import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
 import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_TRACTION_REVISION} from './private-traction-policy';
@@ -171,7 +171,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const weeklyPassengerAnchors: {bucketId:string;total:number}[]=[];
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
   const calibratedTariff=usesPrivateCalibratedTariff(choice.farePolicyRevision);
-  const freightFare=calibratedTariff?privateFreightTariffV2(choice.difficulty):routeEconomy.freightFare;
+  const freightFare=calibratedTariff?privateCampaignFreightTariff(choice.difficulty,choice.farePolicyRevision):routeEconomy.freightFare;
   const freightOutside=calibratedTariff?privateFreightOutsideWeightV2(choice.difficulty,routeEconomy.demand.freightKg,routeEconomy.demand.freightService):routeEconomy.demand.freightOutside;
   const returnFreight=choice.freightReturnRevision===PRIVATE_FREIGHT_RETURN_REVISION;
   if(returnFreight&&(choice.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION||
