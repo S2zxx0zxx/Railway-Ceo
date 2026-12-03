@@ -1,3 +1,4 @@
+import {projectTripContribution} from '../economy/trip-contribution';
 import {PRIVATE_WEAR_LINER,canFitWearLiner} from '../economy/reliability-refit';
 import {beginRailwayProfile} from '../profiling';
 import { isTrustedFrozen, trustAndFreeze, freezeTrustedArray } from '../authenticated-state';
@@ -21,7 +22,7 @@ import { decodeFreightLoad, freightPayloadLimitKg } from '../economy/freight-pay
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, decodeDieselBsfcPolicy, prepareBoundDieselModel, boundDieselRequirements, decodeContinuousElectricPolicy, prepareBoundElectricModel, boundElectricRequirements, type EnergyBook } from '../economy/energy';
 import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, selectRestedOperatingCrew, findTrainWearLiner, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
-import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
+import { decodeAccountingBook, inspectAccountingBook, allAccountingTransactions, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
 import {prepareOrdinaryBorrow, findLiquidityReservation, countActiveLiquidityReservations, inspectLoanDefaultsAt, inspectLoanPayoffsAt} from '../economy/liquidity';
 import {valueCompany, decodeFictionalStockBook, inspectFictionalStockBook, type FictionalStockBook} from '../economy/company';
@@ -1805,12 +1806,21 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const baseOccupied=rows.filter(r=>r.state!=='OUT_OF_SERVICE'&&fleet!.config.yards.some(z=>z.baseId===rawBase.id&&(z.id===r.yardId||z.id===r.inboundYardId))).length;
         return {...y,capacity:y.capacity+yExtra,base,nodeId,stationName:graph.station(rawBase.stationId).name,owned:rawBase.companyId===cfg.governance.companyId,occupied,baseOccupied};
       });
+      const incentivesByTrip=new Map<string,typeof accounting.journal[number]['postings'][number][]>();
+      for(const {action,commandId} of allAccountingTransactions(s.accounting)){
+        if(action.type!=='fine'&&action.type!=='subsidy')continue;
+        const related=incentivesByTrip.get(action.tripId)??[];
+        for(const posting of journalByCmd.get(commandId)??[])related.push(posting);
+        incentivesByTrip.set(action.tripId,related);
+      }
       const trips=s.receipts.map(r=>{
         const closure=idx.closureByTrip.get(r.tripId)??null;
         const revenue=findRevenueRecord(s.revenue,r.tripId)?.closed?.totals??null;
         const energy=erResMap.get(r.tripId)??null;
         const postings=closure?(journalByCmd.get(closure.accountingCommandId)??[]):[];
-        return {receipt:r,closure,revenue,energy,postings};
+        const contribution=closure?projectTripContribution({base:postings,incentives:incentivesByTrip.get(r.tripId)??[],
+          quotedCostMinor:r.quote.quote.expectedCostMinor,quotedSalesMinor:r.quote.quote.expectedRevenueMinor}):null;
+        return {receipt:r,closure,revenue,energy,postings,contribution};
       });
       const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
       return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,commerce,allowDynamicFares});
