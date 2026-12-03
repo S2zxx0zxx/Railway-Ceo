@@ -17,7 +17,7 @@ import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { digest, findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, prepareDispatch } from '../dispatch';
+import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, PRIVATE_FAIR_TIMETABLE, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
 import { createRevenueBook } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
@@ -69,6 +69,7 @@ export interface IndianScenarioChoice {
   tractionRevision?: PrivateTractionRevision;
   farePolicyRevision?: PrivateFarePolicyRevision;
   commercialReservationRevision?: typeof PRIVATE_FUTURE_RESERVATION;
+  fairTimetableRevision?:typeof PRIVATE_FAIR_TIMETABLE;
   feederRevision?:typeof PRIVATE_FEEDER_STORAGE;
   wagonLoadingRevision?:typeof PRIVATE_WAGON_LOADING_REVISION;
   supplierImportRevision?:typeof PRIVATE_SUPPLIER_IMPORT_REVISION;
@@ -851,6 +852,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxReceipts:5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    ...(choice.fairTimetableRevision===PRIVATE_FAIR_TIMETABLE?{fairTimetable:PRIVATE_FAIR_TIMETABLE}:{}),
     // Fictional game throughput, not reported mineral or steel production.
     ...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?{industryPolicy:{schemaVersion:1,periodS:DAY_S,mineWarehouseKg:3_000_000,
       mineOpeningKg:1_100_000,mineKgPerPeriod:550_000,plantInputCapKg:2_400_000,plantOutputCapKg:1_800_000,

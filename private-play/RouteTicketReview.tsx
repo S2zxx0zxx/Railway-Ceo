@@ -50,7 +50,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;onRegisterSeries?:(hours:number,count:number)=>void;onCancelSeries?:()=>void;
   industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
-  series?:{status:string;count:number;attempts:readonly {tripId:string|null;reason:string|null}[]};
+  series?:{status:string;count:number;attempts:readonly {tripId:string|null;reason:string|null;rescheduledDepartureSimS?:number}[]};
   suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
 }){
   const configured=new Map(template.claims.flatMap(c=>c.pricing.kind==='passenger'?[[c.pricing.classId,c.pricing.policy] as const]:[]));
@@ -129,7 +129,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
       {onRegisterSeries&&!quote&&!isPrepared&&<details className="rc-ticket-box">
         <summary>Recurring service</summary>
         <p>Requires a licensed return route. Runs only when the train and resources are ready.</p>
-        {series&&<p>{series.attempts.filter(x=>x.tripId).length} reserved · {series.attempts.filter(x=>x.reason).length} skipped · {series.status}
+        {series&&<p>{series.attempts.filter(x=>x.tripId).length} reserved · {series.attempts.filter(x=>x.reason).length} skipped · {series.status}{series.attempts.some(x=>x.rescheduledDepartureSimS!==undefined)?' · Some departures rebooked':''}
           {series.attempts.at(-1)?.reason?' · '+series.attempts.at(-1)?.reason:''}</p>}
         {series?.status==='running'?<button type="button" disabled={busy||blocked} onClick={onCancelSeries}>STOP FUTURE REPEATS</button>:<>
           <label>Hours between departures<input min="1" max="168" step="1" type="number" value={repeatHours} onChange={e=>setRepeatHours(e.currentTarget.value)}/></label>
