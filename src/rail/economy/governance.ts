@@ -469,7 +469,17 @@ async function computeEvaluate(input:unknown,c:AccountingSources,p:GovernancePol
   if(!cm.activeSorted)cm.activeSorted=cm.activeDemand.toArray().sort(cmpStr);
   const active=cm.activeSorted;
   if(om.maxOpAtSimS>l.simTimeS)fail('operations ahead of accounting clock');
-  if(cm.maxDispatchSimS>l.simTimeS||cm.maxArrivalSimS>l.simTimeS)fail('trip ahead of accounting clock');
+  if(cm.maxArrivalSimS>l.simTimeS)fail('trip ahead of accounting clock');
+  if(cm.maxDispatchSimS>l.simTimeS){
+    const locked=new Map<string,number>();
+    for(const tx of allAccountingTransactions(x.book)){
+      const a=tx.action;
+      if(a.type==='reserve-trip'&&a.plannedDepartureSimS!==undefined&&a.atSimS<=l.simTimeS)
+        locked.set(a.tripId,a.plannedDepartureSimS);
+    }
+    if(d.trips.some(t=>t.dispatchSimS>l.simTimeS&&(locked.get(t.tripId)!==t.dispatchSimS||!['reserved','released'].includes(t.status))))
+      fail('trip ahead of accounting clock without a matching future cash reservation');
+  }
   const life=lifecycle(p,x,c,policyHash);
   const completedCount=cm.completedCount,closedCount=cm.closedCommercialCount,onTime=cm.onTimeCount;
   const reliability=closedCount?Number(BigInt(onTime)*10000n/BigInt(closedCount)):null;

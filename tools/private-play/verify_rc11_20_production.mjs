@@ -6,11 +6,12 @@ import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 
-assert.ok([3,4,5].includes(process.argv.length),'Usage: verify_rc11_20_production.mjs <sealed private bundle> [expected new-company fare revision] [expected new-company traction revision]');
+assert.ok([3,4,5,6].includes(process.argv.length),'Usage: verify_rc11_20_production.mjs <sealed private bundle> [expected new-company fare revision] [expected new-company traction revision] [advance]');
 const expectedFare=process.argv[3]??'contribution-fares-v4';
 assert.match(expectedFare,/^contribution-fares-v[234]$/);
 const expectedTraction=process.argv[4]??'calibrated-traction-loaded-v2';
 assert.match(expectedTraction,/^calibrated-traction-(v1|loaded-v2)$/);
+const advance=process.argv[5]==='advance';
 const candidate=await realpath(process.argv[2]);
 const build=JSON.parse(await readFile(resolve(candidate,'build-id.json'),'utf8'));
 const profile=await mkdtemp(resolve(tmpdir(),'rcep0-playwright-'));
@@ -54,7 +55,7 @@ async function saved(page){
      const b=JSON.parse(slot.seal.payload),s=b.snapshot;
      resolve({config:b.configurationSha256,revision:b.revision,sim:s.simTimeS,
        speed:b.clock?.policy.simSecondsPerWallSecond,watermark:b.clock?.wallHighMs,
-       receipts:s.state.receipts.map(r=>({tripId:r.tripId,atSimS:r.atSimS})),
+       receipts:s.state.receipts.map(r=>({tripId:r.tripId,atSimS:r.atSimS,departure:r.quote.plannedDepartureSimS??r.atSimS})),
        closure:s.state.closures,settlements:b.journal.flatMap(r=>r.kind==='catchup'?r.result.settled:[]),
        financeActions:s.state.accounting.transactions.filter(t=>t.action.type==='settle-trip').map(t=>t.action.tripId),
        equity:s.state.equity,choice:localStorage.getItem('railway_private_choice_v1')});
@@ -103,16 +104,18 @@ try{
  await picker.getByText('Choose a destination by name').click();
  await picker.getByRole('button',{name:/Pune Junction/}).click();
  const review=g.getByRole('region',{name:'Route and ticket review'});
- await review.getByRole('button',{name:'PREPARE DEPARTURE',exact:true}).click();
+ await review.getByRole('button',{name:advance?'REVIEW ADVANCE RESERVATION':'PREPARE DEPARTURE',exact:true}).click();
  const click=performance.now();
- await review.getByRole('button',{name:'DEPART',exact:true}).click();
+ await review.getByRole('button',{name:advance?'CONFIRM RESERVATION':'DEPART',exact:true}).click();
  await g.getByRole('region',{name:'Departure summary'}).waitFor();
+ if(advance)await p.getByText('Reserved, not yet departed',{exact:true}).waitFor();
  await g.getByRole('button',{name:'Close departure summary'}).click();
  const departed=await until(p,x=>x.receipts.length===1);
  const trip=departed.receipts[0];
  assert.equal(departed.closure.length,0);
+ if(advance){assert.ok(trip.departure>departed.sim);assert.ok(trip.departure>trip.atSimS);}
  const origin=await marker.evaluate(n=>[n.getAttribute('data-x'),n.getAttribute('data-y')]);
- await p.waitForFunction(([x,y])=>{const n=document.querySelector('[data-testid="ui05-marker-trn-01"]');return n&&(n.getAttribute('data-x')!==x||n.getAttribute('data-y')!==y);},origin,{timeout:15000});
+ await p.waitForFunction(([x,y])=>{const n=document.querySelector('[data-testid="ui05-marker-trn-01"]');return n&&(n.getAttribute('data-x')!==x||n.getAttribute('data-y')!==y);},origin,{timeout:advance?40000:15000});
  const firstMovementMs=Math.round(performance.now()-click);
  // Remain in an actual full-page submenu while two foreground intervals elapse.
  await g.getByRole('button',{name:'COMPANY',exact:true}).click();
@@ -130,15 +133,15 @@ try{
  assert.equal(closure.tripId,trip.tripId);
  assert.equal(closure.distanceM,192000);
  assert.equal(closure.nodeId,'n-pune');
- assert.ok(closure.arrivalSimS-trip.atSimS>0);
+ assert.ok(closure.arrivalSimS-trip.departure>0);
  assert.ok(closure.atSimS>=closure.arrivalSimS);
  assert.deepEqual(arrival.settlements,[trip.tripId]);assert.deepEqual(arrival.financeActions,[trip.tripId]);
  await p.reload();await game(p).waitFor();
  const restarted=await until(p,x=>x.sim>=arrival.sim);
  assert.deepEqual(restarted.closure,arrival.closure);assert.deepEqual(restarted.settlements,arrival.settlements);assert.deepEqual(restarted.financeActions,arrival.financeActions);
  assert.equal(restarted.config,before.config);assert.equal(restarted.choice,before.choice);assert.deepEqual(errors,[]);
- console.log(JSON.stringify({candidate:build.sourceCommit,mode:'Realism',starter:JSON.parse(before.choice).starterModelId,
-   baselineCashMinor:'100000000',configurationSha256:before.config,firstMovementMs,observedArrivalMs,simSeconds:closure.arrivalSimS-trip.atSimS,
+ console.log(JSON.stringify({candidate:build.sourceCommit,mode:'Realism',scheduledReservation:advance,starter:JSON.parse(before.choice).starterModelId,
+   baselineCashMinor:'100000000',configurationSha256:before.config,firstMovementMs,observedArrivalMs,simSeconds:closure.arrivalSimS-trip.departure,
    menuAdvancedSimSeconds:menu.sim-entered.sim,menuCommits:menu.revision-entered.revision,distanceM:closure.distanceM,settlements:arrival.settlements.length,settlementPostings:arrival.financeActions.length,
    verdict:'PASS exact private creation policy, menu progression, Mumbai–Pune movement, browser-process restart and exactly-once terminal settlement'},null,2));
 }finally{try{await context?.close();}finally{server.close();await rm(profile,{recursive:true,force:true});}}
