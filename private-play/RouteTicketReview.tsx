@@ -1,0 +1,139 @@
+import {useState, type CSSProperties, type ReactNode} from 'react';
+import {ArrowLeft, X} from 'lucide-react';
+import {calculateFare} from '../src/rail/economy/revenue';
+import type {Management} from '../src/rail/map/projection';
+import './route-ticket-review.css';
+
+type Template=Management['templates'][number];
+type Registered=NonNullable<Management['licensedRoutes']>['routes'][number];
+type Offer=Management['quotes'][number];
+type Trip=Management['trips'][number];
+type FarePolicy={baseMinor:string;rateMinorPerKm:string;discountBps:number;capMinor:string};
+export type RouteTicketDraft={name:string;color:string;fares:{classId:string;policy:FarePolicy}[]};
+type FareInput={base:string;rate:string;discount:string;cap:string};
+
+function decimalText(value:string|number|bigint){
+  const n=BigInt(value), abs=n<0n?-n:n;
+  return (n<0n?'-':'')+(abs/100n).toString()+'.'+(abs%100n).toString().padStart(2,'0');
+}
+const money=(value:string|bigint)=>{
+  const [whole,fraction]=decimalText(value).split('.');
+  return (whole.startsWith('-')?'−':'')+'₹'+BigInt(whole.replace('-','')).toLocaleString('en-IN')+'.'+fraction;
+};
+function parseDecimal(value:string){
+  const part=/^(\d{1,28})(?:\.(\d{1,2}))?$/.exec(value.trim());
+  return part?(BigInt(part[1])*100n+BigInt((part[2]??'').padEnd(2,'0'))).toString():null;
+}
+const toInputs=(p:FarePolicy):FareInput=>({base:decimalText(p.baseMinor),rate:decimalText(p.rateMinorPerKm),discount:decimalText(p.discountBps),cap:decimalText(p.capMinor)});
+function toPolicy(input:FareInput):FarePolicy|null{
+  const baseMinor=parseDecimal(input.base),rateMinorPerKm=parseDecimal(input.rate),capMinor=parseDecimal(input.cap);
+  const discount=parseDecimal(input.discount);
+  if(baseMinor===null||rateMinorPerKm===null||capMinor===null||discount===null||BigInt(discount)>10000n)return null;
+  return {baseMinor,rateMinorPerKm,capMinor,discountBps:Number(discount)};
+}
+const count=(value:number)=>value.toLocaleString('en-IN');
+const distance=(m:number)=>(m/1000).toLocaleString('en-IN',{maximumFractionDigits:3})+' km';
+function duration(s:number){
+  const h=Math.floor(s/3600),m=Math.floor(s/60)%60,t=s%60;
+  return [h,m,t].map(n=>String(n).padStart(2,'0')).join(':');
+}
+function energyUnit(unit:string,quantity:string){
+  if(unit!=='mL'&&unit!=='Wh')return quantity+' '+unit;
+  const n=BigInt(quantity),fraction=(n%1000n).toString().padStart(3,'0').replace(/0+$/,'');
+  return (n/1000n).toLocaleString('en-IN')+(fraction?'.'+fraction:'')+(unit==='Wh'?' kWh':' L');
+}
+const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
+
+export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,suggestedName,remainingDemand}:{
+  template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
+  feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
+  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;
+  suggestedName?:string;remainingDemand?:number;
+}){
+  const configured=new Map(template.claims.flatMap(c=>c.pricing.kind==='passenger'?[[c.pricing.classId,c.pricing.policy] as const]:[]));
+  const baseFares=registered?new Map(registered.settings.fares.map(f=>[f.classId,f.policy] as const)):configured;
+  const [name,setName]=useState(suggestedName??template.stations.map(x=>x.name).join(' – ').slice(0,80));
+  const [color,setColor]=useState('#9835a2');
+  const [fareInputs,setFareInputs]=useState(()=>Object.fromEntries([...baseFares].map(([id,p])=>[id,toInputs(p)])));
+  const isPrepared=feeMinor!==undefined, quote=offer?.quote.quote;
+  const editable=!registered&&!isPrepared&&!offer&&!busy;
+  const fareEditable=editable&&allowDynamicFares;
+  const fareList=[...baseFares].map(([classId,defaults])=>{
+    const input=registered?toInputs(defaults):fareInputs[classId]??toInputs(defaults);
+    return {classId,input,policy:allowDynamicFares&&!registered?toPolicy(input):defaults};
+  });
+  const invalid=fareList.some(f=>!f.policy)||(!registered&&!name.trim());
+  const action=quote?onDepart:isPrepared?onConfirmLicence:()=>onPreview({name:registered?.settings.name??name.trim(),color:registered?.settings.color??color,fares:fareList.flatMap(x=>x.policy?[{classId:x.classId,policy:x.policy}]:[])});
+  const inspection=template.inspection;
+  const routeColor=registered?.settings.color??color;
+  return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
+    <header className="rc-ticket-header"><button type="button" disabled={busy} onClick={onBack} aria-label="Back from route review"><ArrowLeft size={21}/></button><h2>{quote?'DEPARTURE REVIEW':'NEW ROUTE'}</h2></header>
+    <div className="rc-ticket-scroll">
+      <section className="rc-ticket-box" aria-labelledby="rc-route-info">
+        <h3 id="rc-route-info">ROUTE DATA</h3>
+        <div className="rc-ticket-identity">
+          <label>Line name<input value={registered?.settings.name??name} maxLength={80} disabled={!editable} onChange={e=>setName(e.currentTarget.value)}/></label>
+          <label>Line color<input type="color" value={routeColor} disabled={!editable} onChange={e=>setColor(e.currentTarget.value.toLowerCase())}/></label>
+        </div>
+        <ol className="rc-ticket-path" aria-label="Ordered station stops" style={{'--rc-line':routeColor} as CSSProperties}>
+          {template.stations.map((s,i)=><li key={s.id+':'+i}>{s.name}</li>)}
+        </ol>
+        {rows([
+          ['Track length',distance(template.route.distanceM)],
+          ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
+          ['Route time',duration(template.durationS)],
+          ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),
+          ...(remainingDemand===undefined?[]:[['Remaining demand',count(remainingDemand)]] as const),
+          ['Subsidy',inspection?.subsidyProgramId?'Configured; awarded at settlement if eligible':'No programme for this service'],
+          ['Railway usage licence',isPrepared?money(feeMinor):registered?'Already licensed':'Calculated in licence preview'],
+        ])}
+      </section>
+      <section className="rc-ticket-box" aria-labelledby="rc-ticket-info">
+        <h3 id="rc-ticket-info">TICKETING</h3>
+        {fareList.length===0&&<p>No passenger fare classes on this service.</p>}
+        {fareList.map(({classId,input,policy})=><fieldset className="rc-ticket-fares" disabled={!fareEditable} key={classId}>
+          <legend>{classId==='std'?'Standard':classId}</legend>
+          {([['base','Base fare (₹)'],['rate','Per kilometre (₹)'],['discount','Discount (%)'],['cap','Maximum fare (₹)']] as const).map(([field,label])=>
+            <label key={field}><span>{label}</span><input inputMode="decimal" maxLength={31} value={input[field]} aria-label={label+' '+classId}
+              onChange={e=>{const value=e.currentTarget.value;setFareInputs(p=>({...p,[classId]:{...input,[field]:value}}));}}/></label>
+          )}
+          <output>{policy?'End-to-end ticket: '+money(calculateFare({distanceM:template.route.distanceM,policy})):'Enter valid amounts with up to two decimals and a discount from 0–100%.'}</output>
+        </fieldset>)}
+        {fareEditable&&fareList.length>0&&<button className="rc-ticket-secondary" type="button"
+          onClick={()=>setFareInputs(Object.fromEntries([...configured].map(([id,p])=>[id,toInputs(p)])))}>AUTO SET TEMPLATE FARES</button>}
+        {rows([
+          ['Inspector policy',inspection?.inspectionMode==='configured'?decimalText(inspection.checkedBps)+'% checked':'No configured inspection'],
+          ['Ticket fines',inspection?.inspectionMode==='configured'?'Service policy; not editable here':'No configured fine collection'],
+        ])}
+        {inspection?.inspectionMode==='configured'&&<p className="rc-ticket-warning">Collectible share is {decimalText(inspection.collectedBps)}% under this service’s inspection policy; actual fines are settled from the trip record.</p>}
+      </section>
+      {quote&&<section className="rc-ticket-box" aria-label="Issued departure quote">
+        <h3>DEPARTURE QUOTE</h3>
+        {rows([['Estimated revenue',money(quote.expectedRevenueMinor)],['Estimated operating cost',money(quote.expectedCostMinor)],['Reserve required',money(quote.reserveMinor)],...quote.energy.map(e=>['Required '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
+        {offer.quote.risks.length>0&&<ul>{offer.quote.risks.map(r=><li key={r.id}>{r.reason}</li>)}</ul>}
+      </section>}
+      {busy&&<p className="rc-ticket-loading" role="status">Checking saved route and ticket terms…</p>}
+    </div>
+    <footer className="rc-ticket-footer"><button type="button" disabled={busy||blocked||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?'DEPART':isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
+  </section>;
+}
+
+export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void}){
+  const {receipt,closure,revenue,energy}=trip;
+  const quote=receipt.quote.quote;
+  const settled=closure?.outcome==='settled';
+  return <section className="rc-ticket-review" aria-label="Departure summary">
+    <header className="rc-ticket-header"><button type="button" aria-label="Close departure summary" onClick={onClose}><X size={21}/></button><h2>{settled?'ARRIVAL SUMMARY':closure?.outcome==='cancelled'?'TRIP CANCELLED':'DEPARTURE SUMMARY'}</h2></header>
+    <div className="rc-ticket-scroll">
+      <section className="rc-ticket-box"><h3>TRIP RECEIPT</h3>
+        {rows([['Train',receipt.trainId.replace(/^trn-0*/,'TRAIN-')],['Departed','1'],['Status',settled?'Arrived and settled':closure?.outcome==='cancelled'?'Cancelled':'En route'],['Track length',distance(quote.route.distanceM)]])}
+      </section>
+      <section className="rc-ticket-box"><h3>{revenue?'ACTUAL SALES':'ESTIMATED SALES'}</h3>
+        {revenue?rows([['Passenger sales',money(revenue.passengerGrossMinor)],['Passenger refunds',money(revenue.passengerRefundMinor)],['Unpaid fare value',money(revenue.unpaidFaceValueMinor)],['Cargo sales',money(revenue.cargoGrossMinor)],['Delay penalties',money(revenue.delayPenaltyMinor)],['Net revenue',money(revenue.netRevenueMinor)]]):rows([['Expected revenue',money(quote.expectedRevenueMinor)],['Actual revenue',closure?.outcome==='cancelled'?'No settled revenue record':'Pending settlement']])}
+      </section>
+      <section className="rc-ticket-box"><h3>{energy?.closed?'ACTUAL ENERGY':'ESTIMATED EXPENSES'}</h3>
+        {energy?.closed?rows([['Energy cost',money(energy.closed.totalCostMinor)]]):rows([['Expected operating cost',money(quote.expectedCostMinor)],['Reserve',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
+      </section>
+    </div>
+  </section>;
+}

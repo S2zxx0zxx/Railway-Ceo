@@ -1486,6 +1486,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         return {...r,model,condition,maintenance:{...maintenance,availability:inspectMaintenanceAvailability(catalog,s.operations,r.trainId,current.simTimeS)},location:r.nodeId===null?null:graph.stationsAt(r.nodeId).map(t=>({id:t.id,name:t.name})),trip:trip&&plan?{departureSimS:trip.departureSimS,expectedArrivalSimS:checkedAdd(trip.departureSimS,plan.durationS),phaseIndex:trip.phaseIndex,distanceM:plan.distanceM,motion:motionTripMap.get(trip.tripId)??null}:null};
       });
       const templates=plans.map(p=>({id:p.settings.id,serviceId:p.settings.serviceId,modelId:p.reference.modelId,origin:p.movement.origin,destination:p.movement.destination,route:p.route.route,stations:p.route.route.stopIds.map(id=>({id,name:graph.station(id).name})),durationS:p.movement.durationS,relocationYardId:fleet?.destination(p.settings.id)??null,claims:p.settings.claims,requirements:p.requirements,risks:p.settings.risks,inferences:p.route.inferences,inspection:life?terminalPolicy(p.settings.id):null}));
+      // Live unreserved passenger demand for each exact configured service;
+      // the quantity is a bucket balance, not a guessed daily rate.
+      const passengerDemand=Object.fromEntries((allowDynamicFares?templates:[]).flatMap(t=>{
+        const claimIds=t.claims.filter(c=>c.pricing.kind==='passenger').map(c=>c.bucketId);
+        const balances=claimIds.map(id=>findDemandBucket(s.demand,id)?.bucket.available);
+        if(!balances.length||balances.some(n=>n===undefined))return [];
+        return [[t.id,balances.reduce<number>((total,n)=>checkedAdd(total,n!),0)]];
+      })) as Readonly<Record<string,number|undefined>>;
       const yards=(fleet?.config.yards??[]).map(y=>{
         const rawBase=fleet!.config.bases.find(b=>b.id===y.baseId)!,nodeId=fleet!.config.anchors.find(a=>a.baseId===rawBase.id)!.nodeId;
         const yExtra=s.yardExtras?.[y.id]??0;
@@ -1503,7 +1511,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         return {receipt:r,closure,revenue,energy,postings};
       });
       const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,commerce,allowDynamicFares});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,commerce,allowDynamicFares});
     });}
     async function advance(target:unknown,budget:unknown,expectedChecksum:unknown){
       const t=integer(target),n=limit(budget),expected=sha256(expectedChecksum);

@@ -8,10 +8,12 @@ import { parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
 const cli = parseCliArgs();
 if (cli.help) {
-  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>] [--launch-only] [--hub delhi|kolkata|mumbai] [--difficulty easy|realism] [--starter diesel|electric] [--reduced-motion]');
+  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>] [--launch-only | --route-only] [--require-geography] [--hub delhi|kolkata|mumbai] [--difficulty easy|realism] [--starter diesel|electric] [--reduced-motion]');
   process.exit(0);
 }
 const launchOnly=cli['launch-only']==='1';
+const routeOnly=cli['route-only']==='1';
+const requireGeo=cli['require-geography']==='1';
 const hub=({
   delhi:{button:'New Delhi',id:'s-ndls',label:'New Delhi'},
   kolkata:{button:/Kolkata/,id:'s-hwh',label:'Howrah Junction'},
@@ -84,6 +86,7 @@ page.on('request', req => {
   }
 });
 
+const expectOne=async(a,b)=>{await a.or(b).first().waitFor({timeout:90000});};
 const assertNoOverflow = async label => {
   const ok = await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth);
   assert.equal(ok, true, `Horizontal overflow at ${label}`);
@@ -212,6 +215,7 @@ try {
   const starterMarker=game.getByTestId('ui05-marker-trn-01');
   await starterMarker.waitFor();
   await game.getByText('Welcome to Railway CEO',{exact:true}).waitFor();
+  if(requireGeo){await game.locator('[data-geographic-backdrop=ready]').waitFor({state:'attached'});assert.ok(await game.locator('[data-geographic-tile]').count()>0);}
   assert.equal(await game.getByRole('complementary',{name:'Train list'}).count(),0);
   await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).waitFor({state:'attached'});
   const savedRaw=await page.evaluate(key=>localStorage.getItem(key),applicationChoice);
@@ -233,26 +237,80 @@ try {
   await game.getByRole('complementary',{name:'Train list'}).waitFor();
   await game.getByText(expectedTrain,{exact:true}).waitFor();
   await game.getByRole('button',{name:'CREATE NEW ROUTE'}).waitFor();
+  if(cli['check-parking']){
+    await game.getByRole('button',{name:'PARK LOCOMOTIVE',exact:true}).click();
+    const release=game.getByRole('button',{name:'RELEASE FROM YARD',exact:true});
+    await release.waitFor();
+    await release.click();
+    await game.getByRole('button',{name:'CREATE NEW ROUTE'}).waitFor();
+  }
   await page.screenshot({path:`${outDir}/02_gameplay_tutorial_390.png`});
   if(!launchOnly){
   await game.getByRole('button',{name:'CREATE NEW ROUTE'}).click({timeout:90000});
-  await game.getByRole('button',{name:'SUGGEST ROUTE'}).click();
-  await game.getByRole('button',{name:'PREPARE DEPARTURE'}).click({timeout:90000});
-  const licence=game.getByRole('button',{name:'CONFIRM LICENCE'});
-  const depart=game.getByRole('button',{name:'DEPART',exact:true});
-  await Promise.race([licence.waitFor({timeout:90000}),depart.waitFor({timeout:90000})]);
-  if(await licence.isVisible())await licence.click();
+  const picker=game.getByRole('region',{name:'Route selection'});
+  await picker.waitFor();
+  const dots=game.locator('svg g[aria-label^="Destination "]');
+  assert.ok(await dots.count()>0,'At least one authenticated destination dot is required');
+  await page.screenshot({path:`${outDir}/02_route_picker_390.png`});
+  if(cli['tap-destination'])await dots.first().press('Enter');
+  else await picker.getByRole('button',{name:'SUGGEST ROUTE'}).click();
+  const review=game.getByRole('region',{name:'Route and ticket review'});
+  await review.waitFor();
+  await review.getByRole('heading',{name:'TICKETING',exact:true}).waitFor();
+  assert.equal(await review.getByRole('button',{name:'DEPART',exact:true}).count(),0);
+  const prepare=review.getByRole('button',{name:/^(PREPARE DEPARTURE|PREVIEW ROUTE LICENCE)$/});
+  const baseFare=review.getByLabel('Base fare (₹) std',{exact:true});
+  let custom=false;
+  if(await baseFare.count()&&await baseFare.isEnabled()){
+    const initial=await baseFare.inputValue();
+    await baseFare.fill('20.50');
+    await review.getByRole('button',{name:'AUTO SET TEMPLATE FARES'}).click();
+    assert.equal(await baseFare.inputValue(),initial);
+    await baseFare.fill('20.50');
+    custom=true;
+  }
+  if(cli['require-editable-fare'])assert.ok(custom,'This scenario must exercise real fare editing');
+  await page.screenshot({path:`${outDir}/02_route_tickets_390.png`});
+  await prepare.click({timeout:90000});
+  const licence=review.getByRole('button',{name:'CONFIRM LICENCE'});
+  const depart=review.getByRole('button',{name:'DEPART',exact:true});
+  await expectOne(licence,depart);
+  if(await licence.isVisible()){
+    assert.equal(await depart.count(),0,'A prepared licence must not dispatch');
+    await licence.click();
+  }
+  await depart.waitFor({timeout:90000});
+  await review.getByRole('region',{name:'Issued departure quote'}).waitFor();
+  await page.screenshot({path:`${outDir}/03_departure_quote_390.png`});
   await depart.click({timeout:90000});
   const receipt=game.getByRole('region',{name:'Departure summary'});
   await receipt.waitFor({timeout:90000});
+  await receipt.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished.catch(()=>{}))));
   await page.screenshot({path:`${outDir}/03_departure_390.png`});
   await game.getByRole('button',{name:'Close departure summary'}).click();
   const marker=game.getByTestId('ui05-marker-trn-01');
   const before=await marker.evaluate(el=>[el.getAttribute('data-x'),el.getAttribute('data-y')]);
+  await game.getByRole('button',{name:/ENROUTE \(1\)/}).waitFor({timeout:30000});
+  const compact=game.getByRole('button',{name:'Open A-Line train details'});
+  await compact.click();
+  await game.getByRole('button',{name:'Back to train list'}).waitFor();
+  if(custom)await game.getByText('₹20.50',{exact:true}).waitFor();
+  await page.screenshot({path:`${outDir}/03_enroute_details_390.png`});
+  await game.getByRole('button',{name:'Back to train list'}).click();
+  await compact.waitFor();
   await page.waitForFunction(([x,y])=>{const el=document.querySelector('[data-testid="ui05-marker-trn-01"]');return !!el&&(el.getAttribute('data-x')!==x||el.getAttribute('data-y')!==y);},before,{timeout:120000});
+  if(routeOnly){
+    const stationTab=game.getByRole('button',{name:'STATION (1)',exact:true});
+    await stationTab.waitFor({timeout:120000});await stationTab.click();
+    await game.getByRole('button',{name:'Open A-Line train details'}).waitFor();
+    await page.screenshot({path:`${outDir}/03_arrived_390.png`});
+  }
+  const fleetClose=game.getByRole('button',{name:'Close train list'});
+  if(await fleetClose.count())await fleetClose.click();
   await game.getByRole('button',{name:'Zoom in',exact:true}).click();
   await game.getByRole('button',{name:'Zoom out',exact:true}).click();
   await page.screenshot({path:`${outDir}/03_map_running_390.png`});
+  if(!routeOnly){
   await game.getByRole('button',{name:'YARD',exact:true}).click();
   // 3. Operations: Fleet, Yard expand, Catalogue buy 2nd train (with 3D WebP!), Receipts
   await page.getByRole('heading', { name: 'Operations control' }).waitFor();
@@ -317,6 +375,7 @@ try {
   await page.setViewportSize({ width: 800, height: 366 });
   await assertNoOverflow('progression-800');
 
+  }
   } else {
     await game.getByRole('button',{name:'Game settings'}).click();
     await game.getByRole('button',{name:'Save & recovery'}).click();
@@ -353,6 +412,7 @@ try {
   assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
   assert.deepEqual(externalRequests, [], 'Unexpected external requests: ' + externalRequests.join('; '));
   if(launchOnly)console.log(`LAUNCH_UI PASS (${hub.id}, ${difficulty}, ${starter}; 390×844 and 320×640; recovery round trip, missing config preserved; no route action)`);
+  else if(routeOnly)console.log(`ROUTE_UI PASS (${hub.id}, ${difficulty}, ${starter}; true rail destination, reviewed tickets, explicit quote/dispatch, compact A-Line, movement, arrival, resume)`);
   else console.log('PRIVATE_PLAY_UI_QA PASS (390x844, 702x1536, 800x366, splash+WebPs, dispatch, clock, buy-train, expand-yard, IPO, reload)');
 } finally {
   scripts.release();

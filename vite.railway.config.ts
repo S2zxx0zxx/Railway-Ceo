@@ -40,6 +40,32 @@ async function walk(dir: string): Promise<string[]> {
   return result;
 }
 
+async function stagePrivateGeography(input:string,destination:string){
+  const source=resolve(input,'geography'),target=resolve(destination,'geography');
+  let bytes:Buffer;
+  try { bytes=await readFile(resolve(source,'index.json')); }
+  catch(error) { if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error; }
+  const index=JSON.parse(bytes.toString('utf8'));
+  if(bytes.length>48_000||index.schema!==1||index.credit!=='Made with Natural Earth'||!Array.isArray(index.tiles)||index.tiles.length!==100)throw Error('Invalid private geographic tile index');
+  const names=new Set<string>(['index.json']);
+  for(const tile of index.tiles){
+    if(!tile||typeof tile.id!=='string'||!/^\d{2,3}_-?\d{1,2}$/.test(tile.id))throw Error('Invalid private geographic tile name');
+    const name='tile-'+tile.id+'.json';
+    if(names.has(name))throw Error('Duplicate private geographic tile');
+    names.add(name);
+  }
+  const contents=await readdir(source,{withFileTypes:true});
+  if(contents.length!==names.size||contents.some(entry=>!entry.isFile()||!names.has(entry.name)))throw Error('Invalid private geographic tile inventory');
+  await mkdir(target,{recursive:true});
+  let total=0;
+  for(const name of names){
+    const data=await readFile(resolve(source,name));
+    total+=data.length;
+    if(data.length>196_608||total>2_000_000)throw Error('Private geographic tiles exceed size budget');
+    await writeFile(resolve(target,name),data);
+  }
+}
+
 function offline(): Plugin {
   return {
     name: 'railway-isolated-offline',
@@ -65,6 +91,7 @@ function offline(): Plugin {
           await copyFile(resolve(brandSrc, f), resolve(brandDest, f));
         }
         await copyFile(resolve(privateAssetsDir, 'art-manifest.json'), resolve(out, 'private-art-manifest.json'));
+        await stagePrivateGeography(privateAssetsDir,out);
         await writeRailwayNotices(out);
         await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play', sourceCommit: privateSourceCommit }));
         await writeFile(
