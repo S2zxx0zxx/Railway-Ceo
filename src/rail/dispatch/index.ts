@@ -11,7 +11,7 @@ import {assessGameCreditRisk,GAME_CREDIT_RISK} from '../economy/game-credit-risk
 import {projectTripContribution} from '../economy/trip-contribution';
 import {PRIVATE_WEAR_LINER,canFitWearLiner} from '../economy/reliability-refit';
 import {beginRailwayProfile} from '../profiling';
-import { isTrustedFrozen, trustAndFreeze, freezeTrustedArray } from '../authenticated-state';
+import { appendTrustedArray,isTrustedFrozen, trustAndFreeze, freezeTrustedArray } from '../authenticated-state';
 import { immutableReplayCache } from '../immutable-replay';
 import { DOMAIN_MAX_LIST_SIZE } from '../domain-checkpoint';
 import { integer, checkedAdd, minor, energyQuantity, basisPoints } from '../../domain/units';
@@ -521,7 +521,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(opts.addFleet){
       const f=trustAndFreeze(opts.addFleet);
       if(fleetHistory.length>=(fleet?.config.maxHistory??0))fail('fleet history limit');
-      fleetHistory=freezeTrustedArray([...fleetHistory,f]) as FleetRecord[];
+      fleetHistory=appendTrustedArray(fleetHistory,[f]) as FleetRecord[];
       fleetByCmd=fleetByCmd.set(f.commandId,f);
     }
     if(opts.movePut){

@@ -21,6 +21,9 @@ const hashCache = new WeakMap<object, string>();
 const canonicalCache = new WeakMap<object, string>();
 
 const blockDigestCache = new Map<string, string>();
+// A verified append can reuse full prefix blocks by construction, even
+// after the recent-array hint ring switches to another economic domain.
+const provenArrayPrefix=new WeakMap<object,readonly string[]>();
 const recentArrayBlocks: { arr: readonly unknown[]; fullBlocks: readonly string[] }[] = [];
 
 function cachedBlockDigestSync(key: string): string {
@@ -47,6 +50,15 @@ export function freezeTrustedArray<T>(arr: T[]): readonly T[] {
   Object.freeze(arr);
   verifiedFrozen.add(arr);
   return arr;
+}
+
+/** Build the new array here rather than accepting a caller's claimed prefix.
+ * The hint changes no digest grammar and never applies to deserialized data. */
+export function appendTrustedArray<T>(prior:readonly T[],suffix:readonly T[]):readonly T[]{
+  const known=isTrustedFrozen(prior)?provenArrayPrefix.get(prior):undefined;
+  const next=known?freezeTrustedArray([...prior,...suffix.map(x=>trustAndFreeze(x))]):trustAndFreeze([...prior,...suffix]);
+  if(known)provenArrayPrefix.set(next,known);
+  return next;
 }
 
 /** Deep-freeze an internally constructed canonical value and mark it trusted. */
@@ -172,8 +184,9 @@ export function merkleHashSync(v: unknown): string {
     } else {
       const blocks: string[] = [];
       const fullBlocks: string[] = [];
+      const proven=isTrustedFrozen(v)?provenArrayPrefix.get(v):undefined;
       let lastHint: { arr: readonly unknown[]; fullBlocks: readonly string[] } | undefined;
-      for (let r = recentArrayBlocks.length - 1; r >= 0; r--) {
+      for (let r = recentArrayBlocks.length - 1; !proven&&r >= 0; r--) {
         const cand = recentArrayBlocks[r];
         if (cand.fullBlocks.length > 0 && v.length >= BLOCK_SIZE && cand.arr[0] === v[0]) {
           lastHint = cand;
@@ -183,8 +196,8 @@ export function merkleHashSync(v: unknown): string {
       for (let i = 0, blkIdx = 0; i < v.length; i += BLOCK_SIZE, blkIdx++) {
         const end = Math.min(i + BLOCK_SIZE, v.length);
         const isFull = end - i === BLOCK_SIZE;
-        let blkHash: string | undefined;
-        if (isFull) {
+        let blkHash=isFull?proven?.[blkIdx]:undefined;
+        if (isFull&&blkHash===undefined) {
           const checkCand = (cand: { arr: readonly unknown[]; fullBlocks: readonly string[] }): string | undefined => {
             if (blkIdx >= cand.fullBlocks.length) return undefined;
             const pArr = cand.arr;
@@ -221,6 +234,7 @@ export function merkleHashSync(v: unknown): string {
         if (isFull) fullBlocks.push(blkHash);
       }
       if (verifiedFrozen.has(v) && fullBlocks.length > 0) {
+        provenArrayPrefix.set(v,fullBlocks);
         recentArrayBlocks.push({ arr: v, fullBlocks });
         if (recentArrayBlocks.length > 32) recentArrayBlocks.shift();
       }

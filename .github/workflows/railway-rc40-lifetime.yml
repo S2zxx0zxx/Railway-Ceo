@@ -6,6 +6,8 @@ on:
       - 'src/rail/offline/private-save-profile.ts'
       - 'src/rail/offline/batch.ts'
       - 'src/rail/scheduler/index.ts'
+      - 'src/rail/authenticated-state.ts'
+      - 'tools/stress/railway-stress.ts'
       - 'tests/railway-rc38-lifetime-workload.test.ts'
       - '.github/workflows/railway-rc40-lifetime.yml'
 permissions:
