@@ -165,7 +165,7 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     if(!same(original,v)||await hash(body)!==checksum)fail('checkpoint checksum or canonical schema mismatch');
     return remember(clone(v));
   }
-  function heapFor(s:SchedulerSnapshot<S>){const h=new Heap();for(const e of s.pendingEvents)h.push(e as SimEvent);return h;}
+  function heapFor(s:Pick<SchedulerSnapshot<S>,'pendingEvents'>){const h=new Heap();for(const e of s.pendingEvents)h.push(e as SimEvent);return h;}
   function add(h:EventQueue,seq:number,now:number,request:unknown){
     if(h.size>=maxPending)fail('pending event capacity exceeded');
     const r=eventRequest(request);
@@ -191,9 +191,8 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     const body={schemaVersion:1 as const,simTimeS:integer(startSimS),rngAlgorithm:RNG_ALGORITHM,rngState:String(seed(initialSeed)),policySha256,graphSha256s,sequence:0,state:state(initialState),pendingEvents:[]};
     return seal({...body,historySha256:await hash({type:'genesis',body})});
   }
-  async function enqueue(input:unknown,requests:readonly EventRequest[]){
-    const captured=list(eventRequest,0,maxPending)(requests);
-    const s=await restore(input);
+  async function enqueueBody(s:SchedulerSnapshot<S>,captured:readonly EventRequest[]){
+
     if(s.pendingEvents.length+captured.length>maxPending)fail('pending event capacity exceeded');
     let sequence=s.sequence;const added:SimEvent[]=[];
     for(const req of captured){
@@ -204,7 +203,11 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     }
     const pendingEvents=mergeSortedEvents(s.pendingEvents,added);
     const {checksum:_,...body}=s;
-    return seal({...body,sequence,pendingEvents,historySha256:added.length?await hash({previous:s.historySha256,type:'enqueue',at:s.simTimeS,added}):s.historySha256});
+    return {...body,sequence,pendingEvents,historySha256:added.length?await hash({previous:s.historySha256,type:'enqueue',at:s.simTimeS,added}):s.historySha256};
+  }
+  async function enqueue(input:unknown,requests:readonly EventRequest[]){
+    const captured=list(eventRequest,0,maxPending)(requests);
+    return seal(await enqueueBody(await restore(input),captured));
   }
   async function cancel(input:unknown,ids:readonly string[]){
     const captured=list(id,0,maxPending)(ids);
@@ -226,10 +229,10 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
     const {checksum:_,...body}=s;
     return seal({...body,pendingEvents:freezeTrustedArray(kept),historySha256:removed.length?await hash({previous:s.historySha256,type:'cancel',at:s.simTimeS,removed}):s.historySha256});
   }
-  async function advance(input:unknown,targetInput:unknown,limitInput:unknown){
+  async function advanceBody(s:Omit<SchedulerSnapshot<S>,'checksum'>,targetInput:unknown,limitInput:unknown){
     const endAdv=beginRailwayProfile('scheduler.advance');
     try{
-    const s=await restore(input),target=integer(targetInput,'target',s.simTimeS),limit=integer(limitInput,'event budget',1,100000);
+    const target=integer(targetInput,'target',s.simTimeS),limit=integer(limitInput,'event budget',1,100000);
     const h:EventQueue=limit<=2?new ShortQueue(s.pendingEvents):heapFor(s);let sequence=s.sequence,now=s.simTimeS,random=Number(s.rngState),current=s.state,historySha256=s.historySha256;
     const processed:string[]=[];
     while(true){
@@ -261,11 +264,22 @@ export function createScheduler<S>(cfg:SchedulerConfig<S>){
       endH();
       current=next;processed.push(e.id);
     }
-    const {checksum:_,...body}=s;
-    const snapshot=await seal({...body,simTimeS:now,rngState:String(random),sequence,state:current,pendingEvents:h.sorted(),historySha256});
+    const snapshot=await seal({...s,simTimeS:now,rngState:String(random),sequence,state:current,pendingEvents:h.sorted(),historySha256});
     const next=h.peek();
     return freeze({snapshot,processed,complete:!(next&&next.simTimeS<=target),nextDueSimS:next?.simTimeS??null});
     }finally{endAdv();}
   }
-  return Object.freeze({initialize,restore,enqueue,cancel,advance});
+  async function advance(input:unknown,targetInput:unknown,limitInput:unknown){
+    const {checksum:_,...body}=await restore(input);
+    return advanceBody(body,targetInput,limitInput);
+  }
+  /** One checked enqueue boundary and normal advance, but the transient
+   * intermediate snapshot never leaves the scheduler, so its checksum need
+   * not be materialized. The enqueue and event history hashes are unchanged. */
+  async function enqueueAndAdvance(input:unknown,requests:readonly EventRequest[],targetInput:unknown,limitInput:unknown){
+    const captured=list(eventRequest,0,maxPending)(requests);
+    const body=await enqueueBody(await restore(input),captured);
+    return advanceBody(body,targetInput,limitInput);
+  }
+  return Object.freeze({initialize,restore,enqueue,cancel,advance,enqueueAndAdvance});
 }
