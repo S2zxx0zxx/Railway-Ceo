@@ -130,7 +130,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   if(planFuture&&!lead)throw Error('Advance reservation is not enabled for this saved company.');
   await executeChecked({requestId:key(),kind:'quote',input:{quoteId:qid,trainId,templateId:t.id,...(lead?{plannedDepartureSimS:d.management.simTimeS+lead}:{})}},d);setQuoteId(qid);setPrepared(null);
  }
- const prepare=(draft:RouteTicketDraft)=>void run(async()=>{if(!chosen||!row)return;const d=await load();const current=d.management.rows.find(x=>x.trainId===row.trainId);const t=serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);if(!t||!current)throw Error('Route no longer eligible');const reg=d.management.licensedRoutes;if(!reg)throw Error('Route registry unavailable');
+ const prepare=(draft:RouteTicketDraft)=>void run(async()=>{if(!chosen||!row)return;const d=await load();const current=d.management.rows.find(x=>x.trainId===row.trainId);const t=chosen.relocationYardId?d.management.templates.find(x=>x.id===chosen.id&&x.origin===current?.nodeId&&x.modelId===current?.model.model.id):
+   serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);if(!t||!current)throw Error('Route no longer eligible');const reg=d.management.licensedRoutes;if(!reg)throw Error('Route registry unavailable');
   if(reg.routes.some(x=>x.routeId===t.route.id)){await assignAndQuote(t,current.trainId,d);return;}
   const cmd={requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'create',templateId:t.id,expectedRouteRevision:reg.revision,name:draft.name,color:draft.color,...(d.management.allowDynamicFares&&draft.fares.length?{fares:draft.fares}:{})}};
   const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);const fee=(checked.result as {feeMinor?:string}).feeMinor;if(typeof fee!=='string')throw Error('Exact licence fee unavailable');setPrepared({command:cmd,cursor:cursor(d.view),fee});
@@ -254,6 +255,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    onUnpark={canAct&&row?.state==='PARKED'&&row.maintenance.availability==='AVAILABLE'?()=>changeParking('unpark'):undefined}
    tutorial={tutorial==='create'}/>}
  {tutorial==='create'&&drawer&&!showTrainDetail&&(passenger.length>0||freight.length>0)&&!picking&&<div className="rc-coach">Click to create new route</div>}
+ {drawer&&showTrainDetail&&row&&m&&canAct&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
+  <div className="rc-game-error rc-industry-return" key={t.id}><button type="button" onClick={()=>{setPicking(true);closeDrawer();choose(t);}}>REVIEW EMPTY RETURN TO {t.stations.at(-1)?.name}</button></div>)}
  {picking&&!chosen&&<section className="rc-panel rc-destination-panel" aria-label="Route selection"><h2>Select a destination on the map or suggest a route</h2>
   <div className="rc-mode" aria-label="Available service modes">
    {passenger.length>0&&<button type="button" aria-pressed={serviceKind==='passenger'} onClick={()=>switchService('passenger')}>PAX</button>}
@@ -267,11 +270,11 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   </div></details>
  </section>}
  {picking&&chosen&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
-   availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart}
-   onPrepareFuture={registered&&m.futureReservationMaxS?prepareFuture:undefined}
+   availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
+   onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
    series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}
-   onRegisterSeries={registered&&m.futureReservationMaxS?(h,n)=>seriesAction('register',h,n):undefined}
-   onCancelSeries={registered&&m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
+   onRegisterSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?(h,n)=>seriesAction('register',h,n):undefined}
+   onCancelSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
  {receipt&&<DepartureReceiptPanel trip={receipt} atSimS={m?.simTimeS} onCancelReservation={cancelReservedTrip} busy={busy} onClose={()=>setReceiptId('')}/>}
  {mail&&<section className="rc-panel" aria-label="Notifications"><h2>Notifications</h2><p>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</p><button onClick={()=>setMail(false)}>Close</button></section>}
  {sub==='checklist'&&<MissionChecklist store={session.store} runSerialized={runAction} onExit={closeSub} revision={data.view.revision}/>}

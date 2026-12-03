@@ -44,6 +44,7 @@ export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
 export const PRIVATE_CREW_REST_REVISION='rested-crew-v1' as const;
 export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
 export const PRIVATE_SUPPLIER_IMPORT_REVISION='regional-supplier-logistics-v1' as const;
+export const PRIVATE_INDUSTRY_REVISION='mineral-steel-throughput-v1' as const;
 const GAME_SUPPLIER_REGIONS=[
  {supplierId:'west-supply',leadTimeS:4800,priceMultiplierBps:9460,shippingMinorPerPriceQuantity:'460',capacity:[{unit:'mL',quantity:'30000000'},{unit:'Wh',quantity:'24000000'}]},
  {supplierId:'east-supply',leadTimeS:14400,priceMultiplierBps:9070,shippingMinorPerPriceQuantity:'710',capacity:[{unit:'mL',quantity:'24000000'},{unit:'Wh',quantity:'33000000'}]},
@@ -71,6 +72,7 @@ export interface IndianScenarioChoice {
   feederRevision?:typeof PRIVATE_FEEDER_STORAGE;
   wagonLoadingRevision?:typeof PRIVATE_WAGON_LOADING_REVISION;
   supplierImportRevision?:typeof PRIVATE_SUPPLIER_IMPORT_REVISION;
+  industryRevision?:typeof PRIVATE_INDUSTRY_REVISION;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
@@ -397,6 +399,35 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       subsidyProgramId: null,
     });
     relocTemplates.push({ templateId: relocId, yardId: relocYardId });
+  }
+
+  // A haulage chain needs an admissible return, not teleportation of an
+  // owned freight train. These game sidings are already in the versioned yard
+  // list. No empty leg carries paid freight, subsidy or ticket revenue.
+  if(choice.industryRevision===PRIVATE_INDUSTRY_REVISION){
+    for(const [origin,dest] of [['s-bsp','s-tata'],['s-tata','s-dhn']] as const){
+      for(const modelId of ['rc-fl-01','rc-fl-02'] as const){
+        const entry=catalog.entry(modelId);if(!('energyPerKm' in entry))continue;
+        const ref=catalog.reference(modelId),profile=catalog.profile(ref);
+        const templateId='industry-return-'+origin.slice(2)+'-'+dest.slice(2)+'--'+modelId, planId='plan-'+templateId;
+        const request={routeId:templateId,graphSha256:graph.graphSha256,trainProfileSha256:await profileHash(profile),policySha256:routingPolicyHash,
+          profile,policy:routingPolicy,stopIds:[origin,dest],objective:'time' as const,
+          initialOperating:entry.model.traction==='electric'?acOp:dieselOp,maxLabels:2000,maxWork:20000};
+        const route=await findRoute(graph,request);
+        if(!route.ok)continue;
+        const nominal=entry.energyPerKm.find(n=>n.mode===entry.model.traction)?.quantityPerKm;
+        const fitted=calibratedTraction&&nominal?await buildPrivateTraction(entry.model,route.steps,nominal,0,trackReceptive):undefined;
+        rawPlans.push({id:planId,catalogReference:ref,request,route,dynamics:{accelerationS:45,brakingS:45,dwellS:[],...(fitted?{physics:fitted.physics}:{})}});
+        if(fitted)preciseEnergy.set(templateId,{planId,route,policy:fitted.energy});
+        configTemplates.push({id:templateId,movementPlanId:planId,serviceId:'r36:relocation:'+templateId,request,route,claims:[],
+          energyFactors:route.steps.map(()=>({loadFactorBps:10000,gradeFactorBps:10000,idleQuantityPerHour:'2000',auxQuantityPerHour:'2000',requestedRegenWh:'0',maxRegenBps:0})),
+          ...routeEconomy.relocationQuote(route.route.distanceM),risks:[]});
+        lifeTemplates.push({templateId,trackClasses:route.steps.map(e=>INDIAN_EDGE_TRACK_CLASS.get(e.edgeId)??'main'),
+          terminals:[{stopIndex:0,activity:'departure'},{stopIndex:1,activity:'arrival'}],loadFactorBps:10000,
+          inspectionMode:'none',checkedBps:0,collectedBps:0,refunds:[],subsidyProgramId:null});
+        relocTemplates.push({templateId,yardId:'yard-'+dest.slice(2)+'-main'});
+      }
+    }
   }
 
   const starterTrainId = 'trn-01';
@@ -779,7 +810,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   }
 
   // Own all 4 major hubs + yards with starter at chosen baseStationId
-  const hubKeys = INDIAN_HUB_CHOICES.map(h => h.id);
+  const hubKeys:string[] = [...INDIAN_HUB_CHOICES.map(h=>h.id),...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?['s-dhn','s-tata','s-bsp']:[])];
   const bases = hubKeys.map(hId => ({ id: 'base-' + hId.slice(2), companyId, stationId: hId, capacity: hId === choice.baseStationId ? 6 : 4 }));
   const yards = hubKeys.map(hId => ({ id: 'yard-' + hId.slice(2) + '-main', baseId: 'base-' + hId.slice(2), capacity: hId === choice.baseStationId ? 6 : 4 }));
   const anchors = hubKeys.map(hId => ({ baseId: 'base-' + hId.slice(2), nodeId: graph.station(hId).nodeIds[0] }));
@@ -820,6 +851,10 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxReceipts:5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    // Fictional game throughput, not reported mineral or steel production.
+    ...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?{industryPolicy:{schemaVersion:1,periodS:DAY_S,mineWarehouseKg:3_000_000,
+      mineOpeningKg:1_100_000,mineKgPerPeriod:550_000,plantInputCapKg:2_400_000,plantOutputCapKg:1_800_000,
+      batchesPerPeriod:6,mineralPerBatchKg:50_000,steelPerBatchKg:36_000}}:{}),
     ...(market.config.supplierNetwork?{supplierPolicySha256:await digest(market.config.supplierNetwork)}:{}),
     // Fictional, shared provisional regional bus. These are minute meter
     // allocations; no claim is made about the real corridor's substations.

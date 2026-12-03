@@ -45,10 +45,11 @@ function energyUnit(unit:string,quantity:string){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,series,suggestedName,remainingDemand,availableCashMinor}:{
+export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,series,industry,suggestedName,remainingDemand,availableCashMinor}:{
   template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;onRegisterSeries?:(hours:number,count:number)=>void;onCancelSeries?:()=>void;
+  industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
   series?:{status:string;count:number;attempts:readonly {tripId:string|null;reason:string|null}[]};
   suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
 }){
@@ -92,6 +93,13 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
           ['Railway usage licence',isPrepared?money(feeMinor):registered?'Already licensed':'Calculated in licence preview'],
         ])}
       </section>
+      {industry&&(template.route.id==='dhn-tata-coal'||template.route.id==='tata-bsp-steel')&&<section className="rc-ticket-box" aria-label="Industrial stock">
+        <h3>INDUSTRIAL STOCK</h3>
+        {rows(template.route.id==='dhn-tata-coal'?
+          [['Mine available',count(Number(industry.mineAvailableKg))+' kg'],['Already held',count(Number(industry.mineralReservedKg))+' kg']]:
+          [['Plant mineral input',count(Number(industry.plantInputKg))+' kg'],['Steel available',count(Number(industry.steelAvailableKg))+' kg'],['Steel delivered',count(Number(industry.steelDeliveredKg))+' kg']])}
+        <p>Bookable cargo depends on both stock and freight capacity.</p>
+      </section>}
       <section className="rc-ticket-box" aria-labelledby="rc-ticket-info">
         <h3 id="rc-ticket-info">TICKETING</h3>
         {fareList.length===0&&<p>No passenger fare classes on this service.</p>}
