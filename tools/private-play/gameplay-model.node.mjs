@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {trainBucket,fleetBucket,inServiceAtStation,serviceDestinations,passengerDestinations,destinationChoices,percentStock,tutorialStep} from '../../private-play/gameplay-model.mjs';
+import {trainBucket,fleetBucket,inServiceAtStation,serviceDestinations,passengerDestinations,destinationChoices,listedServiceChoices,stationBookingLabels,percentStock,tutorialStep} from '../../private-play/gameplay-model.mjs';
 test('train categories reflect observable state and durable arrival even after settlement projects IDLE',()=>{
  for(const s of ['RUNNING','DWELL'])assert.equal(trainBucket(s),'enroute');
  for(const s of ['ARRIVED','SETTLED','IDLE','ASSIGNED'])assert.equal(trainBucket(s),'station');
@@ -35,4 +35,17 @@ test('unsupported intermediate and duplicate terminal cannot be offered as extra
  const route={id:'cargo',modelId:'m',origin:'a',destination:'b',relocationYardId:null,route:{distanceM:1000},claims:[{pricing:{kind:'freight'}}]};
  assert.deepEqual(serviceDestinations(row,[route],'freight'),[route]);
  assert.deepEqual(serviceDestinations({...row,maintenance:{availability:'BLOCKED'}},[route],'freight'),[]);
+});
+
+test('keeps one map destination while listing actual alternate services and intermediate bookings',()=>{
+ const stations=[{id:'a',name:'Howrah'},{id:'b',name:'Kharagpur'},{id:'c',name:'Tatanagar'}];
+ const base={id:'through',stations,route:{distanceM:220000},claims:[{boardIndex:0,alightIndex:2,pricing:{kind:'passenger'}}]};
+ const local={...base,id:'local',claims:[{boardIndex:0,alightIndex:1,pricing:{kind:'passenger'}}]};
+ const parcel={...base,id:'parcel',claims:[{boardIndex:1,alightIndex:2,pricing:{kind:'freight'}}]};
+ assert.deepEqual([...destinationChoices([base,local,parcel]).keys()],['c']);
+ assert.deepEqual(listedServiceChoices([base,local,parcel]).map(x=>[x.template.id,x.detail]),[
+  ['through','Variant 1 via Kharagpur'],['local','Passengers: Howrah to Kharagpur'],['parcel','Cargo: Kharagpur to Tatanagar'],
+ ]);
+ assert.deepEqual(stationBookingLabels(base),[]);
+ assert.deepEqual(listedServiceChoices([base]).map(x=>x.label),['Tatanagar · 220 km']);
 });

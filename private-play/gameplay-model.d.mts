@@ -11,3 +11,5 @@ export function passengerDestinations(row:Row|undefined,templates:Management['te
 export function destinationChoices(templates:readonly Template[]):Map<string,Template>;
 export function percentStock(stock:Management['inventory'][number]|undefined):number|null;
 export function tutorialStep(trips:Management['trips']):'create'|'travel'|'done';
+export function stationBookingLabels(template:Template):string[];
+export function listedServiceChoices(templates:readonly Template[]):{template:Template;label:string;detail:string}[];

@@ -3,6 +3,7 @@ import {useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowLeft, X} from 'lucide-react';
 import {calculateFare} from '../src/rail/economy/revenue';
 import type {Management} from '../src/rail/map/projection';
+import {stationBookingLabels} from './gameplay-model.mjs';
 import './route-ticket-review.css';
 
 type Template=Management['templates'][number];
@@ -69,6 +70,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
   });
   const invalid=fareList.some(f=>!f.policy)||(!registered&&!name.trim());
   const action=quote?onDepart:isPrepared?onConfirmLicence:()=>onPreview({name:registered?.settings.name??name.trim(),color:registered?.settings.color??color,fares:fareList.flatMap(x=>x.policy?[{classId:x.classId,policy:x.policy}]:[])});
+  const stationLabels=stationBookingLabels(template);
   const inspection=template.inspection;
   const routeColor=registered?.settings.color??color;
   return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
@@ -86,6 +88,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
         {rows([
           ['Track length',distance(template.route.distanceM)],
           ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
+          ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),
           ['Route time',duration(template.durationS)],
           ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),
           ...(remainingDemand===undefined?[]:[['Remaining demand',count(remainingDemand)]] as const),
@@ -144,7 +147,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
   </section>;
 }
 
-export function DepartureReceiptPanel({trip,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
+export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;stations?:Template['stations'];onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
   const {receipt,closure,revenue,energy,contribution,wagons}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
@@ -165,6 +168,10 @@ export function DepartureReceiptPanel({trip,onClose,atSimS,onCancelReservation,b
           ['Base settlement cash paid',money(actual.cashPaidMinor)],
         ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
       </section>
+      {receipt.payloadSlotsKg&&<section className="rc-ticket-box" aria-label="Booked payload by leg">
+        <h3>BOOKED PAYLOAD BY LEG</h3>
+        {rows(receipt.payloadSlotsKg.map((kg,i)=>[stations?.[i+1]?`${i+1}. ${stations[i].name} → ${stations[i+1].name}`:`Leg ${i+1}`,kg===0?'Empty':count(kg)+' kg'] as const))}
+      </section>}
       {wagons&&<section className="rc-ticket-box" aria-label="Wagon load">
         <h3>BOOKED WAGON LOAD</h3>
         {rows(wagons.groups.map(g=>[g.wagonModelId+' × '+count(g.wagons),count(g.bookedKg)+' kg booked · '+count(g.maxLoadedAxleKg)+' kg per peak axle'] as const))}

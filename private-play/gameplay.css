@@ -31,6 +31,7 @@
 .rc-game[data-welcome] .rc-map-note{top:auto;bottom:max(74px,calc(env(safe-area-inset-bottom) + 50px));max-width:calc(100% - 12px)}
 .rc-destination-panel{top:max(10vh,calc(env(safe-area-inset-top) + 56px));max-height:min(60dvh,330px);animation:rc-panel-enter .18s ease-out}
 .rc-destination-list{display:grid;gap:6px;margin-top:8px;text-align:left}
+.rc-destination-list button small{display:block;margin-top:2px;font-size:inherit;font-weight:500}
 .rc-destination-panel details{margin-top:8px;font-size:12px}
 .rc-destination-panel .rc-mode button[aria-pressed=false]{background:#edf2f7;color:#192044}
 @keyframes rc-panel-enter{from{opacity:.7;transform:translateY(-5px)}to{opacity:1;transform:none}}
