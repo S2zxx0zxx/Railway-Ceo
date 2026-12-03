@@ -127,6 +127,25 @@ describe('P0 single authoritative foreground clock',()=>{
   expect(progress).toHaveBeenCalledTimes(2);
   await lifecycle.dispose();
  });
+ it('keeps durable heartbeats running when projection and error observers both throw',async()=>{
+  vi.useFakeTimers();
+  vi.stubGlobal('document',Object.assign(new EventTarget(),{visibilityState:'visible'}));
+  vi.stubGlobal('window',new EventTarget());
+  const view={revision:1} as View;
+  const wakeFromHost=vi.fn(async (project:(value:View)=>void)=>{project(view);return view;});
+  const runner={wakeFromHost,close:vi.fn()} as unknown as ReturnType<typeof newRunner>;
+  const onProgress=vi.fn().mockImplementationOnce(()=>{throw Error('projection failed');});
+  const log=vi.spyOn(console,'error').mockImplementation(()=>{});
+  const onError=vi.fn(()=>{throw Error('UI error observer failed');});
+  const lifecycle=await bindRailwayLifecycle(runner,{onProgress,onError,foregroundHeartbeatMs:5000});
+  try{
+   await vi.advanceTimersByTimeAsync(10000);
+   expect(wakeFromHost).toHaveBeenCalledTimes(3);
+   expect(onProgress).toHaveBeenCalledTimes(3);
+   expect(onError).toHaveBeenCalledTimes(1);
+   expect(log).toHaveBeenCalledTimes(1);
+  }finally{await lifecycle.dispose();}
+ });
  it('lane failures do not block a later independent wake or replay a mutation',async()=>{
   const q=createRailwayWorkQueue(),write=vi.fn(()=>{throw Error('unknown commit');});
   const failure=q.enqueue(write),after=q.enqueue(()=>456);

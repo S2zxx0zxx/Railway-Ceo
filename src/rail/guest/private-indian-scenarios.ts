@@ -326,6 +326,28 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     periodS: DAY_S,
     seed,
     maxContractDurationS: 14 * DAY_S,
+    // Opening market configuration lives in the authenticated book. A
+    // previous save keeps and replays its original no-balance policy.
+    ...(choice.economyStart === 'starter-v2' ? {
+      regionalDynamics: {
+        schemaVersion: 1,
+        regionId: PROVISIONAL_IN_REGION_ID,
+        classification: 'CALIBRATED_GAME',
+        seasonLengthTicks: 90,
+        rules: [
+          {
+            unit: 'mL',
+            seasonal: [10000, 12000, 10000, 8000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
+            disruptions: [{ id: 'diesel-delivery-game-disruption', startTick: 135, endTick: 138, supplyRetainedBps: 5000 }],
+          },
+          {
+            unit: 'Wh',
+            seasonal: [10000, 8000, 10000, 12000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
+            disruptions: [{ id: 'grid-capacity-game-disruption', startTick: 45, endTick: 47, supplyRetainedBps: 5000 }],
+          },
+        ],
+      },
+    } : {}),
     procurementPolicy: {
       policyId: 'in-energy-policy-v1',
       revision: 1,

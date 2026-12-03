@@ -22,9 +22,19 @@ const capacityRule=object({unit,increment:positive,maxCapacity:positive,costMino
 const consultantRule=object({unit,feeMinor:minor,durationS:positiveSeconds,extraDiscountBps:basisPoints});
 const procurementPolicy=object({policyId:id,revision:refine(integer,n=>n>0,'positive revision'),electricityMode:enumeration(['prepaid-stock']),capacityUpgrades:distinct(list(capacityRule,0,3),r=>r.unit),consultants:distinct(list(consultantRule,0,3),r=>r.unit)});
 const configShape={startSimS:seconds,periodS:positiveSeconds,seed,maxContractDurationS:positiveSeconds,rules:distinct(list(marketRule,1,3),r=>r.unit)};
-const legacyConfig=object(configShape),extendedConfig=object({...configShape,procurementPolicy});
-type Config=Decoded<typeof legacyConfig>&{procurementPolicy?:Decoded<typeof procurementPolicy>};
-const config=(v:unknown,p='config'):Config=>Object.hasOwn(record(v,p),'procurementPolicy')?extendedConfig(v,p):legacyConfig(v,p);
+// Scenario demand and deliverable supply indices share one normalized BPS unit.
+const balanceIndex=(v:unknown,p?:string)=>integer(v,p,1,20000);
+const segment=object({demandBps:balanceIndex,supplyBps:balanceIndex});
+const regionalRule=object({unit,seasonal:list(segment,1,12),
+  disruptions:distinct(list(refine(object({id,startTick:integer,endTick:integer,supplyRetainedBps:basisPoints}),d=>d.startTick>0&&d.startTick<d.endTick,'invalid disruption interval'),0,32),d=>d.id)});
+const regionalDynamics=object({schemaVersion:version1,regionId:id,classification:enumeration(['CALIBRATED_GAME']),seasonLengthTicks:refine(integer,n=>n>0,'positive market season'),rules:distinct(list(regionalRule,1,3),r=>r.unit)});
+const legacyConfig=object(configShape),extendedConfig=object({...configShape,procurementPolicy}),
+  regionalConfig=object({...configShape,regionalDynamics}),fullConfig=object({...configShape,procurementPolicy,regionalDynamics});
+type Config=Decoded<typeof legacyConfig>&{procurementPolicy?:Decoded<typeof procurementPolicy>;regionalDynamics?:Decoded<typeof regionalDynamics>};
+function config(v:unknown,p='config'):Config{
+  const r=record(v,p),regional=Object.hasOwn(r,'regionalDynamics'),procurement=Object.hasOwn(r,'procurementPolicy');
+  return (regional?(procurement?fullConfig:regionalConfig):(procurement?extendedConfig:legacyConfig))(v,p);
+}
 const amount=object({unit,quantity:positive});
 const amounts=distinct(list(amount,0,3),a=>a.unit);
 const advance=object({type:enumeration(['advance']),targetSimS:seconds});
@@ -64,6 +74,15 @@ const sortUnits=<T extends {unit:Unit}>(a:T[])=>a.sort((x,y)=>order(x.unit,y.uni
 function canonical(s:Book){
   sortUnits(s.config.rules);sortUnits(s.capacity);
   if(s.config.procurementPolicy){sortUnits(s.config.procurementPolicy.capacityUpgrades);sortUnits(s.config.procurementPolicy.consultants);}
+  const regional=s.config.regionalDynamics;
+  if(regional){
+    sortUnits(regional.rules);
+    if(regional.rules.length!==s.config.rules.length||regional.rules.some((r,i)=>r.unit!==s.config.rules[i].unit))fail('regional balance must cover market units exactly');
+    for(const r of regional.rules){
+      r.disruptions.sort((a,b)=>a.startTick-b.startTick||order(a.id,b.id));
+      if(r.disruptions.some((d,i)=>i>0&&r.disruptions[i-1].endTick>d.startTick))fail('overlapping regional market disruptions');
+    }
+  }
   for(const a of s.actions){if(a.type==='reserve')sortUnits(a.requirements);if(a.type==='close')sortUnits(a.actual);}
   return s;
 }
@@ -73,11 +92,36 @@ function canonical(s:Book){
 function nextSeed(s:number):number{
   s^=s<<13;s^=s>>>17;s^=s<<5;return s>>>0;
 }
-function nextPrice(p:bigint,r:Rule,rng:number):bigint{
+function nextPrice(p:bigint,r:Rule,rng:number,tick:number,regional:Config['regionalDynamics'],index:number):bigint{
   const amp=BigInt(r.shockAmplitudeMinor),shock=BigInt(rng)*(amp*2n+1n)/4294967296n-amp;
-  const x=p+(BigInt(r.meanPriceMinor)-p)*BigInt(r.reversionBps)/10000n+shock;
-  const lo=BigInt(r.minPriceMinor),hi=BigInt(r.maxPriceMinor);
-  return x<lo?lo:x>hi?hi:x;
+  const lo=BigInt(r.minPriceMinor),hi=BigInt(r.maxPriceMinor),clamp=(n:bigint)=>n<lo?lo:n>hi?hi:n;
+  let mean=BigInt(r.meanPriceMinor);
+  if(regional){
+    const rule=regional.rules[index];
+    const season=rule.seasonal[Math.floor((tick-1)/regional.seasonLengthTicks)%rule.seasonal.length];
+    const outage=rule.disruptions.find(d=>d.startTick<=tick&&tick<d.endTick);
+    const demand=BigInt(season.demandBps)*10000n;
+    const supply=BigInt(season.supplyBps)*BigInt(outage?.supplyRetainedBps??10000);
+    // Symmetric normalized excess demand; the target moves by at most the
+    // scenario's existing shock amplitude and never escapes the price band.
+    mean=clamp(mean+amp*(demand-supply)/(demand+supply));
+  }
+  return clamp(p+(mean-p)*BigInt(r.reversionBps)/10000n+shock);
+}
+function runMarketTicks(c:Config,targetSimS:number,tick:number,rng:number,prices:Map<Unit,bigint>,history:MarketRuntimeState['history']):{tick:number;rng:number}{
+  const origin=BigInt(c.startSimS),period=BigInt(c.periodS);
+  const targetTicks=(BigInt(targetSimS)-origin)/period;
+  if(targetTicks>10000n)fail('market tick history limit');
+  const last=Number(targetTicks);
+  while(tick<last){
+    tick++;const time=Number(origin+period*BigInt(tick));
+    for(let i=0;i<c.rules.length;i++){
+      const r=c.rules[i];rng=nextSeed(rng);
+      const price=nextPrice(prices.get(r.unit)!,r,rng,tick,c.regionalDynamics,i);prices.set(r.unit,price);
+      history[i].points.push({simTimeS:time,priceMinor:money(price)});
+    }
+  }
+  return {tick,rng};
 }
 const notExpired=(atSimS:number,expiresAtSimS:number)=>atSimS<expiresAtSimS;
 function contractAvailability(remainingQuantity:string,expiresAtSimS:number,atSimS:number){
@@ -131,16 +175,7 @@ function replay(input:unknown):CachedMarketReplay{
   for(const a of s.actions){
     if(a.type==='advance'){
       if(a.targetSimS<=simTimeS)fail('simulation time must strictly advance');
-      const targetTicks=(BigInt(a.targetSimS)-BigInt(c.startSimS))/BigInt(c.periodS);
-      if(targetTicks>10000n)fail('market tick history limit');
-      while(BigInt(tick)<targetTicks){
-        tick++;const time=Number(tickAt(tick));
-        for(let i=0;i<c.rules.length;i++){
-          const r=c.rules[i];rng=nextSeed(rng);
-          const price=nextPrice(prices.get(r.unit)!,r,rng);prices.set(r.unit,price);
-          history[i].points.push({simTimeS:time,priceMinor:money(price)});
-        }
-      }
+      ({tick,rng}=runMarketTicks(c,a.targetSimS,tick,rng,prices,history));
       simTimeS=a.targetSimS;
     }else if(a.type==='upgrade-capacity'){
       const rule=policy?.capacityUpgrades.find(r=>r.unit===a.unit)??fail('capacity policy unavailable');
@@ -269,18 +304,10 @@ function appendMarketAction(input:unknown,q:Decoded<typeof command>):EnergyMarke
   if(cleanAct.type==='advance'){
     if(cleanAct.targetSimS<=r0.simTimeS)fail('simulation time must strictly advance');
     const targetTicks=(BigInt(cleanAct.targetSimS)-BigInt(c.startSimS))/BigInt(c.periodS);
-    if(targetTicks>10000n)fail('market tick history limit');
-    let tick=r0.tick,rng=r0.rng;
+    if(targetTicks===BigInt(r0.tick))return buildViewForNextAction(prev,nextActions,prev.view.energy,{simTimeS:cleanAct.targetSimS});
     const prices=new Map(r0.prices);
     const history=r0.history.map(h=>({unit:h.unit,priceQuantity:h.priceQuantity,points:[...h.points]}));
-    while(BigInt(tick)<targetTicks){
-      tick++;const time=Number(BigInt(c.startSimS)+BigInt(c.periodS)*BigInt(tick));
-      for(let i=0;i<c.rules.length;i++){
-        const r=c.rules[i];rng=nextSeed(rng);
-        const price=nextPrice(prices.get(r.unit)!,r,rng);prices.set(r.unit,price);
-        history[i].points.push({simTimeS:time,priceMinor:money(price)});
-      }
-    }
+    const {tick,rng}=runMarketTicks(c,cleanAct.targetSimS,r0.tick,r0.rng,prices,history);
     return buildViewForNextAction(prev,nextActions,prev.view.energy,{simTimeS:cleanAct.targetSimS,tick,rng,prices,history});
   }
   if(cleanAct.type==='reserve'||cleanAct.type==='close'){
