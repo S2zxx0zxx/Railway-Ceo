@@ -69,11 +69,13 @@ function positiveSqrtRatioBounds(numerator: bigint, denominator: bigint, radican
  * Davis SI units: https://railroads.dot.gov/sites/fra.dot.gov/files/2024-05/Arup%20Aero-A%20Revision.pdf#page=303
  * Brake-force accounting: https://railroads.dot.gov/sites/fra.dot.gov/files/fra_net/3328/Appendix%20F_%20TO%20242%20PTC%20Braking%20Algorithm_final.pdf#page=37
  */
-export function physicsSpeedEnvelope(input: unknown) {
+export function physicsSpeedEnvelope(input: unknown, rotatingMassKgInput: unknown = 0) {
+  const rotatingMassKg = BigInt(integer(rotatingMassKgInput, 'equivalent rotating mass in kg'));
   const p = decodePhysicsSpeedEnvelopeInput(input);
   if (p.poweredMassKg > p.consistMassKg || p.brakedMassKg > p.consistMassKg) fail('axle mass exceeds loaded consist mass');
 
   const mass = BigInt(p.consistMassKg);
+  const effectiveMass = mass + rotatingMassKg;
   const grade = BigInt(p.gradientPermille);
   const gradeMagnitude = grade < 0n ? -grade : grade;
   const slopeSquared = 1000000n + gradeMagnitude * gradeMagnitude;
@@ -111,8 +113,8 @@ export function physicsSpeedEnvelope(input: unknown) {
   }
   const acceleratingForceLowerN = acceleratingForceAt(lo);
   const velocityNum = 5n * lo;
-  const accelerationS = safePositive(ceilDiv(velocityNum * mass, 18n * acceleratingForceLowerN), 'acceleration duration');
-  const brakingS = safePositive(ceilDiv(velocityNum * mass, 18n * brakingForceLowerN), 'braking duration');
+  const accelerationS = safePositive(ceilDiv(velocityNum * effectiveMass, 18n * acceleratingForceLowerN), 'acceleration duration');
+  const brakingS = safePositive(ceilDiv(velocityNum * effectiveMass, 18n * brakingForceLowerN), 'braking duration');
 
   return Object.freeze({
     speedLimitKmh: Number(lo),
@@ -122,6 +124,6 @@ export function physicsSpeedEnvelope(input: unknown) {
     brakingForceLowerN,
     // v² / (2a) with immediate constant conservative service braking, rounded
     // up. No reaction/build-up time or safety margin; not a signalling distance.
-    serviceStoppingDistanceCeilM: ceilDiv(velocityNum * velocityNum * mass, 648n * brakingForceLowerN),
+    serviceStoppingDistanceCeilM: ceilDiv(velocityNum * velocityNum * effectiveMass, 648n * brakingForceLowerN),
   });
 }
