@@ -105,6 +105,19 @@ describe('RC-13 opted-in continuous authority',()=>{
   expect(resumed.snapshot).toEqual(direct.snapshot);
   expect((await r.inspect(resumed.snapshot)).trips[0]).toMatchObject({status:'ARRIVED',distanceM:2001,arrivalSimS:211,speedMmPerS:0});
   await expect(legacy.restore(mid)).rejects.toThrow('version mismatch');
+  const delayedConfig={...exact,dynamics:{...exact.dynamics,physics:{...exact.dynamics.physics,solver:'continuous-v2',
+    edges:[bind('ab'),{...bind('bc'),brakeResponse:{reactionMs:4000,buildUpMs:4000}}],
+  }}};
+  const delayed=await prepareMovement(g,c,world,[delayedConfig],[train],limits);
+  expect(delayed.plans[0].phases[1].continuous?.profile.brakeResponse).toEqual({reactionMs:4000,buildUpMs:4000,holdS:8});
+  const delaySnapshot=await delayed.reserve(await delayed.initialize(0,123),reservation('delayed','t1','forward',0));
+  const delayedArrival=(await delayed.advance(delaySnapshot,delayed.plans[0].durationS,10)).snapshot;
+  const witness=(await delayed.inspect(await delayed.restore(clone(delayedArrival)))).trips[0];
+  expect(witness).toMatchObject({status:'ARRIVED',distanceM:2001,arrivalSimS:delayed.plans[0].durationS});
+  await expect(r.restore(delaySnapshot)).rejects.toThrow('version mismatch');
+  await expect(prepareMovement(g,c,world,[{...delayedConfig,dynamics:{...delayedConfig.dynamics,physics:{...delayedConfig.dynamics.physics,solver:'continuous-v1'}}}],[train],limits))
+    .rejects.toThrow('brake response requires explicit continuous-v2');
+
   const shared={...world,edges:world.edges.map(e=>({...e,resourceId:'ab-block'}))};
   const group=await prepareMovement(g,c,shared,[exact],[train,{...train,trainId:'t2'}],limits);
   const grouped=(await group.advance(await group.reserve(await group.initialize(0,123),reservation('trip','t1','forward',0)),0,10)).snapshot;

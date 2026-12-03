@@ -31,13 +31,18 @@ const nodeBinding=object({nodeId:id,resourceId:id});
 const infrastructure=object({schemaVersion:version1,resources:distinct(list(resource,1,100000),x=>x.id),edges:distinct(list(edgeBinding,1,1000000),x=>x.edgeId),nodes:distinct(list(nodeBinding,0,1000000),x=>x.nodeId)});
 const legacyDynamicsFields={accelerationS:positive,brakingS:positive,dwellS:list(integer,0,30)};
 const legacyDynamics=object(legacyDynamicsFields);
-const physicsEdge=object({
+const physicsEdgeFields={
   edgeId:id,mode:enumeration(['diesel','electric','steam']),sourceSha256:sha256,
   adhesionBps:integer,poweredMassKg:positive,brakedMassKg:positive,consistMassKg:positive,powerW:positive,
   maximumTractiveEffortN:positive,maximumServiceBrakeN:positive,
   davisA_N:integer,davisB_NPerMps:integer,davisC_NPerMpsSquared:integer,curveResistanceN:integer,
-  gradientPermille:(v,p)=>integer(v,p,-1000,1000),
-});
+  gradientPermille:(v:unknown,p?:string)=>integer(v,p,-1000,1000),
+};
+const legacyPhysicsEdge=object(physicsEdgeFields);
+const brakeResponse=object({reactionMs:(v,p)=>integer(v,p,0,60000),buildUpMs:(v,p)=>integer(v,p,0,60000)});
+const configuredPhysicsEdge=object({...physicsEdgeFields,brakeResponse});
+const physicsEdge=(v:unknown,p='physics edge'):ReturnType<typeof legacyPhysicsEdge>&{brakeResponse?:ReturnType<typeof brakeResponse>}=>
+  Object.hasOwn(record(v,p),'brakeResponse')?configuredPhysicsEdge(v,p):legacyPhysicsEdge(v,p);
 const physicsEdgeKey=(e:{edgeId:string;mode:string})=>e.edgeId+'\0'+e.mode;
 const physicsBindingFields={
   schemaVersion:version1,
@@ -273,9 +278,10 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
         const row=physicsRows.get(key)??fail('missing physics evidence for route edge and traction mode');
         if(row.consistMassKg<profile.massKg)fail('physics consist mass below catalogue model mass');
         encountered.add(key);
-        const {edgeId:_edgeId,mode:_mode,sourceSha256:_sourceSha256,...inputs}=row;
+        const {edgeId:_edgeId,mode:_mode,sourceSha256:_sourceSha256,brakeResponse,...inputs}=row;
+        if(brakeResponse&&!precise)fail('brake response requires explicit continuous-v2 scenario policy');
         const physics={...inputs,trackSpeedKmh:cap};
-        if(continuous)continuousEdge={distanceM:s.distanceM,physics};
+        if(continuous)continuousEdge={distanceM:s.distanceM,physics,...(brakeResponse?{brakeResponse}:{})};
         const envelope=physicsSpeedEnvelope(physics);
         cap=Math.min(cap,envelope.speedLimitKmh);
         accelerationS=Math.max(accelerationS,envelope.accelerationS);

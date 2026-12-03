@@ -16,3 +16,32 @@ The shared running-block timeline now projects distance and speed from the conti
 ## Brake response and directed cant
 
 An exact millimetre stopping-distance budget accepts separately supplied reaction time, brake build-up, upper free-running acceleration, lower braking deceleration, and explicit margin. It credits no braking until full build-up and checks the higher brake-entry speed. At 90 km/h, 0.7 m/s² and two seconds' reaction, the upper rounded result is 496.429 m. A directed cant speed cap is applied to the continuous solver only if supplied as explicit radius, effective cant and permitted imbalance. These analytical fixtures do not validate production geometry or tune a train, and the stopping-budget helper is not yet used for route safety policy. Focused RC-09/11 suites: 26 passed; both TypeScript projects passed.
+
+### Explicit brake response in the trajectory
+
+An edge may supply its own reviewed integer `brakeResponse.reactionMs` and
+`brakeResponse.buildUpMs`. The backward pass constrains incoming speed before
+the braking edge, and peak selection allocates the response distance before
+established service braking. In SI units the extra distance is
+`v_peak × (t_reaction + t_build-up)`, added to the exact acceleration and
+braking distance terms. Both speed searches use BigInt inequalities and
+retain the highest feasible whole mm/s. The existing cruise duration contains
+the pre-brake speed hold, so sampled time, track reservations and downstream
+continuous wheel work share one trajectory. No additional scheduler or energy
+clock is introduced.
+
+This **conservative response envelope** credits zero brake force throughout the
+two delays. It does not simulate the actual progressive increase in force
+during build-up. The hold requires an admissible throttle policy: the route's
+conservative passive-resistance lower bound cannot be negative, and established
+traction under the speed bound can sustain the hold. An unsupported downgrade
+fails closed instead of assuming brakes are available during uncredited time.
+If fitted per edge, the delay is accounted for separately on each braking edge;
+a future policy could carry already-applied brake state across edges only with
+validated evidence. Virtual hold time, force and slack are not signal clearance.
+
+The synthetic 100 m test has one-second-per-m/s acceleration/braking and a 5 s
+combined delay: the peak is 7.807 m/s, compared with 10 m/s previously. A 60 m
+station approach also caps incoming speed on the prior edge at 7.041 m/s.
+Tests check the sampled response interval and work/energy conservation. This
+option is not enabled by any default scenario or default save format.

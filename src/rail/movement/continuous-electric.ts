@@ -99,12 +99,15 @@ export function continuousElectricEnergy(wheels:readonly Work[], input:Readonly<
   if(input.sinkPriority!=='grid-first'&&input.sinkPriority!=='storage-first')throw new RangeError('RC16: invalid sink priority');
   const gridFirst=input.sinkPriority==='grid-first';
   let traction=0n, moving=0n, braking=0n, potential=0n, store=0n, grid=0n;
+  const rows=[];
   for(let i=0;i<wheels.length;i++){
     const wheel=wheels[i],sink=input.edgeAllocations[i];
     const gridP=integer(sink.gridPowerW,'allocated grid power'),storeP=integer(sink.storagePowerW,'allocated storage power');
-    traction+=ceilJ(wheel.tractionJ);
-    braking+=floorJ(wheel.brakingJ);
-    moving+=ceilJ(wheel.profile.durationS*movingAux);
+    const wheelWork=ceilJ(wheel.tractionJ),wheelBraking=floorJ(wheel.brakingJ),aux=ceilJ(wheel.profile.durationS*movingAux);
+    const gridBefore=grid,storeBefore=store,potentialBefore=potential;
+    traction+=wheelWork;
+    braking+=wheelBraking;
+    moving+=aux;
     for(const part of wheel.parts){
       if(part.brakingJ===0)continue;
       const integral=clipping(part,recoveryEfficiency);
@@ -132,12 +135,17 @@ export function continuousElectricEnergy(wheels:readonly Work[], input:Readonly<
       const exported=min(max-stored,floorJ(gridRaw));
       store+=stored;grid+=exported;headroom-=stored;
     }
+    rows.push(Object.freeze({
+      grossImportNumerator:String(wheelWork*10_000n+aux*tractionEfficiency),
+      brakingWheelMicroJ:String(wheelBraking),potentialRecoveryMicroJ:String(potential-potentialBefore),
+      gridExportMicroJ:String(grid-gridBefore),storageAcceptedMicroJ:String(store-storeBefore),
+    }));
   }
   const auxiliary=moving+stoppedAux*stoppedUs;
   const total=traction*10_000n+auxiliary*tractionEfficiency;
   const whDen=tractionEfficiency*BigInt(3600*SCALE);
   return Object.freeze({
-    unit:'Wh' as const, quantity:energyQuantity(String((total+whDen-1n)/whDen)),
+    rows:Object.freeze(rows),unit:'Wh' as const, quantity:energyQuantity(String((total+whDen-1n)/whDen)),
     tractionWheelMicroJ:String(traction), auxiliaryMicroJ:String(auxiliary), brakingWheelMicroJ:String(braking),
     potentialRecoveryMicroJ:String(potential), gridExportMicroJ:String(grid),
     storageAcceptedMicroJ:String(store), rejectedPotentialMicroJ:String(potential-grid-store),

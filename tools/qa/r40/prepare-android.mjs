@@ -2,6 +2,7 @@ import {spawnSync} from 'node:child_process';
 import {mkdir,writeFile,readFile,cp,symlink} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {resolve} from 'node:path';
+import {runGradle} from '../r47/gradle-retry.mjs';
 const dir=resolve('r40-native-qa'),bundle=resolve('r40-qa-dist'),cap=resolve('node_modules/@capacitor/cli/bin/capacitor');
 if(existsSync(dir))throw Error('QA workspace exists; inspect rather than overwrite');
 if(!existsSync(bundle+'/index.html'))throw Error('R40 QA web bundle required');
@@ -15,4 +16,4 @@ manifest=manifest.replace(/\sandroid:(?:allowBackup|usesCleartextTraffic|screenO
 if(!manifest.includes('android:screenOrientation="portrait"'))throw Error('MainActivity anchor missing');await writeFile(mp,manifest);
 const native=JSON.parse(await readFile(root+'/assets/capacitor.config.json','utf8'));if(native.appId!==config.appId||native.server?.url||native.server?.hostname!==config.server.hostname||native.server?.cleartext!==false)throw Error('Native configuration mismatch');
 const gradle=await readFile(dir+'/android/app/build.gradle','utf8');if(!gradle.includes(config.appId))throw Error('QA application ID mismatch');
-run('bash',['gradlew','assembleDebug','--no-daemon'],dir+'/android');
+await runGradle(['gradlew','assembleDebug','--no-daemon'],dir+'/android',{evidenceDirectory:'r40-evidence'});

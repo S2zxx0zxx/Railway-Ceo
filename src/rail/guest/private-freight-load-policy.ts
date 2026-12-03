@@ -3,6 +3,7 @@ import { digest } from '../routing';
 
 /** This revision stays immutable: old private saves reconstruct their original recipe. */
 export const PRIVATE_FREIGHT_LOAD_REVISION = 'bulk-v1' as const;
+export const PRIVATE_FREIGHT_COHORT_REVISION = 'industrial-cohorts-v1' as const;
 
 const volumeByModelId = Object.freeze({
   'rc-fl-01': 2_100_000,

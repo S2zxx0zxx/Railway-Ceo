@@ -1,5 +1,5 @@
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
-import {preparePrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION} from './private-freight-load-policy';
+import {preparePrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION} from './private-freight-load-policy';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
@@ -41,6 +41,7 @@ export interface IndianScenarioChoice {
   economyStart?: 'starter-v2';
   /** Missing on existing choices to preserve their original dispatch recipe. */
   freightLoadRevision?: typeof PRIVATE_FREIGHT_LOAD_REVISION;
+  freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION;
   /** Missing on previous choices to preserve exact authenticated opening history. */
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION;
 }
@@ -127,6 +128,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifeTemplates: Array<Record<string, unknown>> = [];
   const demandBuckets: Array<Record<string, unknown>> = [];
   const usedBuckets = new Set<string>();
+  const industrialFreightAnchors = new Set<string>();
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
   const freightLoads=choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
 
@@ -216,6 +218,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       }
       if (entry.model.cargoCapacityKg > 0) {
         const bId = ensureBucket(orig, dest, 'freight');
+        if(spec.freight)industrialFreightAnchors.add(bId);
         claims.push({
           bucketId: bId,
           boardIndex: oIdx,
@@ -717,6 +720,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: 5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    ...(choice.freightCohortRevision===PRIVATE_FREIGHT_COHORT_REVISION?{recurringFreight:{schemaVersion:1,anchorBucketIds:[...industrialFreightAnchors]}}:{}),
     commerce: {
       allowBuyTrain: 'yes',
       allowSellTrain: 'yes',

@@ -10,7 +10,12 @@ publication, new recurring infrastructure or default production physics switch.
   future bookings still need atomic cash, energy, crew and capacity together.
 - RC15/16: derive mechanical work from the same continuous motion model. Keep
   traction, braking, electrical import, local reuse and grid export separate.
-  The real private fleet still requires reviewed locomotive/line evidence.
+  Trusted versioned fixtures settle actual stock and carrying cost on arrival or
+  safe station cancellation with exactly-once replay. Measured synthetic examples:
+  322 mL diesel reserved, 280 mL drawn on arrival or 137 mL on cancellation;
+  40 Wh electric reserved, 39 Wh drawn on arrival or 20 Wh on cancellation.
+  Recovery remains bounded and does not credit paid inventory. The real private
+  fleet still requires reviewed locomotive/line and tariff evidence.
 - RC17–19: new-company market and freight profiles are separately versioned.
   Older profiles preserve the original configuration and opening-state hashes.
   Passenger cohort rollover uses exact stock in quote, booking, and settlement.

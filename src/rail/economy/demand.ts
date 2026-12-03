@@ -303,35 +303,46 @@ export function decodeDemandBook(input:unknown):DemandBook{
 export function createDemandBook(entries:unknown):DemandBook{
   return decodeDemandBook({schemaVersion:1,revision:0,buckets:entries,trips:[]});
 }
-/** Derive one recurring passenger cohort from a trusted opening stock and
+/** Derive one recurring OD cohort from a trusted opening stock and
  * its unchanged duration. Materialization is a quote candidate until dispatch
  * atomically commits the regular demand book. Historic claims keep their IDs.
  * The caller establishes which authenticated anchors authorize recurrence. */
-export function recurringPassengerCohort(input:DemandBook,anchor:DemandBook['buckets'][number],atInput:number){
+function anchoredDemandCohort(input:DemandBook,anchor:DemandBook['buckets'][number],atInput:number,expectedKind:'passenger'|'freight'){
   const at=seconds(atInput),base=anchor.bucket,period=base.intervalEndS-base.intervalStartS;
-  if(anchor.kind!=='passenger'||period<=0)fail('invalid recurring passenger anchor');
+  if(anchor.kind!==expectedKind||period<=0)fail('invalid recurring '+expectedKind+' anchor');
   if(at<base.intervalEndS)return {row:anchor,existing:true} as const;
   const index=Number((BigInt(at)-BigInt(base.intervalStartS))/BigInt(period));
   const start=checkedAdd(base.intervalStartS,seconds(index*period));
-  const end=checkedAdd(start,period),bucketId=id('pax-cohort:'+base.id+':'+index);
+  const end=checkedAdd(start,period),bucketId=id((expectedKind==='passenger'?'pax-cohort:':'freight-cohort:')+base.id+':'+index);
   const existing=findDemandBucket(input,bucketId);
   if(existing){
     const b=existing.bucket;
-    if(existing.kind!=='passenger'||b.origin!==base.origin||b.destination!==base.destination||
-      b.intervalStartS!==start||b.intervalEndS!==end||b.total!==base.total)fail('recurring passenger cohort conflicts with anchor');
+    if(existing.kind!==expectedKind||b.origin!==base.origin||b.destination!==base.destination||
+      b.intervalStartS!==start||b.intervalEndS!==end||b.total!==base.total)fail('recurring '+expectedKind+' cohort conflicts with anchor');
     return {row:existing,existing:true} as const;
   }
-  return {row:freeze({kind:'passenger' as const,bucket:{id:bucketId,origin:base.origin,destination:base.destination,intervalStartS:seconds(start),intervalEndS:seconds(end),total:base.total,available:base.total,reserved:0,served:0}}),existing:false} as const;
+  return {row:freeze({kind:expectedKind,bucket:{id:bucketId,origin:base.origin,destination:base.destination,intervalStartS:seconds(start),intervalEndS:seconds(end),total:base.total,available:base.total,reserved:0,served:0}}),existing:false} as const;
 }
 
-export function materializePassengerCohorts(input:DemandBook,missing:readonly DemandBook['buckets'][number][]):DemandBook{
+export const recurringPassengerCohort=(book:DemandBook,anchor:DemandBook['buckets'][number],at:number)=>
+  anchoredDemandCohort(book,anchor,at,'passenger');
+export const recurringFreightCohort=(book:DemandBook,anchor:DemandBook['buckets'][number],at:number)=>
+  anchoredDemandCohort(book,anchor,at,'freight');
+
+export function materializeDemandCohorts(input:DemandBook,missing:readonly DemandBook['buckets'][number][]):DemandBook{
   if(!missing.length)return input;
-  const unique=[...new Map(missing.map(row=>[row.bucket.id,row])).values()];
+  const byId=new Map<string,DemandBook['buckets'][number]>();
+  for(const row of missing){
+    const previous=byId.get(row.bucket.id);
+    if(previous&&JSON.stringify(previous)!==JSON.stringify(row))fail('conflicting demand cohort candidates');
+    byId.set(row.bucket.id,row);
+  }
+  const unique=[...byId.values()];
   const next=current(input,input.revision);
   if(next.buckets.length+unique.length>DOMAIN_MAX_LIST_SIZE)fail('demand book bucket limit');
   const keys=new Set(next.buckets.map(row=>row.bucket.id));
   for(const row of unique){
-    if(keys.has(row.bucket.id))fail('duplicate passenger cohort');
+    if(keys.has(row.bucket.id))fail('duplicate demand cohort');
     next.buckets.push(bucketEntry(row));
   }
   next.revision=checkedAdd(next.revision,1);

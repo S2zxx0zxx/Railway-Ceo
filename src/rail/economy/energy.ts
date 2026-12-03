@@ -8,6 +8,7 @@ import { RailCompatibility } from '../compatibility';
 import { canonicalRequest, profileHash, digest } from '../routing';
 import { validateRouteSnapshot } from '../quotes';
 import { trustAndFreeze } from '../authenticated-state';
+import { continuousElectricEnergy } from '../movement/continuous-electric';
 import { continuousDieselConsumption } from '../movement/continuous-work';
 import {
   compactAppendLog,
@@ -644,12 +645,41 @@ export function boundDieselRequirements(binding:ReadonlyTree<DieselBinding>,idle
  const use=ceil(run*3600n+idleRate*dwell,BigInt(binding.policy.densityMgPerMl)*1000n*3600n);
  return freeze(use===0n?[]:[decodeEnergyAmount({unit:'mL',quantity:qty(use)})]);
 }
+export const decodeContinuousElectricPolicy=object({
+ schemaVersion:version1,modelId:id,classification:enumeration(['CALIBRATED_GAME']),sourceSha256:sha256,
+ tractionEfficiencyBps:refine(basisPoints,n=>n>0,'positive traction efficiency required'),
+ regenerationEfficiencyBps:basisPoints,maximumRegenerativeElectricalPowerW:integer,
+ movingAuxiliaryPowerW:integer,stationaryAuxiliaryPowerW:integer,
+ storageHeadroomJ:integer,sinkPriority:enumeration(['grid-first','storage-first']),
+ edgeAllocations:list(object({edgeId:id,gridPowerW:integer,storagePowerW:integer}),1,100000),
+});
+const electricRow=object({
+ edgeId:id,runningUs:enginePositive,grossImportNumerator:energyQuantity,brakingWheelMicroJ:energyQuantity,
+ potentialRecoveryMicroJ:energyQuantity,gridExportMicroJ:energyQuantity,storageAcceptedMicroJ:energyQuantity,
+});
+const electricBinding=object({policy:decodeContinuousElectricPolicy,loadFactorBps:factor,rows:list(electricRow,1,100000)});
+type ElectricBinding=Decoded<typeof electricBinding>;
+export function prepareBoundElectricModel(input:unknown,loadFactorBps:number,motion:readonly {edgeId:string;runningUs:number;work:Wheel}[]){
+ const policy=decodeContinuousElectricPolicy(input);
+ if(motion.length!==policy.edgeAllocations.length||motion.some((m,i)=>m.edgeId!==policy.edgeAllocations[i].edgeId))fail('electric reception allocations do not cover the exact ordered route');
+ const projected=continuousElectricEnergy(motion.map(m=>m.work),{...policy,stationaryDurationUs:0});
+ return freeze(electricBinding({policy,loadFactorBps,rows:projected.rows.map((row,i)=>({...row,edgeId:motion[i].edgeId,runningUs:motion[i].runningUs}))}));
+}
+export function boundElectricRequirements(binding:ReadonlyTree<ElectricBinding>,idleS:readonly number[],runningEdges=binding.rows.length){
+ if(idleS.length>binding.rows.length)fail('electric prefix exceeds route');
+ integer(runningEdges,'electric running prefix edge count',0,idleS.length);
+ const run=binding.rows.slice(0,runningEdges).reduce((sum,row)=>sum+BigInt(row.grossImportNumerator),0n);
+ const dwell=idleS.reduce((sum,t)=>sum+BigInt(integer(t,'electric dwell seconds')),0n);
+ const divisor=BigInt(binding.policy.tractionEfficiencyBps)*usPerSecond;
+ const use=ceil(run+BigInt(binding.policy.stationaryAuxiliaryPowerW)*dwell*divisor,3600n*divisor);
+ return freeze(use===0n?[]:[decodeEnergyAmount({unit:'Wh',quantity:qty(use)})]);
+}
 const planInputShape={schemaVersion:version1,tripId:id,trainId:id,calibrationId:id,segments:list(factorRow,1,100000)};
 const planLegacy=object(planInputShape),planPreciseShape={...planInputShape,timeBasis:enumeration(['micros-v1'])};
-const planPrecise=object(planPreciseShape),planDiesel=object({...planPreciseShape,diesel:dieselBinding});
-const planInput=(v:unknown,p='plan'):Decoded<typeof planLegacy>&{timeBasis?:'micros-v1';diesel?:DieselBinding}=>{
+const planPrecise=object(planPreciseShape),planDiesel=object({...planPreciseShape,diesel:dieselBinding}),planElectric=object({...planPreciseShape,electric:electricBinding});
+const planInput=(v:unknown,p='plan'):Decoded<typeof planLegacy>&{timeBasis?:'micros-v1';diesel?:DieselBinding;electric?:ElectricBinding}=>{
  const r=record(v,p);
- return Object.hasOwn(r,'diesel')?planDiesel(v,p):Object.hasOwn(r,'timeBasis')?planPrecise(v,p):planLegacy(v,p);
+ return Object.hasOwn(r,'diesel')?planDiesel(v,p):Object.hasOwn(r,'electric')?planElectric(v,p):Object.hasOwn(r,'timeBasis')?planPrecise(v,p):planLegacy(v,p);
 };
 const observationShape={edgeId:id,mode,distanceM:metres,runningS:seconds,idleS:seconds,loadFactorBps:factor,requestedRegenWh:energyQuantity};
 const observationLegacy=object(observationShape),observationPrecise=object({...observationShape,runningUs:runningMicros});
@@ -657,7 +687,7 @@ const observation=(v:unknown,p='observation'):Decoded<typeof observationLegacy>&
 const evidence=object({outcome:enumeration(['completed','cancelled']),segments:list(observation,0,100000)});
 const planCommand=object({expectedRevision:integer,planSha256:sha256});
 type PlanStep=Decoded<typeof factorRow>&{mode:Decoded<typeof mode>;distanceM:number;minRunningS:number;minTurnIdleS:number;speedLimitKmh:number};
-type PlanBody=ReadonlyTree<{schemaVersion:1;timeBasis?:'micros-v1';diesel?:DieselBinding;tripId:string;trainId:string;calibrationId:string;catalog:CatalogReference;graphSha256:string;requestSha256:string;routeSnapshotSha256:string;segments:PlanStep[];requirements:ReturnType<typeof estimateEnergy>['energy']}>;
+type PlanBody=ReadonlyTree<{schemaVersion:1;timeBasis?:'micros-v1';diesel?:DieselBinding;electric?:ElectricBinding;tripId:string;trainId:string;calibrationId:string;catalog:CatalogReference;graphSha256:string;requestSha256:string;routeSnapshotSha256:string;segments:PlanStep[];requirements:ReturnType<typeof estimateEnergy>['energy']}>;
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const energyInput=(s:ReadonlyTree<PlanStep>,distanceM:number,runningS:number,idleS:number,loadFactorBps:number,speedFactorBps:number,requestedRegenWh:string)=>({
  mode:s.mode,distanceM,runningS,idleS,loadFactorBps,gradeFactorBps:s.gradeFactorBps,speedFactorBps,
@@ -704,8 +734,23 @@ export class TripEnergyPlan {
     BigInt(d.rows[i].runningUs)>BigInt(s.maxRunningS)*usPerSecond||
     !withinSpeed(s.distanceM,BigInt(d.rows[i].runningUs),s.speedLimitKmh)))fail('diesel energy model does not cover the exact physical route');
   }
-  const requirements=p.diesel?boundDieselRequirements(p.diesel,segments.map(s=>s.maxIdleS)):estimateEnergy(catalog,ref,segments.map(s=>energyInput(s,s.distanceM,s.maxRunningS,s.maxIdleS,s.maxLoadFactorBps,Math.max(...s.speedBands.map(b=>b.speedFactorBps)),'0'))).energy;
-  const body=freeze({schemaVersion:1 as const,...(p.timeBasis?{timeBasis:p.timeBasis}:{}),...(p.diesel?{diesel:p.diesel}:{}),tripId:p.tripId,trainId:p.trainId,calibrationId:p.calibrationId,catalog:ref,graphSha256:graph.graphSha256,requestSha256:await digest(q),routeSnapshotSha256:await digest(r),segments,requirements});
+  if(p.electric){
+   const b=p.electric;
+   let stored=0n;
+   if(b.policy.modelId!==ref.modelId||b.rows.length!==segments.length||b.policy.edgeAllocations.length!==segments.length||segments.some((s,i)=>{
+    const row=b.rows[i],alloc=b.policy.edgeAllocations[i],runUs=BigInt(row.runningUs);
+    const brake=BigInt(row.brakingWheelMicroJ),potential=BigInt(row.potentialRecoveryMicroJ);
+    const exported=BigInt(row.gridExportMicroJ),accepted=BigInt(row.storageAcceptedMicroJ);
+    stored+=accepted;
+    return s.mode!=='electric'||s.maxRegenBps!==0||row.edgeId!==s.edgeId||alloc.edgeId!==s.edgeId||b.loadFactorBps>s.maxLoadFactorBps||
+     runUs>BigInt(s.maxRunningS)*usPerSecond||!withinSpeed(s.distanceM,runUs,s.speedLimitKmh)||
+     exported+accepted>potential||potential*10000n>(brake+1n)*BigInt(b.policy.regenerationEfficiencyBps)||
+     potential>BigInt(b.policy.maximumRegenerativeElectricalPowerW)*runUs||exported>BigInt(alloc.gridPowerW)*runUs||
+     accepted>BigInt(alloc.storagePowerW)*runUs||stored>BigInt(b.policy.storageHeadroomJ)*usPerSecond;
+   }))fail('electric energy model does not cover the exact physical route and reception bounds');
+  }
+  const requirements=p.electric?boundElectricRequirements(p.electric,segments.map(s=>s.maxIdleS)):p.diesel?boundDieselRequirements(p.diesel,segments.map(s=>s.maxIdleS)):estimateEnergy(catalog,ref,segments.map(s=>energyInput(s,s.distanceM,s.maxRunningS,s.maxIdleS,s.maxLoadFactorBps,Math.max(...s.speedBands.map(b=>b.speedFactorBps)),'0'))).energy;
+  const body=freeze({schemaVersion:1 as const,...(p.timeBasis?{timeBasis:p.timeBasis}:{}),...(p.diesel?{diesel:p.diesel}:{}),...(p.electric?{electric:p.electric}:{}),tripId:p.tripId,trainId:p.trainId,calibrationId:p.calibrationId,catalog:ref,graphSha256:graph.graphSha256,requestSha256:await digest(q),routeSnapshotSha256:await digest(r),segments,requirements});
   return new TripEnergyPlan(catalog,body,await digest(body));
  }
  #checkHash(h:string){if(h!==this.#hash)fail('STALE_ENERGY_PLAN');}
@@ -732,12 +777,17 @@ export class TripEnergyPlan {
   const diesel=this.#body.diesel;
   if(diesel&&e.segments.some((x,i)=>x.requestedRegenWh!=='0'||x.loadFactorBps!==diesel.loadFactorBps||
     (x.distanceM>0&&(x.distanceM!==steps[i].distanceM||x.runningUs!==diesel.rows[i].runningUs))))fail('diesel evidence does not match the locked physical prefix');
-  const result=diesel?freeze({segments:[],energy:boundDieselRequirements(diesel,e.segments.map(x=>x.idleS),e.segments.filter(x=>x.distanceM>0).length)}):
+  const electric=this.#body.electric;
+  if(electric&&e.segments.some((x,i)=>x.requestedRegenWh!=='0'||x.loadFactorBps!==electric.loadFactorBps||
+    (x.distanceM>0&&(x.distanceM!==steps[i].distanceM||x.runningUs!==electric.rows[i].runningUs))))fail('electric evidence does not match the locked physical prefix');
+  const runningEdges=e.segments.filter(x=>x.distanceM>0).length;
+  const result=electric?freeze({segments:[],energy:boundElectricRequirements(electric,e.segments.map(x=>x.idleS),runningEdges)}):diesel?freeze({segments:[],energy:boundDieselRequirements(diesel,e.segments.map(x=>x.idleS),e.segments.filter(x=>x.distanceM>0).length)}):
     inputs.length?estimateEnergy(this.#catalog,this.#body.catalog,inputs):freeze({segments:[],energy:[]});
   const required=new Map(this.#body.requirements.map(a=>[a.unit,BigInt(a.quantity)]));
   for(const a of result.energy)if(BigInt(a.quantity)>(required.get(a.unit)??0n))fail('actual draw exceeds locked reserve');
   const outcome=e.segments.length?'consumed' as const:'released' as const;
-  return freeze({planSha256:this.#hash,evidenceSha256:await digest({planSha256:this.#hash,evidence:e}),outcome,actual:result.energy,segments:result.segments});
+  const recovery=electric?electric.rows.slice(0,runningEdges):null;
+  return freeze({planSha256:this.#hash,evidenceSha256:await digest({planSha256:this.#hash,evidence:e}),outcome,actual:result.energy,segments:result.segments,...(recovery?{electricRecovery:recovery}:{})});
  }
  #reservation(input:unknown){
   const node=getEnergyNode(input),r=lookupNodeMap(node,d=>d.reserveEvents,l=>l.reserveEvents,this.#body.tripId);

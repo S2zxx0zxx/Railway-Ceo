@@ -11,11 +11,11 @@ import { canonicalRequest, digest, freezeResult } from '../routing';
 import { validateRouteSnapshot, createTripQuote, validateTripQuote, type QuoteEnvelope } from '../quotes';
 import type { prepareMovement, MovementBook } from '../movement';
 import { createScheduler, type EventTransition, type SchedulerSnapshot } from '../scheduler';
-import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, isDemandWindowOpen, recurringPassengerCohort, materializePassengerCohorts, type DemandBook } from '../economy/demand';
+import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, isDemandWindowOpen, recurringPassengerCohort, recurringFreightCohort, materializeDemandCohorts, type DemandBook } from '../economy/demand';
 import { decodeDispatchPricing, selectDispatchPricing, validateDispatchPricing, type PricingClaim } from '../economy/fare-candidates';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeFreightLoad, freightPayloadLimitKg } from '../economy/freight-payload';
-import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, decodeDieselBsfcPolicy, prepareBoundDieselModel, boundDieselRequirements, type EnergyBook } from '../economy/energy';
+import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, decodeDieselBsfcPolicy, prepareBoundDieselModel, boundDieselRequirements, decodeContinuousElectricPolicy, prepareBoundElectricModel, boundElectricRequirements, type EnergyBook } from '../economy/energy';
 import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
@@ -59,6 +59,7 @@ const template:Decoder<DispatchTemplate>=(v,p='dispatch template')=>{
   return (hasPricing?(hasFreight?pricedVolumeTemplate:pricedTemplate):(hasFreight?volumeTemplate:fixedTemplate))(v,p);
 };
 const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:(v,p)=>integer(v,p,1,100000),maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
+const decodeRecurringFreight=object({schemaVersion:version1,anchorBucketIds:distinct(list(id,1,1000),x=>x)});
 const commerceServiceDefaults=object({intervalS:positive,repairThresholdBps:basisPoints,restoreToBps:basisPoints,scheduledCostMinor:minor,repairMinorPerBps:minor,scheduledDurationS:positive,repairBaseDurationS:positive,repairSecondsPerBps:integer,usefulLifeS:positive});
 const commercePolicyDecoder=object({allowBuyTrain:enumeration(['yes','no']),allowSellTrain:enumeration(['yes','no']),allowExpandYard:enumeration(['yes','no']),yardExpandCostMinor:minor,yardStepCapacity:positive,maxYardCapacity:positive,resaleRecoveryBps:basisPoints,serviceDefaults:commerceServiceDefaults});
 const procurementUnit=enumeration(['mL','Wh','g']);
@@ -118,8 +119,11 @@ const calibratedSegment=object({edgeId:id,maxLoadFactorBps:factor,gradeFactorBps
 
 const boundEnergyShape={templateId:id,calibrationId:id,segments:list(calibratedSegment,1,100000)};
 const legacyEnergyConfig=object(boundEnergyShape),dieselEnergyConfig=object({...boundEnergyShape,dieselBsfc:decodeDieselBsfcPolicy});
-const boundEnergyConfig=(v:unknown,p='bound energy policy'):ReturnType<typeof legacyEnergyConfig>&{dieselBsfc?:ReturnType<typeof decodeDieselBsfcPolicy>}=>
- Object.hasOwn(record(v,p),'dieselBsfc')?dieselEnergyConfig(v,p):legacyEnergyConfig(v,p);
+const electricEnergyConfig=object({...boundEnergyShape,electricMotion:decodeContinuousElectricPolicy});
+const boundEnergyConfig=(v:unknown,p='bound energy policy'):ReturnType<typeof legacyEnergyConfig>&{dieselBsfc?:ReturnType<typeof decodeDieselBsfcPolicy>;electricMotion?:ReturnType<typeof decodeContinuousElectricPolicy>}=>{
+ const r=record(v,p);
+ return Object.hasOwn(r,'dieselBsfc')?dieselEnergyConfig(v,p):Object.hasOwn(r,'electricMotion')?electricEnergyConfig(v,p):legacyEnergyConfig(v,p);
+};
 const actualSettlement=object({partialDelivery:enumeration(['reached-stations']),energyPlans:distinct(list(boundEnergyConfig,0,10000),x=>x.templateId)});
 const legacyLifecycle=object(lifecycleShape),extendedLifecycle=object({...lifecycleShape,actualSettlement});
 type Life=ReturnType<typeof legacyLifecycle>&{actualSettlement?:ReturnType<typeof actualSettlement>};
@@ -210,14 +214,21 @@ const trustedMarketEnergyPairs=new WeakMap<object,WeakSet<object>>();
  * multi-process/tab CAS, authentication and quote registry persistence are R39. */
 export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalog,movement:Movement,configInput:unknown,lifecycleInput?:unknown,fleetInput?:unknown,ipoEligibilityInput?:unknown){
   const ipoEligibilityPolicy=ipoEligibilityInput===undefined?undefined:decodeIpoEligibilityPolicy(ipoEligibilityInput);
-  const {progressionEvents,progressionRivals,commerce:rawCommerce,allowDynamicFares:rawDynamicFares,...baseConfig}=record(configInput,'dispatch configuration');
+  const {progressionEvents,progressionRivals,commerce:rawCommerce,allowDynamicFares:rawDynamicFares,recurringFreight:rawRecurringFreight,...baseConfig}=record(configInput,'dispatch configuration');
   const commerce=rawCommerce===undefined?null:commercePolicyDecoder(rawCommerce);
   const allowDynamicFares=rawDynamicFares===true;
+  const recurringFreight=rawRecurringFreight===undefined?null:decodeRecurringFreight(rawRecurringFreight);
+  recurringFreight?.anchorBucketIds.sort(cmp);
+  const freightAnchors=new Set(recurringFreight?.anchorBucketIds);
   if(rawDynamicFares!==undefined&&typeof rawDynamicFares!=='boolean')fail('invalid allowDynamicFares flag');
   const eventWindows=progressionEvents===undefined?null:decodeEventWindows(progressionEvents);
   if(eventWindows)for(const e of eventWindows)for(const stationId of e.stationIds)graph.station(stationId);
   const rivals=progressionRivals===undefined?null:decodeRivalPolicy(progressionRivals);
   const cfg=config(baseConfig),life=lifecycleInput===undefined?null:lifecycleConfig(lifecycleInput);
+  if(freightAnchors.size){
+    const validFreight=new Set(cfg.templates.flatMap(t=>t.claims.filter(c=>c.pricing.kind==='freight').map(c=>c.bucketId)));
+    if([...freightAnchors].some(k=>!validFreight.has(k)||k.startsWith('freight-cohort:')))fail('invalid recurring freight anchors');
+  }
   if(life){if(cfg.maxPending<2)fail('lifecycle requires queue capacity for boundary and command');life.templates.sort((a,b)=>cmp(a.templateId,b.templateId));life.crew.sort((a,b)=>cmp(a.trainId,b.trainId));for(const c of life.crew)c.employeeIds.sort(cmp);for(const t of life.templates){t.terminals.sort((a,b)=>a.stopIndex-b.stopIndex||cmp(a.activity,b.activity));t.refunds.sort((a,b)=>cmp(a.classId,b.classId));}freeze(life);}
   if(rivals)projectRivalRankings(rivals,cfg.governance.companyId,0,rivals.startSimS);
   const fleet=fleetInput===undefined?null:prepareFleet(graph,cfg.governance.companyId,fleetInput);
@@ -472,11 +483,16 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(diesel&&(!energyPolicy||diesel.policy.modelId!==ref.modelId||energyPolicy.segments.length!==energyInputs.length||
       energyInputs.some((e,i)=>e.mode!=='diesel'||e.idleS>energyPolicy.segments[i].maxIdleS||
         e.runningS>energyPolicy.segments[i].maxRunningS||e.runningUs!==diesel.rows[i].runningUs)))fail('incompatible bound diesel timing or traction policy');
-    const requirements=diesel?boundDieselRequirements(diesel,energyPolicy!.segments.map(s=>s.maxIdleS)):estimateEnergy(catalog,ref,energyInputs).energy;
+    const electric=energyPolicy?.electricMotion?prepareBoundElectricModel(energyPolicy.electricMotion,terminalPolicyMap!.get(t.id)?.loadFactorBps??fail('missing electric lifecycle policy'),movement.preciseWheelWork(m.id)):undefined;
+    if(electric&&(!energyPolicy||electric.policy.modelId!==ref.modelId||energyPolicy.segments.length!==energyInputs.length||
+      energyInputs.some((e,i)=>e.mode!=='electric'||e.idleS>energyPolicy.segments[i].maxIdleS||
+        e.runningS>energyPolicy.segments[i].maxRunningS||e.runningUs!==electric.rows[i].runningUs||
+        energyPolicy.segments[i].maxRegenBps!==0)))fail('incompatible bound electric timing or traction policy');
+    const requirements=electric?boundElectricRequirements(electric,energyPolicy!.segments.map(s=>s.maxIdleS)):diesel?boundDieselRequirements(diesel,energyPolicy!.segments.map(s=>s.maxIdleS)):estimateEnergy(catalog,ref,energyInputs).energy;
     if(t.freightLoad&&!t.claims.some(c=>c.pricing.kind==='freight'))fail('freight load requires configured freight claims');
     const cargoCapacityKg=t.freightLoad?freightPayloadLimitKg(model.cargoCapacityKg,t.freightLoad):model.cargoCapacityKg;
     const {request:_,route:__,...settings}=t;
-    return {settings,request:q,route:r,movement:m,reference:ref,capacitySeats:model.capacitySeats,cargoCapacityKg,segments,requirements,energyInputs,diesel};
+    return {settings,request:q,route:r,movement:m,reference:ref,capacitySeats:model.capacitySeats,cargoCapacityKg,segments,requirements,energyInputs,diesel,electric};
   }));
   const pricingClaims=(p:typeof plans[number],refunds:readonly {classId:string;minorPerPaid:string}[]=[]):PricingClaim[]=>p.settings.claims.map(c=>{
     const price=c.pricing;
@@ -646,7 +662,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     validateDispatchPricing(policy,priced);
     dynamicPricingClaims.set(p.settings.id,priced);
   }
-  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
+  const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(recurringFreight?{recurringFreight}:{}),...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
   const tripId=async(quoteId:string)=>'r34:trip:'+await digest({configurationSha256,quoteId});
   const accountingId=async(commandId:string)=>'r34:dispatch:'+await digest({configurationSha256,commandId});
   // Only internal scheduler states are deeply frozen. Reuse a successful
@@ -723,7 +739,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   async function boundEnergy(p:ReturnType<typeof plan>,tripId:string,trainId:string){
     const q=calibratedEnergyMap?.get(p.settings.id);if(!q)return null;
-    return TripEnergyPlan.prepare(catalog,graph,p.request,p.route,p.reference,{schemaVersion:1,tripId,trainId,calibrationId:q.calibrationId,segments:q.segments,...(p.diesel?{diesel:p.diesel}:{}),...(p.movement.phases.some(x=>x.runningUs!==undefined)?{timeBasis:'micros-v1'}:{})});
+    return TripEnergyPlan.prepare(catalog,graph,p.request,p.route,p.reference,{schemaVersion:1,tripId,trainId,calibrationId:q.calibrationId,segments:q.segments,...(p.diesel?{diesel:p.diesel}:{}),...(p.electric?{electric:p.electric}:{}),...(p.movement.phases.some(x=>x.runningUs!==undefined)?{timeBasis:'micros-v1'}:{})});
   }
   // Actual R33 phases, grouped by the existing R23 convention: dwell/turn
   // time belongs to the following edge. Safe cancellation only, no mid-edge
@@ -749,9 +765,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const crew=crewOf(s,trainId)??fail('missing dynamic crew assignment');
     return applyOperatingEvent(catalog,s.operations,{expectedRevision:s.operations.revision,event:{type:'assign-duty',tripId,trainId,atSimS:at,startSimS:at,endSimS:checkedAdd(at,p.movement.durationS),members:crew.employeeIds.map((employeeId,i)=>({employeeId,shiftId:tripId+':crew:'+i}))}});
   }
-  function passengerCohort(source:DemandBook,bucketId:string,at:number){
+  function demandCohort(source:DemandBook,bucketId:string,at:number){
     const row=findDemandBucket(source,bucketId);
     if(!row)return null;
+    if(freightAnchors.has(bucketId))return recurringFreightCohort(source,row,at);
     return allowDynamicFares&&isPrivateRecurringPassengerAnchor(graph.regionId,row.kind,row.bucket)
       ?recurringPassengerCohort(source,row,at):{row,existing:true as const};
   }
@@ -776,13 +793,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       !same(overrideFares.get(pricing.classId),pricing.policy));
     const missing:DemandBook['buckets'][number][]=[];
     const claims=t.claims.map(c=>{
-      if(c.pricing.kind!=='passenger')return c;
-      const found=passengerCohort(s.demand,c.bucketId,at);
+      const found=demandCohort(s.demand,c.bucketId,at);
       if(!found)return c;
       if(!found.existing)missing.push(found.row);
       return found.row.bucket.id===c.bucketId?c:{...c,bucketId:found.row.bucket.id};
     });
-    const source=materializePassengerCohorts(s.demand,missing);
+    const source=materializeDemandCohorts(s.demand,missing);
     const anchorFor=new Map(claims.map((c,i)=>[c.bucketId,t.claims[i].bucketId]));
     const reserve=(responsive?:ReadonlyMap<string,number>)=>{
       const requestedClaims=claims.flatMap(({pricing:_,...claim})=>{
@@ -1284,6 +1300,21 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(input!==null&&typeof input==='object'&&verifiedSnapshots.has(input))return input as Snapshot;
     const s=await scheduler.restore(input),b=s.state,idx=getIdx(b);
     if(verifiedSnapshots.has(s))return s;
+    if(freightAnchors.size){
+      for(const id of freightAnchors){
+        const anchor=findDemandBucket(b.demand,id);
+        if(!anchor||anchor.kind!=='freight'||anchor.bucket.intervalStartS!==0)fail('missing opening freight anchor');
+      }
+      for(const row of b.demand.buckets){
+        const bucketId=row.bucket.id;
+        if(!bucketId.startsWith('freight-cohort:'))continue;
+        const anchorId=bucketId.slice('freight-cohort:'.length,bucketId.lastIndexOf(':'));
+        const anchor=findDemandBucket(b.demand,anchorId);
+        if(!freightAnchors.has(anchorId)||!anchor||row.bucket.intervalStartS>s.simTimeS)return fail('untrusted freight cohort');
+        const expected=recurringFreightCohort(b.demand,anchor,row.bucket.intervalStartS);
+        if(!expected.existing||expected.row.bucket.id!==bucketId)fail('freight cohort identity mismatch');
+      }
+    }
     if(b.routes){await verifyLicensedRoutes(graph,catalog,b.routes);if(b.routes.policy.companyId!==cfg.governance.companyId||inspectLicensedRoutes(b.routes).simTimeS>s.simTimeS)fail('route registry company or clock mismatch');}
     await decodeAccountingBook(b.accounting,src(b));
     const a=await inspectAccountingBook(b.accounting,src(b)),energy=inspectEnergyBook(b.energy);
@@ -1616,7 +1647,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         if(!claimIds.length)return [];
         let available=0;
         for(const id of claimIds){
-          const row=passengerCohort(s.demand,id,current.simTimeS)?.row;
+          const row=demandCohort(s.demand,id,current.simTimeS)?.row;
           if(!row||row.kind!=='passenger')return [];
           if(isDemandWindowOpen(row.bucket,current.simTimeS))available=checkedAdd(available,row.bucket.available);
         }
@@ -1713,6 +1744,6 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return controller(s,offers,registry.retired);
     } finally { finishProfile(); }
   }
-  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{})},lifecycle:life,fleet:fleet?.config??null,...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy})}));
+  const workerRecipe=freeze(structuredClone({graph:graph.snapshot(),catalog:catalog.snapshot(),reviewedEvidence:catalog.reviewedEvidence(),movement:movement.workerRecipe,config:{...cfg,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(recurringFreight?{recurringFreight}:{})},lifecycle:life,fleet:fleet?.config??null,...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy})}));
   return Object.freeze({graph,catalog,workerRecipe,configurationSha256,companyId:cfg.governance.companyId,supportsLifecycle:life!==null,initialize,open,openPersisted,verify,events,decodeState,reduce});
 }

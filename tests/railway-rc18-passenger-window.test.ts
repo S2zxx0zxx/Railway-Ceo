@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { createDemandBook, findDemandBucket } from '../src/rail/economy/demand';
-import { findRevenueRecord } from '../src/rail/economy/revenue';
+import { calculateFare, findRevenueRecord } from '../src/rail/economy/revenue';
+import { prepareDispatch } from '../src/rail/dispatch';
+import { prepareMovement } from '../src/rail/movement';
+import { RailGraph } from '../src/rail/graph';
+import { RollingStockCatalog } from '../src/rail/catalog';
 import { createIndianPlayableScenario } from '../src/rail/guest/private-indian-scenarios';
 import { rebuildRailwayRuntime } from '../src/rail/offline/runtime';
 
 describe('RC-18 live passenger demand windows', () => {
-  it('lazily replenishes the legacy private cohort and binds its exact stock to quote, dispatch, and reopening',async()=>{
+  it.each([false,true])('replenishes a private cohort and locks stock across quote, dispatch and restart (pricing=%s)',async(dynamicPricing)=>{
     const seed=20261130;
     // Use the supported legacy capital profile so this idle fixture can remain
     // solvent until day 120. The normal starter-v2 opening cash is unchanged.
@@ -14,7 +18,25 @@ describe('RC-18 live passenger demand windows', () => {
       starterModelId:'rc-dp-01',difficulty:'easy',seed,
     });
     try {
-      const rt=await rebuildRailwayRuntime(sc.runtime.workerRecipe,sc.runtime.configurationSha256);
+      const expectedHigh=dynamicPricing?'590000':'0';
+      const r=sc.runtime.workerRecipe;
+      let rt=await rebuildRailwayRuntime(r,sc.runtime.configurationSha256);
+      if(dynamicPricing){
+        const m=r.movement,graph=new RailGraph(r.graph),catalog=await RollingStockCatalog.prepare(r.catalog,r.reviewedEvidence);
+        const movement=await prepareMovement(graph,catalog,m.infrastructure,m.plans,m.roster,m.limits);
+        const original=r.config.templates.find(t=>t.id===sc.starterTemplateId)!;
+        const resolved=movement.plans.find(p=>p.id===original.movementPlanId)!;
+        const claim=original.claims[0];
+        expect(original.claims).toHaveLength(1);
+        expect(claim.pricing.kind).toBe('passenger');
+        const prices=['490000',expectedHigh].map((baseMinor,i)=>({id:'tested-'+i,prices:[{bucketId:claim.bucketId,price:{kind:'passenger',
+          policy:{baseMinor,rateMinorPerKm:'0',discountBps:0,capMinor:baseMinor}}}]}));
+        const responsive={schemaVersion:1,provenance:'CALIBRATED_GAME',tripVariableCostMinor:'0',candidates:prices,
+         responses:[{bucketId:claim.bucketId,baseUnits:claim.requested,referenceUnitPriceMinor:'490000',floorUnitPriceMinor:'490000',ceilingUnitPriceMinor:expectedHigh,
+          referenceTimeS:resolved.durationS,fareElasticityBps:0,timeElasticityBps:0,serviceQualityBps:10000,seasonBps:10000,minRatioBps:5000,maxRatioBps:30000,marginalCostMinor:'0'}]};
+        const config={...r.config,templates:r.config.templates.map(t=>t.id===original.id?{...t,dynamicPricing:responsive}:t)};
+        rt=await prepareDispatch(graph,catalog,movement,config,r.lifecycle??undefined,r.fleet??undefined,r.ipoEligibilityPolicy);
+      }
       let auth=await rt.initialize(0,seed,sc.opening);
       const templateId=sc.starterTemplateId,trainId=sc.starterTrainId;
       const template=(await auth.inspectManagement()).templates.find(t=>t.id===templateId)!;
@@ -53,6 +75,12 @@ describe('RC-18 live passenger demand windows', () => {
       const cohort=findDemandBucket(saved.state.demand,id)!;
       expect(cohort.bucket).toMatchObject({total:anchor.bucket.total,intervalStartS:edge,intervalEndS:edge*2});
       expect(cohort.bucket.reserved).toBeGreaterThan(0);
+      if(dynamicPricing){
+        const locked=findRevenueRecord(saved.state.revenue,committed.receipt.tripId)?.terms.passengers[0]!;
+        expect(locked.bucketId).toBe(id);
+        expect(calculateFare({distanceM:template.route.distanceM,policy:locked.policy})).toBe(expectedHigh);
+        expect(quote.quote.quote.expectedRevenueMinor).toBe(String(BigInt(cohort.bucket.reserved)*BigInt(expectedHigh)));
+      }
       expect(cohort.bucket.available+cohort.bucket.reserved).toBe(cohort.bucket.total);
       expect(findDemandBucket(saved.state.demand,source.bucketId)).toEqual(anchor);
       const reopened=await rt.open(JSON.parse(JSON.stringify(saved)));
