@@ -9,6 +9,7 @@ const qa = stress || process.env.R47_QA === '1';
 const privatePlay = process.env.RAILWAY_PRIVATE_PLAY === '1';
 const buildId = process.env.R47_BUILD_ID ?? (privatePlay ? 'private-play-v5' : 'development');
 if (!/^[a-z0-9-]{1,48}$/.test(buildId)) throw Error('Invalid build ID');
+const privateSourceCommit = privatePlay ? (await import('./tools/private-play/private-bundle.mjs')).cleanSourceCommit(process.cwd()) : null;
 const candidate = process.env.RAILWAY_UNSIGNED_CANDIDATE === '1';
 if (candidate && (qa || privatePlay)) throw Error('C43 candidate cannot use QA or private-play');
 if (privatePlay && qa) throw Error('Private play cannot combine with QA harness');
@@ -39,6 +40,32 @@ async function walk(dir: string): Promise<string[]> {
   return result;
 }
 
+async function stagePrivateGeography(input:string,destination:string){
+  const source=resolve(input,'geography'),target=resolve(destination,'geography');
+  let bytes:Buffer;
+  try { bytes=await readFile(resolve(source,'index.json')); }
+  catch(error) { if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error; }
+  const index=JSON.parse(bytes.toString('utf8'));
+  if(bytes.length>48_000||index.schema!==1||index.credit!=='Made with Natural Earth'||!Array.isArray(index.tiles)||index.tiles.length!==100)throw Error('Invalid private geographic tile index');
+  const names=new Set<string>(['index.json']);
+  for(const tile of index.tiles){
+    if(!tile||typeof tile.id!=='string'||!/^\d{2,3}_-?\d{1,2}$/.test(tile.id))throw Error('Invalid private geographic tile name');
+    const name='tile-'+tile.id+'.json';
+    if(names.has(name))throw Error('Duplicate private geographic tile');
+    names.add(name);
+  }
+  const contents=await readdir(source,{withFileTypes:true});
+  if(contents.length!==names.size||contents.some(entry=>!entry.isFile()||!names.has(entry.name)))throw Error('Invalid private geographic tile inventory');
+  await mkdir(target,{recursive:true});
+  let total=0;
+  for(const name of names){
+    const data=await readFile(resolve(source,name));
+    total+=data.length;
+    if(data.length>196_608||total>2_000_000)throw Error('Private geographic tiles exceed size budget');
+    await writeFile(resolve(target,name),data);
+  }
+}
+
 function offline(): Plugin {
   return {
     name: 'railway-isolated-offline',
@@ -47,6 +74,10 @@ function offline(): Plugin {
     async closeBundle() {
       const { writeRailwayNotices } = await import('./scripts/railway-r51-notices.mjs');
       if (privatePlay) {
+        const { verifyLoadingAssets } = await import('./tools/private-play/loading-assets.mjs');
+        await verifyLoadingAssets(privateAssetsDir);
+        const {verifyStarterAssets}=await import('./tools/private-play/starter-assets.mjs');
+        await verifyStarterAssets(privateAssetsDir);
         const artSrc = resolve(privateAssetsDir, 'art');
         const brandSrc = resolve(privateAssetsDir, 'branding');
         const artDest = resolve(out, 'railway-art');
@@ -60,8 +91,9 @@ function offline(): Plugin {
           await copyFile(resolve(brandSrc, f), resolve(brandDest, f));
         }
         await copyFile(resolve(privateAssetsDir, 'art-manifest.json'), resolve(out, 'private-art-manifest.json'));
+        await stagePrivateGeography(privateAssetsDir,out);
         await writeRailwayNotices(out);
-        await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play' }));
+        await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play', sourceCommit: privateSourceCommit }));
         await writeFile(
           resolve(out, 'railway.webmanifest'),
           JSON.stringify({
@@ -164,6 +196,10 @@ function offline(): Plugin {
  if(known.has(u.href))e.respondWith(caches.open(CACHE).then(c=>c.match(r)).then(x=>x||Response.error()));
  });`;
       await writeFile(resolve(out, 'railway-sw.js'), source);
+      if (privatePlay) {
+        const { sealPrivateBundle } = await import('./tools/private-play/private-bundle.mjs');
+        await sealPrivateBundle(out, privateSourceCommit);
+      }
     },
   };
 }

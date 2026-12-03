@@ -1,0 +1,162 @@
+{
+  "schemaVersion": 3,
+  "policyId": "C02-CIVILIAN-RAIL-MIN-NECESSARY-V3",
+  "checkpointBasis": "3b8ef936f9527d059dfcc5779099686631b5234e",
+  "scope": "Private India-only local processing; conservative civilian railway operational graph extraction with fail-closed geometry, identity, conflict/deduplication, reference closure, and input hardening",
+  "precedence": "DENY_OVERRIDES_ALLOW",
+  "validation": {
+    "requireDictRecordObjects": true,
+    "requirePositiveIntObjectId": true,
+    "allowedObjectTypes": ["node", "way", "relation"],
+    "requireFiniteWgs84CoordinatesOnNodes": true,
+    "rejectOversizedIntegerCoordinatesWithoutOverflow": true,
+    "latRange": [-90.0, 90.0],
+    "lonRange": [-180.0, 180.0],
+    "requireCompleteNonExcludedReferences": true,
+    "requireResolvedReferenceContextOnDirectEvaluation": true
+  },
+  "duplicateAndConflictPolicy": {
+    "identicalAllowedRecords": "DEDUPLICATE_DETERMINISTICALLY_KEEP_ONE",
+    "conflictingAllowedRecords": "QUARANTINE_ALL_AND_PROPAGATE",
+    "anyExclusionWithAllowedInAnyOrder": "EXCLUSION_WINS_AND_QUARANTINE_ALL",
+    "recomputeRetainedGeometryAfterConflictResolution": true,
+    "enforceFinalReferenceClosure": true
+  },
+  "allowlist": {
+    "geometryNodes": {
+      "requireEmptyTags": true,
+      "retainOnlyWhenReferencedByFinalApprovedObject": true,
+      "stripAllTags": true
+    },
+    "trackWays": {
+      "requiredKey": "railway",
+      "allowedValues": ["rail", "narrow_gauge", "light_rail", "subway"],
+      "allowedServiceValues": ["main", "crossover", null],
+      "excludedServiceValues": ["spur", "siding", "yard"],
+      "allowedUsageValues": ["main", "branch", null],
+      "enforceAllowedUsageValues": true,
+      "minNodeRefs": 2,
+      "minDistinctNodeRefs": 2,
+      "retainedTags": [
+        "railway",
+        "name",
+        "ref",
+        "usage",
+        "gauge",
+        "electrified",
+        "voltage",
+        "frequency",
+        "tracks",
+        "bridge",
+        "tunnel",
+        "layer",
+        "oneway"
+      ],
+      "normalizeMissingToUnknown": ["usage", "gauge", "electrified"]
+    },
+    "stationsAndHalts": {
+      "allowedObjectTypes": ["node", "way"],
+      "matchRules": [
+        {"key": "railway", "allowedValues": ["station", "halt"]},
+        {"key": "public_transport", "allowedValues": ["station"], "requires": {"train": "yes"}}
+      ],
+      "minWayNodeRefs": 2,
+      "preserveNodeCoordinates": true,
+      "preserveWayNodeRefs": true,
+      "retainedTags": [
+        "railway",
+        "name",
+        "ref",
+        "uic_ref",
+        "operator",
+        "network",
+        "public_transport",
+        "train"
+      ],
+      "requireNonEmptyName": true
+    },
+    "relations": {
+      "matchRules": [
+        {"type": "route", "key": "route", "allowedValues": ["train", "railway", "light_rail", "subway"]},
+        {"type": "public_transport", "key": "public_transport", "allowedValues": ["stop_area"], "requires": {"train": "yes"}}
+      ],
+      "minMembers": 1,
+      "allowedMemberTypes": ["node", "way"],
+      "disallowNestedRelationMembers": true,
+      "requireAllMembersResolvedAndApproved": true,
+      "neverAllowMemberToOverrideExclusion": true,
+      "retainedTags": [
+        "type",
+        "route",
+        "public_transport",
+        "train",
+        "name",
+        "ref",
+        "operator",
+        "network",
+        "uic_ref"
+      ]
+    }
+  },
+  "exclusions": {
+    "politicalAndAdministrativeBoundaries": {
+      "denyKeys": ["boundary", "admin_level", "border_type", "maritime", "disputed_by"],
+      "denyPlaceValues": ["country", "state", "province", "region", "district", "county"]
+    },
+    "unrelatedInfrastructureKeys": [
+      "highway",
+      "aeroway",
+      "power",
+      "pipeline",
+      "telecom",
+      "waterway",
+      "natural",
+      "man_made",
+      "building",
+      "landuse",
+      "amenity",
+      "shop",
+      "tourism",
+      "leisure"
+    ],
+    "restrictedAccessAndUsage": {
+      "denyAccessValues": ["private", "no", "restricted", "military", "permit", "customers", "delivery"],
+      "denyUsageValues": ["military", "industrial", "test", "tourism"],
+      "denyOperatorTypes": ["military", "defense", "defence", "private_plant"],
+      "operatorTagInterpretation": "Inspect both 'operator:type' (normalized lower/underscore) and 'operator' against denyOperatorTypes; deny any matching record and never retain 'operator:type' in outputs."
+    },
+    "sensitiveCategoryTagsAndKeywords": {
+      "denyKeys": ["military", "nuclear", "weapon", "defense", "defence", "border_control", "hazard"],
+      "denyKeywordPatterns": [
+        "military", "defence", "defense", "cantonment", "airforce", "air force", "airbase", "air base",
+        "naval", "navy", "army", "ordnance", "ammunition", "explosive", "magazine", "missile", "silo",
+        "radar", "aerostat", "bunker", "strategic force", "intelligence bureau", "cabinet secretariat",
+        "research & analysis", "nscs", "space centre", "space port", "nuclear", "atomic", "uranium",
+        "heavy water", "plutonium", "thorium", "bsl-3", "bsl-4", "biosafety", "oil depot", "bulk depot",
+        "lpg", "lng", "tank farm", "refinery", "oil terminal", "gas terminal", "fuel terminal",
+        "lng terminal", "lpg terminal", "petroleum terminal", "border fence", "international boundary",
+        "line of control", "line of actual control", "restricted"
+      ]
+    },
+    "territoryAndProvenance": {
+      "denyBorderZoneTagKeys": ["border", "frontier", "lac", "loc", "ib_buffer"],
+      "requireValidGeometryReferences": true,
+      "neverAllowReferenceToOverrideExclusion": true
+    }
+  },
+  "reportingAndPrivacyRules": {
+    "recordAggregateReasonCountsOnly": true,
+    "neverExportExcludedIds": true,
+    "neverExportExcludedCoordinates": true,
+    "neverExportExcludedNamesOrTags": true,
+    "neverCreateSensitiveLocationInventory": true
+  },
+  "odblAndSeparation": {
+    "sourceLicense": "ODbL-1.0",
+    "treatDerivedRailDatasetAsOdbLDerivative": true,
+    "preserveAttributionNotice": true,
+    "attributionText": "Map data (c) OpenStreetMap contributors, available under the Open Database License (ODbL 1.0).",
+    "separateFromIndependentGameCodeAndEconomyData": true,
+    "releaseAllowed": false
+  }
+}

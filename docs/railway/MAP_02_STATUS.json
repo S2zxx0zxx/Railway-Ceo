@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "task": "MAP-02",
+  "status": "SYNTHETIC_VERIFIED_ACTUAL_ATTRIBUTE_AUDIT_VERIFIED_SPATIAL_BLOCKED",
+  "base": "a26548969b3e3b7f1c3056099926ae3a137942b9",
+  "sourceRegistry": "docs/railway/INDIA_RAIL_SOURCE_REGISTRY.json",
+  "priorAcceptance": "docs/railway/MAP_01_ACCEPTANCE.json",
+  "synthetic": {
+    "module": "tools/railway/india_rail_screening_contract.py",
+    "tests": "tools/railway/test_india_rail_screening_contract.py",
+    "verification": "PASS",
+    "fixtureLimit": 10000,
+    "realInputSupported": false,
+    "verifiedSourceCommit": "5f04c394011c00dcfcd74ec5a49082779e41b5f6",
+    "ci": {
+      "runId": 46625148876,
+      "jobId": 142564789419,
+      "screeningTestsPassed": 20,
+      "intakeTestsPassed": 4,
+      "viewportTestsPassed": 6,
+      "regressionFilesPassed": 75,
+      "regressionTestsPassed": 1693,
+      "coreTypecheck": "PASS",
+      "privateTypecheck": "PASS",
+      "webBuild": "PASS"
+    }
+  },
+  "actual": {
+    "started": false,
+    "outputCreated": false,
+    "realDataBuildAllowed": false,
+    "releaseAllowed": false,
+    "blockers": [
+      "review applicable spatial accuracy and processing-location conditions; owner preference revised, legal eligibility not certified",
+      "reviewed civilian territory and negative-attribute screening",
+      "authoritative connectivity references absent from export",
+      "actual spatial extraction and private graph output not produced"
+    ],
+    "evidenceReview": {
+      "date": "2026-12-01",
+      "result": "NO_NEW_APPROVED_LOCAL_PROCESSING_EVIDENCE_FOUND",
+      "policyRealPbfProcessingAllowed": false,
+      "scopeTerritory": "NOT_VALIDATED",
+      "actualNegativeAttributeScreening": "NOT_EXECUTED",
+      "priorPreflight": "Historical technical preflight is not authorization for real extraction or the new national source.",
+      "ownerDevelopmentAuthorization": "OWNER_EXPLICITLY_AUTHORIZED_NEW_PUBLIC_OSM_SOURCE_AND_REQUESTED_REVISION_OF_LOCAL_PC_PREFERENCE",
+      "scope": "Non-spatial source audit performed. Does not establish accurate territorial or restricted-attribute screening or spatial processing jurisdiction."
+    },
+    "attributeAudit": {
+      "state": "PASS",
+      "evidence": "docs/railway/MAP_02_03_ATTRIBUTE_AUDIT.json",
+      "processedRows": 108373,
+      "duplicateProjections": 3340,
+      "railCandidates": 96030,
+      "stationCandidates": 9003,
+      "localTestsPassed": 8,
+      "ci": {
+        "runId": 46627678576,
+        "conclusion": "success",
+        "focusedTestsPassed": 8
+      }
+    }
+  },
+  "next": {
+    "id": "MAP-03",
+    "status": "PARTIAL_REFERENCE_BACKED_IMPLEMENTATION_ADDED",
+    "module": "tools/railway/india_rail_reviewed_stations.py",
+    "tests": "tools/railway/test_india_rail_reviewed_stations.py",
+    "testCount": 16,
+    "ci": "PENDING",
+    "actualVerifiedAnchors": 0,
+    "actualNormalizedStations": 0,
+    "sourceRequirement": "Same-snapshot authoritative node/way membership and individually reviewed station links/groups. Supplied export does not carry them.",
+    "scopeRequirement": "Document spatial accuracy and eligible processing environment; no owner approval or certification inferred."
+  },
+  "otherOpenGates": {
+    "releaseDependencyAudit": {
+      "runId": 46627678663,
+      "conclusion": "failure"
+    },
+    "C40": "not closed",
+    "lifetimePersistence": "not closed",
+    "androidGuest": {
+      "runId": 46627678562,
+      "conclusion": "failure"
+    },
+    "qaArtifacts": {
+      "runId": 46627678435,
+      "conclusion": "failure"
+    }
+  }
+}

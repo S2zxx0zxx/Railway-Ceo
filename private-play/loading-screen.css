@@ -1,0 +1,30 @@
+/* UI-02: artwork is static; only actual progress transforms the fill. */
+#game-loader[hidden], #loading-error[hidden] { display: none; }
+#game-loader { position: fixed; inset: 0; z-index: 2147483646; overflow: hidden; background: #f4ddbb; color: #172b42; font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; isolation: isolate; }
+.loading-scene { position: absolute; z-index: -1; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: center center; }
+#game-loader::before { content: ""; position: absolute; inset: 0 0 auto; height: max(4.4%, env(safe-area-inset-top)); background: #17243d; }
+.loading-content { box-sizing: border-box; width: min(100%, 650px); margin: 0 auto; padding: max(7.3vh, calc(env(safe-area-inset-top) + 16px)) clamp(20px, 6vw, 40px) 12px; text-align: center; }
+.loading-brand { display: flex; align-items: center; justify-content: center; gap: clamp(8px, 2vw, 18px); margin-bottom: clamp(20px, 3vh, 36px); }
+.loading-title { display: flex; flex-direction: column; align-items: center; line-height: .88; min-width: 0; }
+.loading-title span { color: #9a5721; font-size: clamp(22px, 6vw, 42px); font-weight: 900; letter-spacing: .15em; padding-left: .15em; }
+.loading-title strong { font-size: clamp(64px, 17vw, 116px); font-weight: 950; letter-spacing: .015em; color: #172b42; margin-top: .08em; }
+.loading-emblem { width: clamp(84px, 24vw, 172px); height: auto; object-fit: contain; flex-shrink: 0; }
+.loading-label { font-size: clamp(17px, 4.3vw, 29px); font-weight: 800; line-height: 1.2; margin: 0 0 clamp(16px, 2.5vh, 27px); font-variant-numeric: tabular-nums; }
+.loading-progress { position: relative; height: clamp(22px, 6vw, 36px); margin: 0 1%; }
+.loading-track { position: absolute; left: 0; right: 0; top: 50%; transform: translateY(-50%); height: 46%; border-radius: 999px; background: #fffdf5; overflow: hidden; }
+#loading-fill { height: 100%; width: 100%; background: #253e57; transform: scaleX(0); transform-origin: left center; transition: transform 180ms ease-out; border-radius: inherit; }
+.loading-stations { position: absolute; inset: 0; display: flex; justify-content: space-between; align-items: center; }
+.loading-stations i { box-sizing: border-box; width: clamp(21px, 5.4vw, 33px); aspect-ratio: 1; background: #fffdf5; border: clamp(3px, .85vw, 5px) solid #253e57; border-radius: 50%; }
+.loading-stations i[data-complete] { background: #253e57; box-shadow: inset 0 0 0 2px #fffdf5; }
+.loading-tip { margin: clamp(20px, 4.2vh, 44px) auto 0; max-width: 32em; font-size: clamp(14px, 3.6vw, 23px); line-height: 1.55; color: #24292f; font-weight: 500; text-wrap: balance; }
+.loading-stage { margin: 10px auto 0; font-size: clamp(10px, 2.7vw, 15px); font-weight: 600; color: #34475b; }
+.loading-error { margin: 12px auto 0; padding: 12px; background: #fff9eb; border: 1px solid #b85a38; border-radius: 8px; max-width: 32em; }
+.loading-error p { margin: 0 0 10px; font-size: 14px; }
+.loading-error button { padding: 8px 18px; background: #253e57; color: white; border: 0; border-radius: 5px; font: inherit; }
+@media (prefers-reduced-motion: reduce) { #loading-fill { transition: none; } }
+@media (orientation: landscape) and (max-height: 500px) {
+ #game-loader { overflow: auto; } .loading-scene { object-position: center 62%; }
+ .loading-content { width: min(62%, 500px); margin-left: 1vw; padding: 22px 18px 14px; background: #fff4dcdd; border-radius: 0 0 12px 12px; }
+ .loading-brand { margin-bottom: 8px; } .loading-title span { font-size: 18px; } .loading-title strong { font-size: 50px; } .loading-emblem { width: 75px; }
+ .loading-label { margin-bottom: 9px; font-size: 15px; } .loading-progress { height: 22px; } .loading-stations i { width: 21px; } .loading-tip { margin-top: 12px; font-size: 13px; } .loading-stage { margin-top: 5px; }
+}

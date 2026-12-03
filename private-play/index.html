@@ -7,12 +7,52 @@
       content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self'; connect-src 'self'; worker-src 'self' blob:; manifest-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'; media-src 'self' blob:"
     />
     <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-    <meta name="theme-color" content="#17263b" />
+    <meta name="theme-color" content="#000000" />
+    <style>
+      #studio-intro { position: fixed; inset: 0; z-index: 2147483647; display: grid; place-items: center; background: #000; color: #fff; }
+      .studio-wordmark { position: relative; width: min(66vw, 620px); }
+      #studio-intro img { display: block; width: 100%; height: auto; }
+      .studio-mark { clip-path: inset(0 0 30% 0); }
+      .studio-labs { position: absolute; inset: 0; clip-path: inset(73% 0 0 0); transform-origin: 86% 90%; }
+      @media (prefers-reduced-motion: no-preference) {
+        #studio-intro[data-animate] .studio-labs { animation: studio-labs-in 620ms 90ms both; }
+      }
+      @keyframes studio-labs-in {
+        0% { opacity: 0; transform: translateY(8px) scale(.94); }
+        58% { opacity: 1; transform: translateY(-4px) scale(1.04); }
+        80% { transform: translateY(1px) scale(.99); }
+        100% { opacity: 1; transform: none; }
+      }
+    </style>
+    <link rel="stylesheet" href="./loading-screen.css" />
     <link rel="manifest" href="./railway.webmanifest" />
     <title>Railway CEO V5</title>
   </head>
-  <body style="margin:0;background:#17263b;color:#f4f1e8">
-    <div id="root"></div>
-    <script type="module" src="./main.tsx"></script>
+  <body style="margin:0;background:#000;color:#f4f1e8">
+    <div id="studio-intro" role="status" aria-label="SATZZXZXX LABS">
+      <div class="studio-wordmark">
+        <img class="studio-mark" src="./studio-wordmark.webp" width="500" height="109" alt="" fetchpriority="high" decoding="sync" />
+        <img class="studio-labs" src="./studio-wordmark.webp" width="500" height="109" alt="" decoding="sync" />
+      </div>
+    </div>
+    <section id="game-loader" hidden aria-label="Railway CEO loading screen">
+      <img class="loading-scene" data-src="./branding/loading-scene.webp" alt="" width="600" height="1066" />
+      <div class="loading-content">
+        <header class="loading-brand" aria-label="Railway CEO">
+          <div class="loading-title"><span>RAILWAY</span><strong>CEO</strong></div>
+          <img class="loading-emblem" data-src="./branding/loading-emblem.webp" alt="" width="192" height="154" />
+        </header>
+        <p id="loading-label" class="loading-label" aria-live="polite">LOADING GAME 0%</p>
+        <div id="loading-progress" class="loading-progress" role="progressbar" aria-label="Game initialization milestones" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="loading-track"><div id="loading-fill"></div></div>
+          <div class="loading-stations" aria-hidden="true"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+        </div>
+        <p class="loading-tip">Did you know? Electric trains require electrified tracks. Check your route before dispatching a train.</p>
+        <p id="loading-stage" class="loading-stage">Preparing local game files</p>
+        <div id="loading-error" class="loading-error" role="alert" hidden><p>Railway CEO could not finish loading. Your existing save has not been reset.</p><button id="loading-retry" type="button">Retry</button></div>
+      </div>
+    </section>
+    <div id="root" inert></div>
+    <script type="module" src="./studio-startup.mjs"></script>
   </body>
 </html>

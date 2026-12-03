@@ -1,0 +1,59 @@
+name: MAP-07 synthetic MapLibre browser QA
+on:
+  pull_request:
+    paths:
+      - 'src/rail/map/**'
+      - 'src/ui/railway/BasemapPresetSelector.tsx'
+      - 'src/ui/railway/InstalledBasemapView.tsx'
+      - 'tools/qa/map07/**'
+      - 'tools/railway/run_map06_planetiler_fixture.py'
+      - '.github/workflows/map-07-browser.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: |
+          echo "C04_RENDERER_PKG=$RUNNER_TEMP/map07-renderer" >> "$GITHUB_ENV"
+          echo "MAP07_OUT=$RUNNER_TEMP/map07-output" >> "$GITHUB_ENV"
+      - run: npm ci --no-audit --no-fund
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y osmium-tool
+          curl --fail --location --retry 2 --max-time 180 -o "$RUNNER_TEMP/planetiler.jar" https://github.com/onthegomap/planetiler/releases/download/v0.10.2/planetiler.jar
+          echo 'f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d  '"$RUNNER_TEMP/planetiler.jar" | sha256sum -c -
+          mkdir -p "$MAP07_OUT"
+          python tools/railway/run_map06_planetiler_fixture.py --jar "$RUNNER_TEMP/planetiler.jar" --export-dir "$MAP07_OUT" --geographic-context | tee "$MAP07_OUT/planetiler-report.jsonl"
+      - run: |
+          mkdir -p "$C04_RENDERER_PKG"
+          npm install --prefix "$C04_RENDERER_PKG" --no-audit --no-fund --save-exact maplibre-gl@6.18.0 pmtiles@4.5.0 @fontsource/inter@5.1.1 pbf@5.0.0 @mapbox/tiny-sdf@2.0.7 playwright@1.56.1
+          cp "$C04_RENDERER_PKG/package-lock.json" "$MAP07_OUT/qa-package-lock.json"
+          npx playwright install --with-deps chromium
+          export RAILWAY_BROWSER_EXE="$(node --input-type=module -e "import {chromium} from 'playwright';console.log(chromium.executablePath())")"
+          node verification/railway/c04-fix-01/c04_asset_generator.mjs
+          cp "$C04_RENDERER_PKG/package-lock.json" "$MAP07_OUT/qa-package-lock.json"
+          node tools/qa/map07/browser.mjs
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map07-synthetic-browser-evidence
+          path: |
+            ${{ runner.temp }}/map07-output/*.json
+            ${{ runner.temp }}/map07-output/*.jsonl
+            ${{ runner.temp }}/map07-output/*.png
+            ${{ runner.temp }}/map07-output/fixture.pmtiles
+            ${{ runner.temp }}/map07-output/licenses/
+            ${{ runner.temp }}/map07-output/assets/
+            ${{ runner.temp }}/map07-output/app.js
+            ${{ runner.temp }}/map07-output/worker.js

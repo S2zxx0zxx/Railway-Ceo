@@ -4,6 +4,7 @@ import {boundedResearchGraph,projectMapTrain,type Management} from '../../rail/m
 import {RoutingPreviewAdapter} from '../../rail/routing/preview-adapter';
 import {canonicalRequest} from '../../rail/routing';
 import {createRoutingClient} from '../../worker/rail-routing-bridge';
+import {InstalledBasemapView,type InstalledMapConfiguration} from './InstalledBasemapView';
 import './map.css';
 type Preview=Awaited<ReturnType<RoutingPreviewAdapter['preview']>>;
 type Camera={x:number;y:number;zoom:number};
@@ -11,8 +12,8 @@ const initial={x:500,y:300,zoom:1};
 const clamp=(c:Camera):Camera=>({x:Math.max(0,Math.min(1000,c.x)),y:Math.max(0,Math.min(600,c.y)),zoom:Math.max(1,Math.min(12,c.zoom))});
 const err=(e:unknown)=>e instanceof Error?e.message:String(e);
 const formatMoney=(v:string)=>{const n=BigInt(v),a=n<0n?-n:n;return (n<0n?'-':'')+(a/100n).toLocaleString('en-IN')+'.'+(a%100n).toString().padStart(2,'0');};
-type Props={session:GuestSession;revision:number;pending:boolean;onExit:()=>void;isPrivatePlay?:boolean;onNavigate?:(tab:'fleet'|'finance'|'progression')=>void;onTimeStep?:(simSeconds:number)=>Promise<void>};
-export function RailwayMapScreen({session,revision,pending,onExit,isPrivatePlay=false,onNavigate,onTimeStep}:Props){
+type Props={installedMap?:InstalledMapConfiguration;session:GuestSession;revision:number;pending:boolean;onExit:()=>void;isPrivatePlay?:boolean;onNavigate?:(tab:'fleet'|'finance'|'progression')=>void;onTimeStep?:(simSeconds:number)=>Promise<void>};
+export function RailwayMapScreen({session,revision,pending,onExit,isPrivatePlay=false,onNavigate,onTimeStep,installedMap}:Props){
  const source=session.mapSource;
  const [data,setData]=useState<Management>(),[curRevision,setCurRevision]=useState(revision),[curTag,setCurTag]=useState(''),[error,setError]=useState(''),[notice,setNotice]=useState(''),[reload,setReload]=useState(0);
  const [selected,setSelected]=useState(''),[follow,setFollow]=useState(false),[camera,setCamera]=useState<Camera>(initial);
@@ -166,6 +167,7 @@ export function RailwayMapScreen({session,revision,pending,onExit,isPrivatePlay=
  {isPrivatePlay&&row&&matchedTemplate&&<button className="rf-primary" type="button" disabled={actionBusy} onClick={()=>void quickLicenseAndAssign()}>License & assign {matchedTemplate.stations[0].name.split(' ')[0]}→{matchedTemplate.stations[matchedTemplate.stations.length-1].name.split(' ')[0]}</button>}
  </div>{working&&<p role="status">Searching route alternatives…</p>}{routeError&&<p role="alert">{routeError}</p>}
  {preview&&<div aria-label="Route alternatives results"><p>{preview.complete?'Search complete':'Search incomplete'} · {preview.routes.length} feasible paths</p>{preview.routes.map((r,i)=><button key={i} aria-pressed={choice===i} onClick={()=>setChoice(i)}>Path {i+1} · {(r.route.distanceM/1000).toFixed(0)} km · {Math.round(r.route.expectedDurationS/60)} min</button>)}</div>}</section>
+ {installedMap&&source&&installedMap.graph.graphSha256===source.graph.graphSha256&&installedMap.graph.regionId===source.graph.regionId&&<InstalledBasemapView configuration={installedMap} management={data} catalog={source.catalog} preview={route} selected={selected} following={follow} stationId={to||from} tracks={tracks} stations={stations} trains={trains} onTrain={chooseTrain} onStation={onStationClick}/>}
  <section className="rf-card"><h2>Offline regions</h2><p>{isPrivatePlay?'Provisional Indian broad-gauge corridor graph loaded offline (22 hubs, 32 corridors). Real Survey of India tiles deferred pending C01-C08 regional approval.':source?'Synthetic QA graph in memory; no real region installed.':'No approved graph installed.'}</p><button disabled>Install region</button><button disabled>Remove region</button><p>Region package, rights, Survey of India approval and runtime C05 storage adoption are pending. No external tiles requested.</p></section>
  </main>;
 }

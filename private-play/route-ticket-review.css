@@ -1,0 +1,30 @@
+.rc-ticket-review{position:absolute;z-index:9;inset:max(10.7vh,env(safe-area-inset-top)) max(8px,3vw) max(8px,env(safe-area-inset-bottom));margin:auto;max-width:38rem;display:flex;flex-direction:column;overflow:hidden;background:#f2f5fa;color:#192044;border:3px solid #171c4b;border-radius:10px;box-shadow:0 .6rem 1.8rem #141e3a55}
+.rc-ticket-header{display:grid;grid-template-columns:44px 1fr 44px;align-items:center;background:#171c4b;color:#fff;text-align:center;min-height:44px}
+.rc-ticket-header h2{margin:0;font-size:1.05rem;letter-spacing:.05em}
+.rc-ticket-header button{display:grid;place-items:center;background:none;border:0;color:inherit;min-height:44px}
+.rc-ticket-scroll{overflow:auto;overscroll-behavior:contain;padding:10px;display:grid;align-content:start;gap:9px}
+.rc-ticket-box{background:white;border:1px solid #c8d4e4;border-radius:6px;overflow:hidden;padding:8px;min-width:0}
+.rc-ticket-box h3{background:#33578a;color:white;margin:-8px -8px 8px;padding:7px 8px;font-size:.86rem;letter-spacing:.05em}
+.rc-ticket-box p{margin:5px 0;overflow-wrap:anywhere}
+.rc-ticket-identity{display:grid;grid-template-columns:1fr auto;gap:8px;align-items:end}
+.rc-ticket-identity label,.rc-ticket-fares label{display:grid;min-width:0;gap:3px}
+.rc-ticket-identity input,.rc-ticket-fares input{font:inherit;color:inherit;border:1px solid #abbad2;border-radius:5px;padding:7px;background:white;width:100%;min-height:38px}
+.rc-ticket-identity input[type=color]{width:44px;padding:3px}
+.rc-ticket-path{display:flex;gap:5px;align-items:start;flex-wrap:wrap;list-style:none;padding:6px 0;margin:5px 0;border-top:3px solid var(--rc-line,#a447af)}
+.rc-ticket-path li:not(:last-child)::after{content:' ›';color:#536790}
+.rc-ticket-values{margin:4px 0;display:grid}
+.rc-ticket-values>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;border-bottom:1px solid #e7edf6;padding:5px 1px}
+.rc-ticket-values dt,.rc-ticket-values dd{overflow-wrap:anywhere}
+.rc-ticket-values dd{margin:0;text-align:right;font-weight:650}
+.rc-ticket-fares{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:0 0 8px;padding:7px;border:1px solid #cad6e8;border-radius:5px}
+.rc-ticket-fares legend{font-weight:700}
+.rc-ticket-fares label span{font-size:.78rem}
+.rc-ticket-fares output{grid-column:1/-1;padding-top:3px;font-weight:650}
+.rc-ticket-footer{border-top:1px solid #c1cce0;padding:8px;background:white}
+.rc-ticket-footer button,.rc-ticket-secondary{font:inherit;font-weight:700;min-height:42px;border:0;border-radius:5px;background:#207845;color:white;padding:6px 12px}
+.rc-ticket-footer button{width:100%}
+.rc-ticket-secondary{background:#295d94;min-height:36px}
+.rc-ticket-warning{color:#77420f}
+.rc-ticket-loading{font-size:.8rem}
+@media(prefers-reduced-motion:no-preference){.rc-ticket-review{animation:rc-ticket-appear .18s ease-out both}@keyframes rc-ticket-appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}}
+@media(max-width:350px){.rc-ticket-scroll{padding:6px}.rc-ticket-box{padding:6px}.rc-ticket-box h3{margin:-6px -6px 6px}}

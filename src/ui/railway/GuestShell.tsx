@@ -1,8 +1,9 @@
-import {useEffect,useRef,useState,type ComponentType,type ReactNode} from 'react';
+import {useEffect,useRef,useState,type ComponentType} from 'react';
 import {Capacitor} from '@capacitor/core';
 import {App as NativeApp} from '@capacitor/app';
 import {exportRailwayRecovery} from '../../rail/guest/recovery-export';
 import {InstalledRegionsPanel,type RegionHost} from './InstalledRegionsPanel';
+import type {InstalledMapConfiguration} from './InstalledBasemapView';
 import type {RailGraph} from '../../rail/graph';
 import type {ApprovedGuestInfo} from '../../rail/guest/release';
 import type {GuestSession} from '../../rail/guest';
@@ -16,9 +17,9 @@ import {OPTIONAL_SERVICES,OPTIONAL_SERVICE_REASON,LOCAL_PRIVACY_DISCLOSURE} from
 import {readRecoveryFile,encodeRecoveryFile} from '../../rail/persistence/import';
 type View=Awaited<ReturnType<GuestSession['store']['open']>>;
 type Tab='home'|'fleet'|'finance'|'progression'|'map';
-type MapProps={session:GuestSession;revision:number;pending:boolean;onExit:()=>void;isPrivatePlay?:boolean;onNavigate?:(tab:'fleet'|'finance'|'progression')=>void;onTimeStep?:(simSeconds:number)=>Promise<void>};
-export function RailwayGuestShell({session,qa=false,privatePlay=false,updateReady=false,offlineReady=false,mapComponent:MapComponent,approvedInfo,regionControls,heroImageUrl,privateSetupPanel,onPreparePrivateStart}:{session?:GuestSession;approvedInfo?:ApprovedGuestInfo;regionControls?:{host:RegionHost;graph:RailGraph};qa?:boolean;privatePlay?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>;heroImageUrl?:string;privateSetupPanel?:ReactNode;onPreparePrivateStart?:()=>Promise<GuestSession>}){
- const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>('loading'),[view,setView]=useState<View>(),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
+type MapProps={installedMap?:InstalledMapConfiguration;session:GuestSession;revision:number;pending:boolean;onExit:()=>void;isPrivatePlay?:boolean;onNavigate?:(tab:'fleet'|'finance'|'progression')=>void;onTimeStep?:(simSeconds:number)=>Promise<void>};
+export function RailwayGuestShell({session,qa=false,privatePlay=false,updateReady=false,offlineReady=false,mapComponent:MapComponent,approvedInfo,regionControls,initialPrivateView}:{session?:GuestSession;approvedInfo?:ApprovedGuestInfo;regionControls?:{host:RegionHost;graph:RailGraph;libraries?:InstalledMapConfiguration['libraries']};qa?:boolean;privatePlay?:boolean;updateReady?:boolean;offlineReady?:boolean;mapComponent?:ComponentType<MapProps>;initialPrivateView?:View}){
+ const [status,setStatus]=useState<'loading'|'absent'|'present'|'incomplete'|'unconfigured'>(initialPrivateView?'present':'loading'),[view,setView]=useState<View|undefined>(initialPrivateView),[tab,setTab]=useState<Tab>('home'),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const [onboardingConfirmed,setOnboardingConfirmed]=useState(false),[confirmReset,setConfirmReset]=useState(false);
  const [licenses,setLicenses]=useState(''),[licenseError,setLicenseError]=useState('');
  const ffOffsetMs=useRef(0);
@@ -29,10 +30,11 @@ export function RailwayGuestShell({session,qa=false,privatePlay=false,updateRead
  const acceptView=(v:View)=>setView(old=>!old||v.revision>=old.revision?v:old);
  const report=(e:unknown)=>setError(e instanceof Error?e.message:String(e));
  useEffect(()=>{let live=true;if(!session){setStatus('unconfigured');return;}
+  if(privatePlay&&initialPrivateView){setStatus('present');return;}
   setStatus('loading');
   session.store.presence().then(s=>{if(live)setStatus(s);},e=>{if(live){setStatus('incomplete');report(e);}});
   return()=>{live=false;};
- },[session]);
+ },[session,privatePlay,initialPrivateView]);
  const entered=!!view;
  useEffect(()=>{if(!session||!entered||view?.recoveryRequired)return;let gone=false;let stop:(()=>Promise<void>)|undefined;
   setLifecycleReady(false);
@@ -44,7 +46,7 @@ export function RailwayGuestShell({session,qa=false,privatePlay=false,updateRead
   return()=>{gone=true;void h?.remove();};
  },[]);
  async function run(f:()=>Promise<void>){if(lock.current)return;lock.current=true;setBusy(true);setError('');setNotice('');try{await f();}catch(e){report(e);}finally{lock.current=false;setBusy(false);}}
- const enter=(fresh:boolean)=>run(async()=>{const activeSession=fresh&&onPreparePrivateStart?await onPreparePrivateStart():session;if(!activeSession)return;if(fresh&&approvedInfo&&!onboardingConfirmed)throw Error('Review approved company setup first');const v=await(fresh?activeSession.startGuest():activeSession.resume());setStatus('present');setView(v);});
+ const enter=(fresh:boolean)=>run(async()=>{const activeSession=session;if(!activeSession)return;if(fresh&&approvedInfo&&!onboardingConfirmed)throw Error('Review approved company setup first');const v=await(fresh?activeSession.startGuest():activeSession.resume());setStatus('present');setView(v);});
  const recover=()=>run(async()=>{if(!session||!view)return;setView(await session.store.recover({revision:view.revision,tag:view.tag}));setNotice('Latest authenticated mirror restored.');});
  const exportSave=()=>run(async()=>{if(!session)return;await exportRailwayRecovery(encodeRecoveryFile(await session.store.exportCheckpoint()));setNotice('Authenticated same-installation recovery export prepared.');});
  async function restoreFile(file:File){await run(async()=>{if(!session)throw Error('No configured guest company');const fileData=await readRecoveryFile(file);const expected=await session.store.recoveryCursor(),restored=fileData.kind==='checkpoint'?await session.store.recoverCheckpoint(expected,fileData.value):await session.store.recover(expected,fileData.value);setStatus('present');setView(restored);setNotice('Matching latest authenticated save restored.');});}
@@ -69,17 +71,15 @@ export function RailwayGuestShell({session,qa=false,privatePlay=false,updateRead
  homeRef.current=home;
  const ready=!!session&&!!view&&!view.recoveryRequired&&!!view.clock&&!view.catchupPending;
  const mapEnabled=!!session?.mapSource&&!!MapComponent&&(qa||privatePlay);
- if(tab==='map'&&session&&view&&!view.recoveryRequired&&mapEnabled&&MapComponent)return <MapComponent session={session} revision={view.revision} pending={!!view.catchupPending} isPrivatePlay={privatePlay} onExit={home} onNavigate={t=>setTab(t)} onTimeStep={privatePlay?stepSim:undefined}/>;
+ if(tab==='map'&&session&&view&&!view.recoveryRequired&&mapEnabled&&MapComponent)return <MapComponent installedMap={regionControls?.libraries?{host:regionControls.host,graph:regionControls.graph,libraries:regionControls.libraries}:undefined} session={session} revision={view.revision} pending={!!view.catchupPending} isPrivatePlay={privatePlay} onExit={home} onNavigate={t=>setTab(t)} onTimeStep={privatePlay?stepSim:undefined}/>;
  if(ready&&tab!=='home')return <>{error&&<p role="alert">{error}</p>}{tab==='fleet'?<RailwayFleetScreen store={session!.store} onExit={home}/>:tab==='finance'?<RailwayFinanceScreen store={session!.store} onExit={home}/>:<RailwayProgressionScreen store={session!.store} onExit={home}/>}</>;
  return <main className="rf" aria-label="Railway guest entry" aria-busy={busy}><header className="rf-top"><div><small>{qa?'SYNTHETIC QA — NOT RELEASE':privatePlay?'INDIA BROAD-GAUGE EDITION · OWNER PLAY':'DEVELOPMENT BUILD'}</small><h1>{privatePlay?'Railway CEO V5':'Railway management'}</h1></div></header>
- {privatePlay&&heroImageUrl&&!entered&&<div className="rf-hero"><img src={heroImageUrl} alt="Railway CEO key art"/><div className="rf-hero-overlay"><p className="rf-hero-title">RAILWAY CEO</p><small>India Broad-Gauge Network · Private Playable Edition</small></div></div>}
  <section className="rf-card"><h2>{entered?'Guest company':privatePlay?'Command your Indian railway':'Play offline as guest'}</h2><p>No login, account linking or network service required.</p>
  {status==='loading'&&<p>Checking local save…</p>}
  {status==='unconfigured'&&<p role="status">No approved railway starter scenario is installed. Company creation is unavailable; existing storage is not modified.</p>}
  {status==='incomplete'&&<p role="alert">Incomplete or inaccessible save. No replacement company will be created automatically.</p>}
- {!entered&&status==='absent'&&privatePlay&&privateSetupPanel}
  {!entered&&status==='absent'&&approvedInfo&&<section className="rf-sub"><h3>Review company setup</h3><p>Company: {approvedInfo.companyName}</p><p>Region: {approvedInfo.regionId} · Base: {approvedInfo.baseStationName}</p><p>Difficulty: {approvedInfo.difficulty} · Starter: {approvedInfo.starterName}</p><label className="rf-check"><input type="checkbox" checked={onboardingConfirmed} disabled={busy} onChange={e=>setOnboardingConfirmed(e.target.checked)}/> Confirm approved starting setup</label></section>}
- {!entered&&status==='absent'&&<button className="rf-primary" disabled={busy||!!approvedInfo&&!onboardingConfirmed} onClick={()=>void enter(true)}>Start guest company</button>}
+ {!privatePlay&&!entered&&status==='absent'&&<button className="rf-primary" disabled={busy||!!approvedInfo&&!onboardingConfirmed} onClick={()=>void enter(true)}>Start guest company</button>}
  {!entered&&status==='present'&&<button className="rf-primary" disabled={busy} onClick={()=>void enter(false)}>Resume guest company</button>}
  {entered&&view&&<><p>Company: {approvedInfo?.companyName??session?.companyId} · saved revision <span data-testid="revision">{view.revision}</span></p>
  <p>{view.recoveryRequired?'Save recovery required':!view.clock?'Anchoring offline clock':view.catchupPending?'Offline catch-up pending':'Guest company ready'}</p>

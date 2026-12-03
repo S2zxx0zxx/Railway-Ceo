@@ -1,0 +1,19 @@
+name: MAP-06 offline archive preflight
+on:
+  pull_request:
+    paths:
+      - 'tools/railway/verify_offline_pmtiles.py'
+      - 'tools/railway/test_verify_offline_pmtiles.py'
+      - 'tools/railway/audit_offline_pmtiles.py'
+      - 'tools/railway/test_audit_offline_pmtiles.py'
+      - '.github/workflows/map-06-preflight.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: python -m unittest discover -s tools/railway -p test_verify_offline_pmtiles.py -v
+      - run: python -m unittest discover -s tools/railway -p test_audit_offline_pmtiles.py -v

@@ -1,0 +1,33 @@
+name: MAP-06 genuine Planetiler synthetic build
+on:
+  pull_request:
+    paths:
+      - 'tools/railway/run_map06_planetiler_fixture.py'
+      - 'tools/railway/test_map06_planetiler_fixture.py'
+      - 'tools/railway/audit_offline_pmtiles.py'
+      - '.github/workflows/map-06-planetiler.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  synthetic-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+      - run: python -m unittest discover -s tools/railway -p test_map06_planetiler_fixture.py -v
+      - run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y osmium-tool
+          osmium --version
+          curl --fail --location --retry 2 --max-time 180 -o "$RUNNER_TEMP/planetiler.jar" https://github.com/onthegomap/planetiler/releases/download/v0.10.2/planetiler.jar
+          echo 'f310bd0413e2e4512b27f4046d418664e8e1d3bf31603c2a70e23de06c167e4d  '"$RUNNER_TEMP/planetiler.jar" | sha256sum -c -
+          python tools/railway/run_map06_planetiler_fixture.py --jar "$RUNNER_TEMP/planetiler.jar" | tee "$RUNNER_TEMP/map06-fixture-report.jsonl"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: map06-synthetic-evidence
+          path: ${{ runner.temp }}/map06-fixture-report.jsonl
