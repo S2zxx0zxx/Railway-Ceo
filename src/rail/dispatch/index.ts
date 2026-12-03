@@ -1759,8 +1759,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     }
     async function inspectFinance(){return serial(async()=>{
       const s=current.state,accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
-      const end=Number(accounting.liquidityView.simTimeS),start=Number(s.accounting.startSimS);
-      const period=end>start?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(start,end-7*86400),endSimS:end}):null;
+      // Accounting replay time advances only on postings. The scheduler owns
+      // the clock: its verified snapshot covers all seconds before its cursor,
+      // including quiet seconds with no journal activity.
+      const end=current.simTimeS,start=Number(s.accounting.startSimS);
+      const ledgerPeriod=end>start?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(start,end-7*86400),endSimS:end}):null;
+      const period=ledgerPeriod?{...ledgerPeriod,asOfSimS:end,complete:true}:null;
       const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
