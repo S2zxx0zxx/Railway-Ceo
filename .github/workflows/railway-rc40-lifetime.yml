@@ -5,6 +5,7 @@ on:
     paths:
       - 'src/rail/offline/private-save-profile.ts'
       - 'src/rail/offline/batch.ts'
+      - 'src/rail/scheduler/index.ts'
       - 'tests/railway-rc38-lifetime-workload.test.ts'
       - '.github/workflows/railway-rc40-lifetime.yml'
 permissions:

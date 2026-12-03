@@ -2013,8 +2013,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const p=plan(offer.templateId);
       await validateTripQuote(graph,p.request,offer.quote,{quoteSha256:offer.quoteSha256,trainId:offer.quote.quote.trainId,stateVersion:base.state.revision,simTimeS:s.simTimeS,configurationSha256});
       if(s.pendingEvents.length>0&&s.pendingEvents[0].simTimeS<=s.simTimeS)fail('process due movement events first');
-      const queued=await scheduler.enqueue(s,[{kind:'dispatch.execute',simTimeS:s.simTimeS,payload:{commandId:q.commandId,...offer,baseVersion:base.state.revision}}]);
-      const out=await scheduler.advance(queued,s.simTimeS,2);
+      const out=await scheduler.enqueueAndAdvance(s,[{kind:'dispatch.execute',simTimeS:s.simTimeS,payload:{commandId:q.commandId,...offer,baseVersion:base.state.revision}}],s.simTimeS,2);
       if(!out.complete)fail('dispatch event budget exhausted');
       const synced=await syncBoundary(out.snapshot,s);
       const snapshot=await verify(synced),receipt=prior(snapshot,q)??fail('missing dispatch receipt');
@@ -2051,8 +2050,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         if(idx.closureByTrip.has(q.tripId))fail('trip already closed');
         if(current.pendingEvents.length>0&&current.pendingEvents[0].simTimeS<=current.simTimeS)fail('process due events before terminal command');
         const pending=outcome==='cancelled'?current.pendingEvents.find(e=>e.kind==='movement.phase'&&record(e.payload,'phase').tripId===q.tripId):undefined;
-        const queued=await scheduler.enqueue(current,[{kind:'dispatch.terminal',simTimeS:current.simTimeS,payload:{...q,outcome,cancelEventId:outcome==='cancelled'?pending?.id??null:null}}]);
-        const out=await scheduler.advance(queued,current.simTimeS,1);
+        const out=await scheduler.enqueueAndAdvance(current,[{kind:'dispatch.terminal',simTimeS:current.simTimeS,payload:{...q,outcome,cancelEventId:outcome==='cancelled'?pending?.id??null:null}}],current.simTimeS,1);
         if(!out.complete)fail('terminal event budget exhausted');
         const synced=await syncBoundary(out.snapshot,current);
         const snapshot=await verify(synced),receipt=getIdx(snapshot.state).closureByCmd.get(q.commandId)??fail('missing terminal receipt');

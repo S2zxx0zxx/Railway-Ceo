@@ -12,7 +12,7 @@ type Unit='mL'|'Wh';
 type Action={type:'purchase';unit:Unit;quantity:string;contractId:string|null}|{type:'contract';supplierId:string;unit:Unit;quantity:string;expiresAtSimS:number}|{type:'prepay-electricity';quantity:string;expiresAtSimS:number}|{type:'upgrade-capacity'|'hire-consultant';unit:Unit};
 type Command={requestId:string;kind:'finance';input:{commandId:string;action:Action}};
 type Cursor={revision:number;tag:string};
-type Result={cashBeforeMinor:string;cashAfterMinor:string;availableAfterMinor:string;lot:Finance['energy']['lots'][number]|null};
+type Result={cashBeforeMinor:string;cashAfterMinor:string;availableAfterMinor:string;lot:Finance['energy']['lots'][number]|null;contract?:NonNullable<Finance['market']>['contracts'][number]|null};
 type Preview={command:Command;cursor:Cursor;result:Result;label:string};
 type History=NonNullable<Finance['market']>['history'][number];
 
@@ -161,9 +161,13 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
     };
     try{
       const latest=await refresh();
-      const result=await confirmReviewed(store,p.command,p,latest.view,(a,b)=>
-        JSON.stringify([a.cashBeforeMinor,a.cashAfterMinor,a.availableAfterMinor,a.lot?.lot.id,a.lot?.lot.energy,a.lot?.source,a.lot?.originalCostMinor])===
-        JSON.stringify([b.cashBeforeMinor,b.cashAfterMinor,b.availableAfterMinor,b.lot?.lot.id,b.lot?.lot.energy,b.lot?.source,b.lot?.originalCostMinor]),localClock);
+      const terms=(x:Result)=>JSON.stringify([
+        x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,x.lot?.lot.id,x.lot?.lot.energy,x.lot?.source,x.lot?.originalCostMinor,
+        x.contract?.supplierId,x.contract?.unit,x.contract?.quantity,x.contract?.totalPriceMinor,x.contract?.expiresAtSimS,
+        x.contract?.readyAtSimS===undefined?null:x.contract.readyAtSimS-x.contract.issuedAtSimS,
+      ]);
+      const cursor={revision:latest.view.revision,tag:latest.view.tag};
+      const result=await confirmReviewed(store,p.command,p,cursor,(a,b)=>terms(a)===terms(b),localClock);
       if(result.kind==='review'){setPreview({...p,cursor:result.cursor,result:result.result});setNotice('Market terms changed. Review the updated amounts before confirming.');return;}
       finish(result.receipt.replayed);
     }catch(e){
@@ -199,7 +203,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
         {supplierRows.map(s=><option key={s.supplierId} value={s.supplierId}>{labelSupplier(s.supplierId)}</option>)}
        </select></label>
        <dl className="rc-energy-split">
-        <Pair label="Landed price">{money(priceFor1000(offer.landedIndicativePriceMinor,offer.priceQuantity))} per {unitLabel(unit)}</Pair>
+        <Pair label="Landed price">{money(priceFor1000(offer.landedIndicativePriceMinor,offer.priceQuantity))} per 1,000 {unitLabel(unit)}</Pair>
         <Pair label="Logistics lead">{displayTime(selectedSupplier.leadTimeS)} simulation time</Pair>
         <Pair label="Available this period">{amount(offer.availableThisTick,unit)}</Pair>
        </dl>
@@ -250,7 +254,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
           {history?<PriceHistory history={history} unit={unit}/>:<p>No saved price observations yet.</p>}
         </section>
       </>}
-      {preview&&<section ref={review} tabIndex={-1} className="rc-energy-card rc-energy-confirm" aria-label="Confirm energy transaction"><OverlayBand>CONFIRM TRANSACTION</OverlayBand><p><strong>{preview.label}</strong></p><dl><Pair label="Exact debit">{money(BigInt(preview.result.cashBeforeMinor)-BigInt(preview.result.cashAfterMinor))}</Pair><Pair label="Available cash after">{money(preview.result.availableAfterMinor)}</Pair></dl><div><button className="rc-energy-buy" type="button" disabled={busy} onClick={()=>confirm(preview)}>CONFIRM TRANSACTION</button><button className="rc-energy-soft" type="button" disabled={busy} onClick={()=>setPreview(undefined)}>CANCEL</button></div></section>}
+      {preview&&<section ref={review} tabIndex={-1} className="rc-energy-card rc-energy-confirm" aria-label="Confirm energy transaction"><OverlayBand>CONFIRM TRANSACTION</OverlayBand><p><strong>{preview.label}</strong></p><dl><Pair label="Exact debit">{money(BigInt(preview.result.cashBeforeMinor)-BigInt(preview.result.cashAfterMinor))}</Pair><Pair label="Available cash after">{money(preview.result.availableAfterMinor)}</Pair>{preview.result.contract?.supplierId&&<Pair label="Locked full-draw price">{money(preview.result.contract.totalPriceMinor)}</Pair>}</dl><div><button className="rc-energy-buy" type="button" disabled={busy} onClick={()=>confirm(preview)}>CONFIRM TRANSACTION</button><button className="rc-energy-soft" type="button" disabled={busy} onClick={()=>setPreview(undefined)}>CANCEL</button></div></section>}
     </div>
   </GameOverlay>;
 }
