@@ -1,3 +1,4 @@
+import {assessGameCreditRisk,GAME_CREDIT_RISK} from '../economy/game-credit-risk';
 import {projectTripContribution} from '../economy/trip-contribution';
 import {PRIVATE_WEAR_LINER,canFitWearLiner} from '../economy/reliability-refit';
 import {beginRailwayProfile} from '../profiling';
@@ -1771,10 +1772,20 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const end=current.simTimeS,start=Number(s.accounting.startSimS);
       const ledgerPeriod=end>start?await reportAccountingPeriod(s.accounting,src(s),{startSimS:Math.max(start,end-7*86400),endSimS:end}):null;
       const period=ledgerPeriod?{...ledgerPeriod,asOfSimS:end,complete:true}:null;
+      const loanPayoff=inspectLoanPayoffsAt(accounting.liquidity,end);
+      const loanServicing=inspectLoanServicingAt(accounting.liquidity,end);
+      const dueAt=(v:typeof loanServicing)=>v.loans.reduce((total,l)=>total+BigInt(l.paymentDueMinor),0n);
+      const creditRisk=assessGameCreditRisk({observedS:period?end-period.startSimS:0,
+        completedTrips:period?s.closures.filter(x=>x.outcome==='settled'&&x.atSimS>=period.startSimS&&x.atSimS<end).length:0,
+        availableCashMinor:accounting.liquidityView.availableCashMinor,assetMinor:accounting.balanceSheet.totalAssetsMinor,
+        payoffMinor:loanPayoff.totalPayoffMinor,otherLiabilitiesMinor:accounting.balanceSheet.payrollPayableMinor??'0',
+        payrollArrearsMinor:accounting.balanceSheet.payrollPayableMinor??'0',currentDebtServiceMinor:String(dueAt(loanServicing)),
+        nearDebtServiceMinor:String(dueAt(inspectLoanServicingAt(accounting.liquidity,end+Math.min(GAME_CREDIT_RISK.windowS,Number.MAX_SAFE_INTEGER-end)))),
+        revenueMinor:period?.revenueMinor??'0',operatingCostsMinor:period?.operatingCostsMinor??'0'});
       const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff:inspectLoanPayoffsAt(accounting.liquidity,current.simTimeS),loanServicing:inspectLoanServicingAt(accounting.liquidity,current.simTimeS),governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:ipoBasis(s,accounting,governance,current.simTimeS).eligibility,commerce});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:ipoBasis(s,accounting,governance,current.simTimeS).eligibility,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
