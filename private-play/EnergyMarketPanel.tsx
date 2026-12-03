@@ -176,6 +176,16 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
       {data&&unavailable&&blocked&&<p className="rc-energy-error">{unavailable}</p>}
       {(!data||!market)&&<button type="button" disabled={busy} className="rc-energy-soft" onClick={()=>void run(async()=>{await refresh();})}>Refresh saved market</button>}
       {data&&(!market||!stock||!price)&&<p>This unit has no configured market or storage.</p>}
+      {unit==='Wh'&&f?.gridMeter&&<section className="rc-energy-box" aria-label="Shared feeder meter">
+       <h3>SHARED FEEDER</h3>
+       <dl className="rc-energy-split">
+        <Pair label="Stored">{amount(BigInt(f.gridMeter.latest?.storedWh??'0'),'Wh')}</Pair>
+        <Pair label="Capacity">{amount(BigInt(f.gridMeter.policy.capacityWh),'Wh')}</Pair>
+        <Pair label="Last export">{amount(BigInt(f.gridMeter.latest?.exportedWh??'0'),'Wh')}</Pair>
+        <Pair label="Last export credit">{money(f.gridMeter.latest?.exportCreditMinor??'0')}</Pair>
+       </dl>
+       <p>Export credits settle separately. The import bill is not reduced a second time.</p>
+      </section>}
       {stock&&price&&market&&f&&<>
         <section className="rc-energy-card" aria-label="Energy capacity">
           <OverlayBand>{unit==='mL'?'FUEL CAPACITY':'KWH CAPACITY'}</OverlayBand>

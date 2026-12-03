@@ -17,7 +17,7 @@ import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, prepareDispatch } from '../dispatch';
+import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
 import { createRevenueBook } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
@@ -61,6 +61,7 @@ export interface IndianScenarioChoice {
   tractionRevision?: PrivateTractionRevision;
   farePolicyRevision?: PrivateFarePolicyRevision;
   commercialReservationRevision?: typeof PRIVATE_FUTURE_RESERVATION;
+  feederRevision?:typeof PRIVATE_FEEDER_STORAGE;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
@@ -805,6 +806,10 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: choice.longSaveRevision===PRIVATE_LONG_SAVE?PRIVATE_LONG_SAVE_BOUNDS.maxReceipts:5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    // Fictional, shared provisional regional bus. These are minute meter
+    // allocations; no claim is made about the real corridor's substations.
+    ...(choice.feederRevision===PRIVATE_FEEDER_STORAGE?{feederStorage:{schemaVersion:1,regionId:graph.regionId,
+      capacityWh:900_000,chargeWhPerMinute:50_000,exportWhPerMinute:20_000,exportPaisePerKWh:240,chargeEfficiencyBps:9200}}:{}),
     ...(choice.commercialReservationRevision===PRIVATE_FUTURE_RESERVATION?{futureReservationMaxS:3600}:{}),
     ...(weeklyPassengerAnchors.length?{recurringPassenger:{schemaVersion:1,periodS:PRIVATE_PASSENGER_PERIOD_S,anchors:weeklyPassengerAnchors}}:{}),
     ...(choice.freightCohortRevision===PRIVATE_FREIGHT_COHORT_REVISION?{recurringFreight:{schemaVersion:1,anchorBucketIds:[...industrialFreightAnchors]}}:{}),

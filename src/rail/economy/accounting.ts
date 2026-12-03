@@ -1,3 +1,4 @@
+import {decodeFeederStorage,findFeederSettlement,type FeederStorage,type feederPolicy} from './feeder-storage';
 import {beginRailwayProfile} from '../profiling';
 import {immutableReplayCache} from '../immutable-replay';
 import { freezeTrustedArray, merkleHash, trustAndFreeze } from '../authenticated-state';
@@ -77,7 +78,7 @@ async function digest(v:unknown){return sha256(sha256Sync(JSON.stringify(v)));}
 const expenseAccounts=['track','terminal','crew','staff','maintenance','marketing','refund','delay','energy-expense','capacity-expense','consultant-expense','route-licence'] as const;
 const expenseAccount=enumeration(expenseAccounts);
 type Expense=Decoded<typeof expenseAccount>;
-const revenueAccounts=['passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue'] as const;
+const revenueAccounts=['passenger-revenue','cargo-revenue','subsidy-revenue','fine-revenue','grid-export-revenue'] as const;
 const nonOperatingAccounts=['depreciation','interest','disposal-gain','disposal-loss'] as const;
 // Keep historical view ordering. These classifications do not change the postings or saved accounting book.
 const accounts=['cash','energy-inventory','train-assets','accumulated-depreciation','loan-principal','interest-payable','opening-equity','issued-equity',...revenueAccounts,...expenseAccounts,...nonOperatingAccounts,'payroll-payable','dividends-paid'] as const;
@@ -155,8 +156,8 @@ const book=(input:unknown,path='accounting book'):Book=>{
 };
 const versionShape={demand:integer,revenue:integer,energy:integer,operations:integer,incentives:integer};
 const legacyVersions=object(versionShape),marketVersions=object({...versionShape,market:integer}),equityVersions=object({...versionShape,equity:integer}),combinedVersions=object({...versionShape,market:integer,equity:integer});
-type SourceVersions=Decoded<typeof legacyVersions>&{market?:number;equity?:number;routes?:number};
-const versions=(v:unknown,p='sources'):SourceVersions=>{const x=record(v,p);if(Object.hasOwn(x,'routes'))return object({...versionShape,...(Object.hasOwn(x,'market')?{market:integer}:{}),...(Object.hasOwn(x,'equity')?{equity:integer}:{}),routes:integer})(v,p);return Object.hasOwn(x,'equity')?(Object.hasOwn(x,'market')?combinedVersions(v,p):equityVersions(v,p)):(Object.hasOwn(x,'market')?marketVersions(v,p):legacyVersions(v,p));};
+type SourceVersions=Decoded<typeof legacyVersions>&{market?:number;equity?:number;routes?:number;grid?:number};
+const versions=(v:unknown,p='sources'):SourceVersions=>{const x=record(v,p);if(Object.hasOwn(x,'grid'))return object({...versionShape,...(Object.hasOwn(x,'market')?{market:integer}:{}),...(Object.hasOwn(x,'equity')?{equity:integer}:{}),...(Object.hasOwn(x,'routes')?{routes:integer}:{}),grid:integer})(v,p);if(Object.hasOwn(x,'routes'))return object({...versionShape,...(Object.hasOwn(x,'market')?{market:integer}:{}),...(Object.hasOwn(x,'equity')?{equity:integer}:{}),routes:integer})(v,p);return Object.hasOwn(x,'equity')?(Object.hasOwn(x,'market')?combinedVersions(v,p):equityVersions(v,p)):(Object.hasOwn(x,'market')?marketVersions(v,p):legacyVersions(v,p));};
 export const decodeAccountingSourceVersions=versions;
 const command=object({expectedRevision:integer,expectedSources:versions,commandId:id,action});
 type Action=Decoded<typeof action>;
@@ -191,7 +192,7 @@ export function hasAccountingAsset(input:AccountingBook,trainId:string):boolean{
 /** Context is trusted authoritative aggregate state, not client-supplied receipts.
  * Caller must validate command authority and CAS all source revisions together
  * with the returned book (R34/R35/R39). Decoders validate every source history. */
-export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown;equity?:unknown;routes?:unknown};
+export type AccountingSources={catalog:RollingStockCatalog;demand:unknown;revenue:unknown;energy:unknown;operations:unknown;incentives:unknown;market?:unknown;equity?:unknown;routes?:unknown;feeder?:{policy:ReturnType<typeof feederPolicy>;book:FeederStorage}};
 const trustedMarketEnergyPairs=new WeakMap<object,WeakSet<object>>();
 function sources(c:AccountingSources,includeViews=true){
   const d=decodeDemandBook(c.demand),r=decodeRevenueBook(c.revenue,d),e=decodeEnergyBook(c.energy),o=decodeOperatingBook(c.catalog,c.operations),i=decodeIncentiveBook(c.incentives,d,r);
@@ -210,13 +211,14 @@ function sources(c:AccountingSources,includeViews=true){
   if(eq&&eq.policy.companyId!==o.companyId)fail('equity company identity mismatch');
   const rb=c.routes===undefined?null:decodeLicensedRouteBook(c.routes),routes=rb?inspectLicensedRoutes(rb):null;
   if(rb&&rb.policy.companyId!==o.companyId)fail('route company identity mismatch');
+  const g=c.feeder?decodeFeederStorage(c.feeder.book,c.feeder.policy):null;
   return {
-    catalog:c.catalog,d,r,e,o,i,m,market,eq,equity,rb,routes,
+    catalog:c.catalog,d,r,e,o,i,m,market,eq,equity,rb,routes,g,
     energy:null as ReturnType<typeof inspectEnergyBook>|null,
     energySummary:includeViews?inspectEnergySummary(e):null,
     operations:null as ReturnType<typeof inspectOperatingBook>|null,
     incentives:inspectIncentiveBook(i,d,r),
-    versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{}),...(rb?{routes:rb.revision}:{})},
+    versions:{demand:d.revision,revenue:r.revision,energy:e.revision,operations:o.revision,incentives:i.revision,...(m?{market:m.revision}:{}),...(eq?{equity:eq.revision}:{}),...(rb?{routes:rb.revision}:{}),...(g?.history.length?{grid:g.history.length}:{})},
   };
 }
 type Sources=ReturnType<typeof sources>;
@@ -328,7 +330,7 @@ type ReplaySeed={
   timelineChunks:(readonly FinancialPoint[])[];
   depTrackedAll:boolean;
   reserveDeps:CowMap<string,unknown[]>;
-  sources:{d:DemandBook;r:RevenueBook;e:EnergyBook;o:OperatingBook;i:IncentiveBook;m:Sources['m'];eq:Sources['eq'];rb:Sources['rb']};
+  sources:{d:DemandBook;r:RevenueBook;e:EnergyBook;o:OperatingBook;i:IncentiveBook;m:Sources['m'];eq:Sources['eq'];rb:Sources['rb'];g:Sources['g']};
   pendingMeta?:PendingViewMeta;
 };
 // Only fully authenticated process-local workspaces enter this cache. Exact
@@ -344,6 +346,10 @@ function reserveDepTuple(c:Pick<Sources,'d'|'r'|'e'>,tripId:string){
 function matchesIncrementalSources(seed:ReplaySeed,c:Sources):boolean{
   if(!seed.depTrackedAll)return false;
   if(c.eq!==seed.sources.eq||c.rb!==seed.sources.rb)return false;
+  if(c.g!==seed.sources.g){
+    const old=seed.sources.g;
+    if(!old||!c.g||c.g.history.length!==old.history.length+1||old.history.some((r,i)=>r!==c.g!.history[i]))return false;
+  }
   if(c.m!==seed.sources.m){
     if(!seed.sources.m||!c.m)return false;
     if(seed.sources.m.config.procurementPolicy||c.m.config.procurementPolicy){
@@ -409,7 +415,7 @@ async function dependencyFootprint(s:Book,c:Sources):Promise<string|null>{
     else if(a.type==='acquire-asset')rows.push([findOperatingOpening(c.catalog,c.o,a.trainId)??null,findOperatingConfigEvent(c.catalog,c.o,a.trainId)??null]);
     else if(a.type==='buy-energy'){const l=findEnergyLotView(c.e,a.lotId);rows.push(l?[l.lot.id,l.lot.energy.unit,l.originalQuantity,l.originalCostMinor,l.source]:null);}
     else if(a.type==='reserve-trip')rows.push(reserveDepTuple(c,a.tripId));
-    else if(a.type==='settle-trip'){const b=findEnergyCloseEvent(c.e,a.tripId);rows.push([findDemandTrip(c.d,a.tripId)??null,findRevenueRecord(c.r,a.tripId)??null,findEnergyReservation(c.e,a.tripId)??null,b?.type==='close'&&b.planSha256?b:null,findOperatingTripReceipt(c.catalog,c.o,a.tripId)??null,findOperatingTripEvent(c.catalog,c.o,a.tripId)??null]);}
+    else if(a.type==='settle-trip'){const b=findEnergyCloseEvent(c.e,a.tripId);rows.push([findDemandTrip(c.d,a.tripId)??null,findRevenueRecord(c.r,a.tripId)??null,findEnergyReservation(c.e,a.tripId)??null,b?.type==='close'&&b.planSha256?b:null,findOperatingTripReceipt(c.catalog,c.o,a.tripId)??null,findOperatingTripEvent(c.catalog,c.o,a.tripId)??null,...(c.g?[findFeederSettlement(c.g,a.tripId)??null]:[])]);}
     else if(a.type==='depreciation')rows.push(findOperatingDepreciationReceipt(c.catalog,c.o,a.trainId,a.throughSimS)??null);
     else if(a.type==='disposal')rows.push(findOperatingDisposalReceipt(c.catalog,c.o,a.trainId)??null);
     else if(a.type==='overhead'||a.type==='accrue-payroll-arrears')rows.push(findOperatingOverheadReceipt(c.catalog,c.o,a.periodIndex)??null);
@@ -420,7 +426,7 @@ async function dependencyFootprint(s:Book,c:Sources):Promise<string|null>{
   return merkleHash(rows);
 }
 async function continuationKey(s:Book,c:Sources){
-  return (await merkleHash(s))+':'+(await merkleHash([c.d,c.r,c.e,c.o,c.i,c.m,c.eq,c.rb]));
+  return (await merkleHash(s))+':'+(await merkleHash([c.d,c.r,c.e,c.o,c.i,c.m,c.eq,c.rb,...(c.g?[c.g]:[])]));
 }
 const trustedReplayByBook=new WeakMap<object,ReplaySeed>();
 function replaySourcesMatch(a:ReplaySeed['sources'],b:Sources){
@@ -435,7 +441,7 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
   if(s.revision!==totalTxCount)fail('revision mismatch');
   const direct=precomputed?.directSeed;
   const bookEvidence=direct?'':(precomputed?.bookEvidence??await merkleHash(s));
-  const sourcesEvidence=direct?'':(precomputed?.sourcesEvidence??await merkleHash([c.d,c.r,c.e,c.o,c.i,c.m,c.eq,c.rb]));
+  const sourcesEvidence=direct?'':(precomputed?.sourcesEvidence??await merkleHash([c.d,c.r,c.e,c.o,c.i,c.m,c.eq,c.rb,...(c.g?[c.g]:[])]));
   const continuationEvidence=direct?'':(bookEvidence+':'+sourcesEvidence);
   let seed:ReplaySeed|undefined=direct;
   if(!seed){
@@ -683,6 +689,12 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
             energyInventorySum-=BigInt(x.costMinor);
           }
           post(legs,'energy-expense','energy-inventory',BigInt(en.totalCostMinor));
+        }
+        const exported=c.g?findFeederSettlement(c.g,a.tripId):undefined;
+        if(exported){
+          if(exported.settledAtSimS!==now||en.outcome!=='consumed')fail('grid export does not match the settled traction event');
+          evidence.push(exported);
+          cashIn('grid-export-revenue',BigInt(exported.exportCreditMinor),'earned-revenue');
         }
       }
     }else if(a.type==='buy-energy'){
@@ -1013,14 +1025,14 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
     const journal=flattenChunks(journalChunks);Object.freeze(journal);frozenViews.add(journal);
     timeline=flattenChunks(timelineChunks);Object.freeze(timeline);frozenViews.add(timeline);
     const liquiditySnap=liquidity.snapshot();frozenViews.add(liquiditySnap);
-    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>(accountId!=='payroll-payable'&&accountId!=='dividends-paid')||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(pendingDividends?{dividends:pendingDividends}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
+    viewObj={revision:frozenOut.revision,sourceVersions:c.versions,journal,liquidity:liquiditySnap,liquidityView:l,balances:accounts.filter(accountId=>(accountId!=='payroll-payable'&&accountId!=='dividends-paid'&&accountId!=='grid-export-revenue')||balance(accountId)!==0n).map(accountId=>({accountId,debitBalanceMinor:signed(balance(accountId))})),revenueMinor:money(revenues),operatingCostsMinor:money(operatingCosts),operatingMarginMinor:signed(margin),operatingProfitMinor:signed(operating),accountingProfitMinor:signed(profit),equityMinor:signed(equity),balanceSheet,cashFlow,pending:{energyLots:pendingEnergyLots,energyReservations:pendingEnergyReservations,trips:pendingTrips,operations:pendingOperations,incentives:pendingIncentives,assets:pendingAssets,...(c.market?{marketFees:pendingMarketFees}:{}),...(c.equity?{equityIssues:pendingEquityIssues}:{}),...(pendingDividends?{dividends:pendingDividends}:{}),...(c.routes?{routeFees:pendingRouteFees}:{})}};
     endNeedView();
   }
   const nextSeed:ReplaySeed={
     liquidity,balances,journalChunks,claims,commands,reversible,assets,lots,
     energyInventorySum,activeBasisSum,activeAccumulatedSum,
     flows,now,initial,timelineChunks,depTrackedAll,reserveDeps,
-    sources:{d:c.d,r:c.r,e:c.e,o:c.o,i:c.i,m:c.m,eq:c.eq,rb:c.rb},
+    sources:{d:c.d,r:c.r,e:c.e,o:c.o,i:c.i,m:c.m,eq:c.eq,rb:c.rb,g:c.g},
     pendingMeta:nextPendingMeta,
   };
   if(depTrackedAll)trustedReplayByBook.set(frozenOut,nextSeed);
