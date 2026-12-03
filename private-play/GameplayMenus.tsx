@@ -1,4 +1,5 @@
-import {useState} from 'react';
+import {money} from '../src/ui/railway/FinanceStatements';
+import {useEffect,useState} from 'react';
 import {CirclePlus,CornerDownRight,Flame,LineChart} from 'lucide-react';
 import {GameOverlay,OverlayBand,OverlayTabs} from './GameOverlay';
 import './gameplay-menus.css';
@@ -36,8 +37,23 @@ export function SettingsOverlay({batterySaver,onBatterySaver,onLogout,onRecovery
  </GameOverlay>;
 }
 
-export function FinancePreview({onClose,cash,stage}:{onClose:()=>void;cash:string;stage:string}){
+type FinanceStore=import('../src/rail/guest').GuestSession['store'];
+type FinanceData=Awaited<ReturnType<FinanceStore['financeView']>>;
+export function FinancePreview({onClose,store,revision}:{onClose:()=>void;store:FinanceStore;revision:number}){
+ const [data,setData]=useState<FinanceData>(),[error,setError]=useState('');
+ const row=(label:string,value:string)=><div className="rc-fin-preview-data" key={label}><span>{label}</span><strong>{value}</strong></div>;
  const [tab,setTab]=useState<typeof financeTabs[number]['id']>('marketing');
+ useEffect(()=>{
+   if(tab!=='finance')return;
+   let active=true;
+   void store.financeView().then(next=>{
+     if(!active)return;
+     if(next.view.recoveryRequired){setData(undefined);setError('Recover your saved company to view its accounts.');return;}
+     setError('');setData(next);
+   }).catch(()=>{if(active){setData(undefined);setError('Could not read the saved accounts. Reopen Finance to try again.');}});
+   return()=>{active=false;};
+ },[store,revision,tab]);
+ const f=data?.finance;
  return <GameOverlay title={financeTabs.find(i=>i.id===tab)!.label.toUpperCase()} onClose={onClose} tabs={<OverlayTabs items={financeTabs} selected={tab} onSelect={setTab} label="Finance tabs"/>}>
   <section key={tab} className="rc-fin-preview">
    {tab==='marketing'?<>
@@ -50,11 +66,26 @@ export function FinancePreview({onClose,cash,stage}:{onClose:()=>void;cash:strin
     <OverlayBand>Trading</OverlayBand><p>Share prices, listings and trades are not enabled here.</p>
    </>:<>
     <OverlayBand>Company finance</OverlayBand>
-    <div className="rc-fin-preview-data"><span>Available cash</span><strong>{cash}</strong></div>
-    <div className="rc-fin-preview-data"><span>Company status</span><strong>{stage.replaceAll('_',' ')}</strong></div>
+    {error?<p role="alert">{error}</p>:!f?<p role="status">Reading saved accounts…</p>:<>
+      <p>Saved accounts · simulation second {f.simTimeS.toLocaleString('en-IN')}</p>
+      {row('Book cash',money(f.accounting.balanceSheet.cashMinor))}
+      {row('Reserved for trips',money(f.accounting.liquidityView.reservedCashMinor))}
+      {row('Available cash',money(f.accounting.liquidityView.availableCashMinor))}
+      {row('Company status',f.governance.stage.replaceAll('_',' '))}
+      <OverlayBand>Balance sheet</OverlayBand>
+      {row('Total assets',money(f.accounting.balanceSheet.totalAssetsMinor))}
+      {row('Liabilities',money(f.accounting.balanceSheet.totalLiabilitiesMinor))}
+      {row('Equity',money(f.accounting.balanceSheet.equityMinor))}
+      <OverlayBand>Profit and loss · latest 7 simulation days or less</OverlayBand>
+      {f.period?<>{row('Revenue',money(f.period.revenueMinor))}
+      {row('Operating costs',money(f.period.operatingCostsMinor))}
+      {row('Net result',money(f.period.accountingProfitMinor))}
+      {row('Net cash movement',money(f.period.cashFlowNetMinor))}
+      <p>Simulation seconds {f.period.startSimS.toLocaleString('en-IN')} to before {f.period.endSimS.toLocaleString('en-IN')}. Current-second postings appear once the clock advances.</p></>:<p>No completed reporting interval yet.</p>}
+    </>}
     <OverlayBand>Banking</OverlayBand><p>Borrowing and repayment are not enabled in this preview.</p>
    </>}
-   <div className="rc-fin-footer">SCREEN PREVIEW · NO TRANSACTIONS</div>
+   <div className="rc-fin-footer">{tab==='finance'?'SAVED ACCOUNTS · READ ONLY':'SCREEN PREVIEW · NO TRANSACTIONS'}</div>
   </section>
  </GameOverlay>;
 }
