@@ -8,7 +8,7 @@ import { RailCompatibility, type Traversal } from '../compatibility';
 import { canonicalRequest, profileHash, digest, freezeResult } from '../routing';
 import { validateRouteSnapshot } from '../quotes';
 import { createScheduler, type EventRequest, type EventTransition, type SchedulerSnapshot } from '../scheduler';
-import { isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
+import { editTrustedArray,isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
 import { physicsSpeedEnvelope } from './physics-envelope';
 import { sampleContinuousEdge, type ContinuousEdge } from './continuous-envelope';
 import { continuousRunningTimeline } from './continuous-timeline';
@@ -553,9 +553,8 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       if(!result.available)return fail('track or node capacity exhausted');
       const {t,byRes}=result;
       const frozenTrip=trustAndFreeze(t);
-      const nextTrips=b.trips.slice();
-      let lo=0,hi=nextTrips.length;while(lo<hi){const mid=(lo+hi)>>>1;if(cmp(nextTrips[mid].tripId,frozenTrip.tripId)<0)lo=mid+1;else hi=mid;}
-      nextTrips.splice(lo,0,frozenTrip);
+      let lo=0,hi=b.trips.length;while(lo<hi){const mid=(lo+hi)>>>1;if(cmp(b.trips[mid].tripId,frozenTrip.tripId)<0)lo=mid+1;else hi=mid;}
+      const nextTrips=editTrustedArray(b.trips,lo,0,[frozenTrip]);
       const next=due(frozenTrip)!;
       return {state:rememberBook({schemaVersion:1,trips:nextTrips},fleet,{fleet,byTrip:verified.byTrip.set(frozenTrip.tripId,frozenTrip),byTrain:verified.byTrain.set(frozenTrip.trainId,true),byRes}),schedule:[next]};
     }
@@ -565,8 +564,10 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     if(!expected||expected.simTimeS!==at||copy(expected.payload)!==copy(r))fail('stale duplicate or out-of-order movement phase');
     const updated:Trip=trustAndFreeze({...t,phaseIndex:r.phaseIndex});
     const next=due(updated);
-    const nextTrips=b.trips.slice();
-    let lo=0,hi=nextTrips.length-1;while(lo<=hi){const mid=(lo+hi)>>>1,c=cmp(nextTrips[mid].tripId,r.tripId);if(c===0){nextTrips[mid]=updated;break;}if(c<0)lo=mid+1;else hi=mid-1;}
+    let lo=0,hi=b.trips.length-1,atIndex=-1;
+    while(lo<=hi){const mid=(lo+hi)>>>1,c=cmp(b.trips[mid].tripId,r.tripId);if(c===0){atIndex=mid;break;}if(c<0)lo=mid+1;else hi=mid-1;}
+    if(atIndex<0)return fail('unindexed movement phase');
+    const nextTrips=editTrustedArray(b.trips,atIndex,1,[updated]);
     return {state:rememberBook({schemaVersion:1,trips:nextTrips},fleet,{fleet,byTrip:verified.byTrip.set(r.tripId,updated),byTrain:verified.byTrain,byRes:verified.byRes}),schedule:next?[next]:[]};
   }
   function removeTrip(input:unknown,tripIdInput:string,fleet=false):MovementBook{
@@ -574,9 +575,10 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const verified=verifiedBooks.get(b)!;
     const t=verified.byTrip.get(tripIdInput);
     if(!t)return b;
-    const nextTrips=b.trips.slice();
-    let lo=0,hi=nextTrips.length-1;
-    while(lo<=hi){const mid=(lo+hi)>>>1,c=cmp(nextTrips[mid].tripId,tripIdInput);if(c===0){nextTrips.splice(mid,1);break;}if(c<0)lo=mid+1;else hi=mid-1;}
+    let lo=0,hi=b.trips.length-1,atIndex=-1;
+    while(lo<=hi){const mid=(lo+hi)>>>1,c=cmp(b.trips[mid].tripId,tripIdInput);if(c===0){atIndex=mid;break;}if(c<0)lo=mid+1;else hi=mid-1;}
+    if(atIndex<0)return fail('unindexed movement removal');
+    const nextTrips=editTrustedArray(b.trips,atIndex,1,[]);
     let byRes=verified.byRes;
     for(const w of windows(t)){
       const nextOcc=removeFromResourceOcc(byRes.get(w.resourceId),w.lane,w.start,w.end);

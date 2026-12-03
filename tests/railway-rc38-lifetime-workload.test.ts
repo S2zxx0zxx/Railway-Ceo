@@ -12,8 +12,11 @@ if(process.env.RC38_LIFETIME_WORKLOAD==='1'){
     console.log(row);
    }
   },()=>{if(performance.now()-start>=900000)throw Error('lifetime workload deadline');});
+  const elapsedWallMs=performance.now()-start;
   expect(r.settlements).toBe(5001);
-  if(evidence)writeFileSync(evidence+'/result.json',JSON.stringify(r,null,2)+'\n');
-  console.log('RC38_SYNTHETIC_TERMINAL_EVIDENCE '+JSON.stringify(r));
+  expect(elapsedWallMs).toBeLessThan(900000);
+  const report={...r,elapsedWallMs,deadlineMs:900000};
+  if(evidence)writeFileSync(evidence+'/result.json',JSON.stringify(report,null,2)+'\n');
+  console.log('RC38_SYNTHETIC_TERMINAL_EVIDENCE '+JSON.stringify(report));
  },900000);
 }else it('RC38 lifetime proof is an opt-in workload',()=>{expect(process.env.RC38_LIFETIME_WORKLOAD).not.toBe('1');});

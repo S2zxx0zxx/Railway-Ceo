@@ -15,7 +15,7 @@ import { object, list, distinct, id, sha256, enumeration, refine, version1, reco
 import type { RollingStockCatalog } from '../catalog';
 import { RailGraph, type ReadonlyTree } from '../graph';
 import { canonicalRequest, profileHash, digest } from '../routing';
-import { trustAndFreeze } from '../authenticated-state';
+import { appendTrustedArray,trustAndFreeze } from '../authenticated-state';
 import { validateRouteSnapshot } from '../quotes';
 
 const fail=(s:string):never=>{throw new TypeError('Operations: '+s);};
@@ -1040,7 +1040,7 @@ function appendOperatingEvent(catalog:RollingStockCatalog,input:unknown,q:Decode
   if(q.expectedRevision!==prev.revision)fail('STALE_OPERATING_REVISION');
   const cleanEvent=canonicalEvent(q.event);
   const delta=stepDelta(prevNode,cleanEvent);
-  const nextEvents=[...(prev.events as Event[]),cleanEvent];
+  const nextEvents=appendTrustedArray(prev.events as Event[],[cleanEvent]) as Event[];
   let archive=prev.archive as DomainArchive<Event>|undefined;
   let finalEvents=nextEvents;
   let compacted=false;
@@ -1170,7 +1170,7 @@ export async function appendAcquiredTrain(catalog:RollingStockCatalog,input:unkn
  if(hasInOpSet(prevNode,st=>st.evidenceIds,x=>x.evidenceIdAdd,e.evidence!.evidenceId))fail('acquisition evidence already consumed');
  if(s.opening.length>=DOMAIN_MAX_LIST_SIZE)fail('operating history limit');
  const nextOpening=[...(s.opening as Book['opening']),o].sort((a,b)=>order(a.train.id,b.train.id));
- const nextEvents=[...(s.events as Event[]),e];
+ const nextEvents=appendTrustedArray(s.events as Event[],[e]) as Event[];
  let archive=s.archive as DomainArchive<Event>|undefined;
  let finalEvents=nextEvents;
  if(finalEvents.length>=DOMAIN_COMPACT_TRIGGER){
@@ -1188,7 +1188,7 @@ export async function appendDynamicTrain(catalog:RollingStockCatalog,input:unkno
  if(lookupOpTrain(prevNode,o.train.id)||o.train.companyId!==s.companyId||o.train.state!=='PARKED'||o.train.baseId===null||o.train.routeId!==null||o.odometerM!==0||o.ageAtAcquisitionS!==0)fail('invalid or duplicate dynamic train');
  if(s.opening.length>=DOMAIN_MAX_LIST_SIZE)fail('operating history limit');
  const nextOpening=[...(s.opening as Book['opening']),o].sort((a,b)=>order(a.train.id,b.train.id));
- const nextEvents=[...(s.events as Event[]),e];
+ const nextEvents=appendTrustedArray(s.events as Event[],[e]) as Event[];
  let archive=s.archive as DomainArchive<Event>|undefined;
  let finalEvents=nextEvents;
  if(finalEvents.length>=DOMAIN_COMPACT_TRIGGER){

@@ -17,10 +17,8 @@ only where the evidence hasn't carried forward to the exact merged main.
 `node scripts/rc40-evidence-check.mjs path/to/evidence-index.json` consumes
 schema v1 with `head`, `tree`, `mainHead`, `checks` and `dispositions`.
 Each check records `name`, `head`, `passed`, `artifactPath`, `artifactSha256`.
-For economy use the actual RC39 horizon NDJSON. For fleet provide decoded C40
-`result.json` for 100 and 1,000, with both partition budgets and no enlarged
-deadline. The 10,000 tier is optional. Each verified package/F record
-references `id`, `status`, `evidencePath`, `evidenceSha256`. Index and artifacts
+For economy supply the passenger and freight horizon traces as separate exact-source artifacts. For fleet provide decoded C40 `result.json` for 100 and 1,000, with both partition budgets, plus the separate `fleet-terminal-5001` result with the original 900,000 ms deadline and finished readback. A partial progress trace does not qualify. The 10,000 tier is optional. Each verified package/F record
+references `id`, `kind`, `status`, `evidencePath`, `evidenceSha256`. Historical remediation batches (`remediation-batch`) and the owner’s remediation rows (`owner-remediation`) require separate evidence even where their IDs match. Index and artifacts
 stay in a documented evidence folder; artifact paths cannot escape it. This
 gate does not prove GitHub provenance from hand-authored JSON, replace tests,
 or independently certify device/emulator logs.
@@ -28,8 +26,7 @@ or independently certify device/emulator logs.
 A positive release gate requires the corresponding evidence plus disposition
 of every open consolidated ledger row, not a draft status change. Record
 any owner-data/rights or physical-device dependency separately and do not
-promote provisional assumptions to reviewed facts. Keep Android guest,
-WebView, save cross-version, and real-device checks separate. Only the
+promote provisional assumptions to reviewed facts. Keep Android guest, WebView, save cross-version, and real-device checks separate. The checker requires a distinct exact-head `android-private-physical` artifact. An emulator artifact cannot substitute for a real-device run. Only the
 permissioned QA application identity may be packaged and delivered; no store
 signing, upload, or publication. Development debug-signed sideload packages
 are not production signatures.
