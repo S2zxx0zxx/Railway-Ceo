@@ -1,3 +1,4 @@
+import {PRIVATE_FLEET_PROGRESS,fleetProgress} from '../progression/fleet-progress';
 import {PRIVATE_CAPEX_INDEX,regionalCapitalIndex,indexedCapexMinor} from '../economy/region-index';
 import {DIVIDEND_POLICY,DIVIDEND_PERIOD_S,dividendLimit} from '../economy/equity';
 import {PRIVATE_MARKET_VALUATION,privateOperatingMultiplier} from '../economy/private-market-valuation';
@@ -144,13 +145,14 @@ export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
 export const SALE_DATE_VALUATION='sale-date-valuation-v1' as const;
 export const BOOKING_LOAD_WEAR='booking-load-wear-v1' as const;
 const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{
-  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;stockValuation?:typeof PRIVATE_MARKET_VALUATION;dividends?:typeof DIVIDEND_POLICY;capexIndex?:typeof PRIVATE_CAPEX_INDEX;
+  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;saleValuation?:typeof SALE_DATE_VALUATION;stockValuation?:typeof PRIVATE_MARKET_VALUATION;dividends?:typeof DIVIDEND_POLICY;capexIndex?:typeof PRIVATE_CAPEX_INDEX;fleetProgress?:typeof PRIVATE_FLEET_PROGRESS;
 }=>{
- const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,stockValuation,dividends,capexIndex,...base}=record(v,p);
+ const {passengerRefunds,crewRestS,wearLoad,wearLiner,saleValuation,stockValuation,dividends,capexIndex,fleetProgress,...base}=record(v,p);
  // Exact decode rejects any other keys; absent policy bytes are unchanged.
  return {...legacyActualSettlement(base,p),...(passengerRefunds===undefined?{}:{passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])(passengerRefunds,p+'.passengerRefunds')}),
    ...(crewRestS===undefined?{}:{crewRestS:positive(crewRestS,p+'.crewRestS')}),
    ...(wearLoad===undefined?{}:{wearLoad:enumeration([BOOKING_LOAD_WEAR])(wearLoad,p+'.wearLoad')}),
+   ...(fleetProgress===undefined?{}:{fleetProgress:enumeration([PRIVATE_FLEET_PROGRESS])(fleetProgress,p+'.fleetProgress')}),
    ...(capexIndex===undefined?{}:{capexIndex:enumeration([PRIVATE_CAPEX_INDEX])(capexIndex,p+'.capexIndex')}),
    ...(dividends===undefined?{}:{dividends:enumeration([DIVIDEND_POLICY])(dividends,p+'.dividends')}),
    ...(stockValuation===undefined?{}:{stockValuation:enumeration([PRIVATE_MARKET_VALUATION])(stockValuation,p+'.stockValuation')}),
@@ -1053,6 +1055,11 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const index=life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?regionalCapitalIndex(stationId,at):null;
     return {priceMinor:index?indexedCapexMinor(baseMinor,index.indexBps):baseMinor,index};
   }
+  function configuredFleetProgress(g:Awaited<ReturnType<typeof evaluateSolvency>>){
+    if(life?.actualSettlement?.fleetProgress!==PRIVATE_FLEET_PROGRESS)return null;
+    const progress=g.progression??fail('missing scenario progression policy');
+    return fleetProgress(progress.difficulty,g.activeFleet,progress.earnedPoints,g.unlocks);
+  }
   async function runFinance(s:DispatchState,q:ReturnType<typeof financeCommand>,at:number){
     if(!life)fail('financial lifecycle not configured');
     const {g,a,due}=await financialBoundary(s);
@@ -1111,6 +1118,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const cm=commerce;
       if(!cm||cm.allowBuyTrain!=='yes')return fail('train purchase disabled');
       if(g.stage!=='HEALTHY')fail('acquisition requires healthy company');
+      if(configuredFleetProgress(g)?.availableSlots===0)fail('fleet progression limit reached');
       const entry=catalog.entry(action.modelId);
       if(!('energyPerKm' in entry))return fail('powered rolling stock model required');
       const y=fleetCheckCapacity(next,action.yardId);
@@ -1861,7 +1869,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const stock=stockMarket(s,accounting,period?String(BigInt(period.revenueMinor)-BigInt(period.operatingCostsMinor)):null);
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,stock,dividendEligibility:dividendEligibility(s,accounting,governance,end),governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,stock,fleetProgress:configuredFleetProgress(governance),dividendEligibility:dividendEligibility(s,accounting,governance,end),governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
@@ -1920,7 +1928,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         return {receipt:r,closure,revenue,energy,postings,contribution};
       });
       const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,liquidity:accounting.liquidityView,inventory:energyView.inventory,capexIndexByYard:life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?Object.fromEntries(yards.map(y=>[y.id,regionalCapitalIndex(y.base.stationId,current.simTimeS)])):null,commerce,allowDynamicFares});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,fleetProgress:configuredFleetProgress(governance),liquidity:accounting.liquidityView,inventory:energyView.inventory,capexIndexByYard:life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?Object.fromEntries(yards.map(y=>[y.id,regionalCapitalIndex(y.base.stationId,current.simTimeS)])):null,commerce,allowDynamicFares});
     });}
     async function advance(target:unknown,budget:unknown,expectedChecksum:unknown){
       const t=integer(target),n=limit(budget),expected=sha256(expectedChecksum);

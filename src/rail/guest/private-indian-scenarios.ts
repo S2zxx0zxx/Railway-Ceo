@@ -1,3 +1,4 @@
+import {PRIVATE_FLEET_PROGRESS} from '../progression/fleet-progress';
 import {PRIVATE_CAPEX_INDEX} from '../economy/region-index';
 import {PRIVATE_MARKET_VALUATION} from '../economy/private-market-valuation';
 import {PRIVATE_GAME_IPO,DIVIDEND_POLICY} from '../economy/equity';
@@ -60,6 +61,7 @@ export interface IndianScenarioChoice {
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
+  fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS;
   capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX;
   dividendRevision?:typeof DIVIDEND_POLICY;
   stockValuationRevision?:typeof PRIVATE_MARKET_VALUATION;
@@ -812,7 +814,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifecycle = {
     schemaVersion: 1,
     templates: lifeTemplates,
-    ...(choice.capexIndexRevision===PRIVATE_CAPEX_INDEX||choice.dividendRevision===DIVIDEND_POLICY||choice.stockValuationRevision===PRIVATE_MARKET_VALUATION||choice.saleValuationRevision===SALE_DATE_VALUATION||preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined||choice.loadWearRevision===BOOKING_LOAD_WEAR||choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{actualSettlement:{partialDelivery:'reached-stations',...(choice.capexIndexRevision===PRIVATE_CAPEX_INDEX?{capexIndex:PRIVATE_CAPEX_INDEX}:{}),...(choice.dividendRevision===DIVIDEND_POLICY?{dividends:DIVIDEND_POLICY}:{}),...(choice.stockValuationRevision===PRIVATE_MARKET_VALUATION?{stockValuation:PRIVATE_MARKET_VALUATION}:{}),...(choice.saleValuationRevision===SALE_DATE_VALUATION?{saleValuation:SALE_DATE_VALUATION}:{}),...(choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{wearLiner:PRIVATE_WEAR_LINER.id}:{}),...(choice.loadWearRevision===BOOKING_LOAD_WEAR?{wearLoad:BOOKING_LOAD_WEAR}:{}),...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
+    ...(choice.fleetProgressRevision===PRIVATE_FLEET_PROGRESS||choice.capexIndexRevision===PRIVATE_CAPEX_INDEX||choice.dividendRevision===DIVIDEND_POLICY||choice.stockValuationRevision===PRIVATE_MARKET_VALUATION||choice.saleValuationRevision===SALE_DATE_VALUATION||preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined||choice.loadWearRevision===BOOKING_LOAD_WEAR||choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{actualSettlement:{partialDelivery:'reached-stations',...(choice.fleetProgressRevision===PRIVATE_FLEET_PROGRESS?{fleetProgress:PRIVATE_FLEET_PROGRESS}:{}),...(choice.capexIndexRevision===PRIVATE_CAPEX_INDEX?{capexIndex:PRIVATE_CAPEX_INDEX}:{}),...(choice.dividendRevision===DIVIDEND_POLICY?{dividends:DIVIDEND_POLICY}:{}),...(choice.stockValuationRevision===PRIVATE_MARKET_VALUATION?{stockValuation:PRIVATE_MARKET_VALUATION}:{}),...(choice.saleValuationRevision===SALE_DATE_VALUATION?{saleValuation:SALE_DATE_VALUATION}:{}),...(choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{wearLiner:PRIVATE_WEAR_LINER.id}:{}),...(choice.loadWearRevision===BOOKING_LOAD_WEAR?{wearLoad:BOOKING_LOAD_WEAR}:{}),...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 
