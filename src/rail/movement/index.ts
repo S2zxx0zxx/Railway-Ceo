@@ -44,7 +44,7 @@ const physicsBindingFields={
   edges:distinct(list(physicsEdge,1,100000),physicsEdgeKey),
 };
 const physicsBinding=object(physicsBindingFields);
-const continuousBinding=object({...physicsBindingFields,solver:enumeration(['continuous-v1'])});
+const continuousBinding=object({...physicsBindingFields,solver:enumeration(['continuous-v1','continuous-v2'])});
 const physicsDynamics=object({...legacyDynamicsFields,physics:(v:unknown,p='physics')=>
   Object.hasOwn(record(v,p),'solver')?continuousBinding(v,p):physicsBinding(v,p),
 });
@@ -61,7 +61,7 @@ const bookDecoder=object({schemaVersion:version1,trips:distinct(list(tripDecoder
 type Trip=ReturnType<typeof tripDecoder>;
 export type MovementBook=ReturnType<typeof bookDecoder>;
 type ContinuousPassage=ReturnType<typeof continuousRunningTimeline>['crossings'][number];
-type Phase={continuous?:ContinuousPassage;occupyStartS?:number;kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;stationId:string|null;resourceId:string;startS:number;endS:number;distanceM:number;speedLimitKmh:number;accelerationS:number;brakingS:number;distanceBeforeM:number};
+type Phase={runningUs?:number;continuous?:ContinuousPassage;occupyStartS?:number;kind:'MOVE'|'TURN'|'DWELL';from:string;to:string;edgeId:string|null;stationId:string|null;resourceId:string;startS:number;endS:number;distanceM:number;speedLimitKmh:number;accelerationS:number;brakingS:number;distanceBeforeM:number};
 type Plan={id:string;modelId:string;catalogSha256:string;profileSha256:string;routeId:string;routeSha256:string;policySha256:string;origin:string;destination:string;distanceM:number;durationS:number;phases:Phase[];physicsSha256?:string};
 type Window={resourceId:string;lane:number;start:number;end:number};
 const overlap=(a:Window,b:Window)=>a.resourceId===b.resourceId&&a.lane===b.lane&&a.start<b.end&&b.start<a.end;
@@ -246,6 +246,7 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const physicsRows=new Map(binding?.edges.map(e=>[physicsEdgeKey(e),e]));
     const encountered=new Set<string>();
     const continuous=binding!==undefined&&'solver' in binding;
+    const precise=continuous&&binding.solver==='continuous-v2';
     const phases:Phase[]=[];let time=0,distance=0,nextStop=1;let previous:Traversal|undefined;
     const append=(x:Omit<Phase,'startS'|'endS'|'distanceBeforeM'>,duration:number)=>{
       const end=add(time,duration);
@@ -291,12 +292,14 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
       for(let j=i;j<end;j++){
         const {s,cap,accelerationS,brakingS}=movementSpecs[j], crossing=block?.crossings[j-i];
         const duration=crossing?add(blockStart,crossing.occupyUntilS)-time:segmentDuration(s.distanceM,cap,accelerationS,brakingS);
-        // R33 dispatch and energy currently require every traversed edge to
-        // have a positive integer event interval. Never stretch a short edge
-        // or drop an energy posting to force unrepresentable routes through.
-        if(duration<1)fail('continuous crossing requires finer event resolution');
+        // A v2 crossing may share a scheduler tick with its next crossing.
+        // Physical time is still positive; round its dedicated energy duration
+        // up once to microseconds (less than one extra microsecond per edge).
+        // The scheduler, reserve windows and legacy solver keep their time units.
+        if(duration<0||(!precise&&duration===0))fail('continuous crossing requires finer event resolution');
+        const runningUs=precise&&crossing?positive(Math.ceil(crossing.profile.durationS*1_000_000),'physical running microseconds'):undefined;
         append({kind:'MOVE',from:s.from,to:s.to,edgeId:s.edgeId,stationId:null,resourceId:requireResource(edgeResources.get(s.edgeId)),distanceM:s.distanceM,speedLimitKmh:cap,accelerationS,brakingS,
-          ...(crossing?{continuous:crossing,occupyStartS:add(blockStart,crossing.occupyFromS)}:{})},duration);
+          ...(crossing?{continuous:crossing,occupyStartS:add(blockStart,crossing.occupyFromS)}:{}),...(runningUs===undefined?{}:{runningUs})},duration);
         if(s.to===route.stopAnchors[nextStop]){
           if(nextStop<route.stopAnchors.length-1)wait('DWELL',s.to,route.route.stopIds[nextStop],raw.dynamics.dwellS[nextStop-1]);
           nextStop++;
@@ -592,7 +595,9 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
         (elapsed===phase.startS&&(!phase.continuous||Number.isInteger(phase.continuous.startS))))return [];
       const durationS=Math.min(elapsed,phase.endS)-phase.startS;
       const motion=samplePhase(phase,durationS);
-      return [{phaseIndex,kind:phase.kind,edgeId:phase.edgeId,from:phase.from,to:phase.to,stationId:phase.stationId,resourceId:phase.resourceId,lane:t.lanes[phaseIndex],elapsedS:durationS,distanceM:motion.distanceM,runningS:phase.kind==='MOVE'?durationS:0,idleS:phase.kind==='MOVE'?0:durationS,complete:durationS===phase.endS-phase.startS}];
+      const timing=phase.runningUs===undefined?{}:{runningUs:durationS===phase.endS-phase.startS
+        ?phase.runningUs:Math.min(phase.runningUs,Math.ceil((durationS+Math.ceil(phase.continuous!.startS)-phase.continuous!.startS)*1_000_000))};
+      return [{...timing,phaseIndex,kind:phase.kind,edgeId:phase.edgeId,from:phase.from,to:phase.to,stationId:phase.stationId,resourceId:phase.resourceId,lane:t.lanes[phaseIndex],elapsedS:durationS,distanceM:motion.distanceM,runningS:phase.kind==='MOVE'?durationS:0,idleS:phase.kind==='MOVE'?0:durationS,complete:durationS===phase.endS-phase.startS}];
     });
     const distanceM=phases.reduce((n,x)=>add(n,x.distanceM),0);
     if(distanceM!==current.distanceM||phases.reduce((n,x)=>add(n,x.elapsedS),0)!==elapsed)fail('actual phase prefix mismatch');

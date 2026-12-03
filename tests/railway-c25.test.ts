@@ -31,17 +31,19 @@ const syntheticPhysics={schemaVersion:1,classification:'CALIBRATED_GAME',edges:[
   powerW:15000,maximumTractiveEffortN:1300,maximumServiceBrakeN:900,davisA_N:75,davisB_NPerMps:35,
   davisC_NPerMpsSquared:4,curveResistanceN:5,gradientPermille:10,
 }]};
-type Options={sharedContinuous?:boolean;physics?:boolean;continuous?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
+type Options={tightEvent?:boolean;legacyShortTick?:boolean;sharedContinuous?:boolean;physics?:boolean;continuous?:boolean;capacity?:number;passengers?:number;energy?:string;cash?:string;reserve?:string;ttl?:number;maxPending?:number;maxBulk?:number;maxQuotes?:number;maxReceipts?:number;blocked?:boolean;serviceJob?:boolean;market?:boolean;governance?:Record<string,unknown>;template?:Record<string,unknown>;loan?:boolean;multi?:boolean;earlyDelivery?:boolean;mixedDelivery?:boolean;actual?:boolean;bound?:boolean;inspection?:boolean;subsidy?:boolean;refund?:string;staff?:string;crew?:boolean;sharedCrew?:boolean;loanMaturity?:number;interestBps?:number;rate?:string;life?:Record<string,unknown>;noLifecycle?:boolean};
 async function fixture(o:Options={}){
  const shared=o.sharedContinuous===true;
- const catalog=await cat(),g=new RailGraph(shared?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b',1001),edge('bc','b','c')],[turn('ab','bc',0)]):o.multi?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b'),edge('bc','b','c')],[turn('ab','bc',5)]):pack({a:[0,0],b:[1,0]},[edge('ab','a','b')]));
+ const routeEdges=o.tightEvent?[edge('ab','a','b',1001),edge('bx','b','x',1),edge('xc','x','c',999)]:[edge('ab','a','b',1001),edge('bc','b','c')];
+ const catalog=await cat(),g=new RailGraph(shared&&o.tightEvent?pack({a:[0,0],b:[1,0],x:[2,0],c:[3,0]},routeEdges,[turn('ab','bx',0),turn('bx','xc',0)]):shared?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b',1001),edge('bc','b','c')],[turn('ab','bc',0)]):o.multi?pack({a:[0,0],b:[1,0],c:[2,0]},[edge('ab','a','b'),edge('bc','b','c')],[turn('ab','bc',5)]):pack({a:[0,0],b:[1,0]},[edge('ab','a','b')]));
  const stops=o.multi&&!shared?['s-a','s-b','s-c']:shared?['s-a','s-c']:['s-a','s-b'],destination=o.multi&&!o.earlyDelivery?'s-c':'s-b';
  const reference=catalog.reference('engine'),profile=catalog.profile(reference),pol=policy();
  const request={routeId:'route',graphSha256:g.graphSha256,trainProfileSha256:await profileHash(profile),policySha256:await policyHash(pol),profile,policy:pol,stopIds:stops,objective:'time',initialOperating:diesel,maxLabels:1000,maxWork:10000};
  const route=await findRoute(g,request);if(!route.ok)throw Error(route.reason);
  const roster=['t1','t2','t3'].map(trainId=>({trainId,catalogReference:reference,nodeId:'a'}));
- const physical=shared?{...syntheticPhysics,edges:[...syntheticPhysics.edges,{...syntheticPhysics.edges[0],edgeId:'bc'}]}:syntheticPhysics;
- const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:[{edgeId:'ab',resourceId:'block'},...(o.multi?[{edgeId:'bc',resourceId:shared?'block':'block2'}]:[])],nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi&&!shared?[20]:[],...(o.physics?{physics:o.continuous?{...physical,solver:'continuous-v1'}:physical}:{})}}],roster,{maxTrips:10,maxPending:20});
+ const edgeIds=route.steps.map(e=>e.edgeId);
+ const physical=shared?{...syntheticPhysics,edges:edgeIds.map(edgeId=>({...syntheticPhysics.edges[0],edgeId}))}:syntheticPhysics;
+ const movement=await prepareMovement(g,catalog,{schemaVersion:1,resources:[{id:'block',capacity:o.capacity??2},...(o.multi?[{id:'block2',capacity:2},{id:'station',capacity:2}]:[])],edges:edgeIds.map((edgeId,i)=>({edgeId,resourceId:shared||i===0?'block':'block2'})),nodes:o.multi?[{nodeId:'b',resourceId:'station'}]:[]},[{id:'move',catalogReference:reference,request,route,dynamics:{accelerationS:10,brakingS:10,dwellS:o.multi&&!shared?[20]:[],...(o.physics?{physics:o.continuous?{...physical,solver:o.tightEvent&&!o.legacyShortTick?'continuous-v2':'continuous-v1'}:physical}:{})}}],roster,{maxTrips:10,maxPending:20});
  const demand=createDemandBook([bucket('p','passenger',o.passengers??100),bucket('f','freight',100)].map(b=>({...b,bucket:{...b.bucket,destination:o.mixedDelivery&&b.kind==='passenger'?'s-b':destination}}))),revenue=createRevenueBook();
  const cap=[{unit:'mL',quantity:'1000'}],qty=o.energy??'300';
  let market:EnergyMarketBook|null=null,energy=createEnergyBook(cap);
@@ -62,8 +64,8 @@ async function fixture(o:Options={}){
   await apply({type:'maintenance',atSimS:0,jobId:'job'});
  }
  if(o.loan)await apply({type:'borrow',atSimS:0,loanId:'loan',principalMinor:'100',maturityS:o.loanMaturity??15,interestBps:o.interestBps??0});
- const config={schemaVersion:1,governance:gov(o.governance),templates:[{id:'service-template',movementPlanId:'move',serviceId:'svc',request,route,claims:[claim('p','passenger'),claim('f','freight')].map(c=>({...c,alightIndex:shared||o.mixedDelivery&&c.bucketId==='p'?1:o.multi&&!o.earlyDelivery?2:1})),energyFactors:o.multi?[factor,factor]:[factor],expectedCostMinor:'300',reserveMinor:o.reserve??'500',quoteTtlS:o.ttl??30,delayRateMinorPerSecond:'2',delayCapMinor:'15',risks:[],...o.template}],maxPending:o.maxPending??20,maxQuotes:o.maxQuotes??20,maxReceipts:o.maxReceipts??20,maxBulk:o.maxBulk??5};
- const lifecycle={schemaVersion:1,templates:[{templateId:'service-template',trackClasses:o.multi?['main','main']:['main'],terminals:[{stopIndex:0,activity:'departure'},{stopIndex:stops.length-1,activity:'arrival'},...(o.multi&&!shared?[{stopIndex:1,activity:'transit'}]:[])],loadFactorBps:10000,inspectionMode:o.inspection?'configured':'none',checkedBps:o.inspection?10000:0,collectedBps:o.inspection?10000:0,refunds:[{classId:'std',minorPerPaid:o.refund??'0'}],subsidyProgramId:o.subsidy?'grant':null}],crew:roster.map((r,i)=>({trainId:r.trainId,employeeIds:o.crew?[o.sharedCrew?'driver1':i===0?'driver1':'driver2']:[]})),...o.life,...(o.actual?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:o.bound?[{templateId:'service-template',calibrationId:'synthetic-c25',segments:(o.multi?['ab','bc']:['ab']).map(edgeId=>({edgeId,maxLoadFactorBps:10000,gradeFactorBps:10000,speedBands:[{maxSpeedKmh:72,speedFactorBps:10000}],maxRunningS:o.physics?1000:120,maxIdleS:30,idleQuantityPerHour:'0',auxQuantityPerHour:o.physics?'360':'0',maxRegenBps:0}))}]:[]}}:{})};
+ const config={schemaVersion:1,governance:gov(o.governance),templates:[{id:'service-template',movementPlanId:'move',serviceId:'svc',request,route,claims:[claim('p','passenger'),claim('f','freight')].map(c=>({...c,alightIndex:shared||o.mixedDelivery&&c.bucketId==='p'?1:o.multi&&!o.earlyDelivery?2:1})),energyFactors:edgeIds.map(()=>factor),expectedCostMinor:'300',reserveMinor:o.reserve??'500',quoteTtlS:o.ttl??30,delayRateMinorPerSecond:'2',delayCapMinor:'15',risks:[],...o.template}],maxPending:o.maxPending??20,maxQuotes:o.maxQuotes??20,maxReceipts:o.maxReceipts??20,maxBulk:o.maxBulk??5};
+ const lifecycle={schemaVersion:1,templates:[{templateId:'service-template',trackClasses:edgeIds.map(()=>'main'),terminals:[{stopIndex:0,activity:'departure'},{stopIndex:stops.length-1,activity:'arrival'},...(o.multi&&!shared?[{stopIndex:1,activity:'transit'}]:[])],loadFactorBps:10000,inspectionMode:o.inspection?'configured':'none',checkedBps:o.inspection?10000:0,collectedBps:o.inspection?10000:0,refunds:[{classId:'std',minorPerPaid:o.refund??'0'}],subsidyProgramId:o.subsidy?'grant':null}],crew:roster.map((r,i)=>({trainId:r.trainId,employeeIds:o.crew?[o.sharedCrew?'driver1':i===0?'driver1':'driver2']:[]})),...o.life,...(o.actual?{actualSettlement:{partialDelivery:'reached-stations',energyPlans:o.bound?[{templateId:'service-template',calibrationId:'synthetic-c25',segments:edgeIds.map(edgeId=>({edgeId,maxLoadFactorBps:10000,gradeFactorBps:10000,speedBands:[{maxSpeedKmh:72,speedFactorBps:10000}],maxRunningS:o.physics?1000:120,maxIdleS:30,idleQuantityPerHour:'0',auxQuantityPerHour:o.physics?'360':'0',maxRegenBps:0}))}]:[]}}:{})};
  const fleet=o.physics?{schemaVersion:1,bases:[{id:'base-a',companyId:'co',stationId:'s-a',capacity:3},{id:'base-b',companyId:'co',stationId:'s-b',capacity:3}],
   yards:[{id:'yard-a',baseId:'base-a',capacity:3},{id:'yard-b',baseId:'base-b',capacity:3}],anchors:[{baseId:'base-a',nodeId:'a'},{baseId:'base-b',nodeId:'b'}],
   opening:roster.map(r=>({trainId:r.trainId,yardId:null})),relocations:[],maxHistory:100}:undefined;
@@ -85,6 +87,45 @@ const settle=(a:Authority,tripId:string,commandId='finish')=>a.settle({commandId
 const cancel=(a:Authority,tripId:string,commandId='cancel')=>a.cancel({commandId,tripId},a.snapshot().checksum);
 
 describe('C25 actual station-delivery and energy lifecycle',()=>{
+ it('keeps a subsecond edge in the scheduler and energy posting across replay',async()=>{
+  const options={multi:true,sharedContinuous:true,tightEvent:true,physics:true,continuous:true,actual:true,bound:true,market:true,capacity:1,energy:'900',reserve:'1400'};
+  await expect(fixture({...options,legacyShortTick:true})).rejects.toThrow('requires finer event resolution');
+  const {authority:a,runtime,movement}=await fixture(options);
+  const phases=movement.plans[0].phases,[first,tiny,last]=phases;
+  expect(tiny.distanceM).toBe(1);
+  expect(tiny.startS).toBe(tiny.endS);
+  expect(tiny.runningUs).toBeGreaterThan(0);
+  expect(tiny.runningUs).toBeLessThan(1_000_000);
+  const id=await start(a),opening=copy(a.snapshot());
+  // Deliberately interrupt with one same-tick movement event still due.
+  let current=(await advance(a,tiny.startS,1)).snapshot;
+  for(let retry=0;retry<10&&current.simTimeS<tiny.startS;retry++){
+    current=(await advance(a,tiny.startS,1)).snapshot;
+  }
+  expect(current.simTimeS).toBe(tiny.startS);
+  expect(current.pendingEvents.some(e=>e.kind==='movement.phase'&&e.simTimeS===tiny.startS)).toBe(true);
+  const resumed=await runtime.open(copy(current));
+  await expect(settle(resumed,id)).rejects.toThrow('process due events');
+  await advance(resumed,tiny.startS);
+  const journey=await resumed.inspectJourney(id);
+  expect(journey.phases.find(p=>p.edgeId==='bx')).toMatchObject({complete:true,distanceM:1,elapsedS:0,runningUs:tiny.runningUs});
+  expect(journey.distanceM).toBeGreaterThanOrEqual(first.distanceM+tiny.distanceM);
+  await expect(settle(resumed,id)).rejects.toThrow();
+  await advance(resumed,last.endS);
+  const closed=await settle(resumed,id),s=closed.snapshot.state;
+  const direct=await runtime.open(opening);
+  await advance(direct,last.endS);
+  expect((await settle(direct,id)).snapshot.state).toEqual(s);
+  const actual=s.energy.events.filter(e=>e.type==='close'&&e.reservationId===id);
+  // Explicit fixture rate, integer mL per edge after its exact-time auxiliary draw.
+  const ml=phases.reduce((n,p)=>n+Math.ceil(60*p.distanceM/1000)+Math.ceil(p.runningUs!/10_000_000),0);
+  expect(actual).toHaveLength(1);
+  expect(actual[0]).toMatchObject({outcome:'consumed',actual:[{unit:'mL',quantity:String(ml)}]});
+  expect(s.closures[0]).toMatchObject({arrivalSimS:last.endS,distanceM:2001});
+  const reopened=await runtime.open(copy(closed.snapshot));
+  expect((await settle(reopened,id)).replayed).toBe(true);
+  expect(reopened.snapshot()).toEqual(closed.snapshot);
+ });
  it('dispatches, reopens and settles a continuous route occupying one shared block exactly once',async()=>{
   const {authority:a,runtime,movement,catalog}=await fixture({multi:true,sharedContinuous:true,physics:true,continuous:true,actual:true,bound:true,market:true,capacity:1,energy:'900',reserve:'1000'});
   const [first,second]=movement.plans[0].phases;

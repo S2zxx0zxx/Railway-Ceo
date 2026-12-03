@@ -444,7 +444,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(p.kind!=='MOVE'){idle=checkedAdd(idle,p.endS-p.startS);return [];}
       const s=r.steps[step],f=t.energyFactors[step++];
       if(!s||!f||s.edgeId!==p.edgeId||s.distanceM!==p.distanceM)fail('movement energy segment mismatch');
-      const out={...f,mode:s.operating.mode,distanceM:p.distanceM,runningS:p.endS-p.startS,idleS:idle};idle=0;return [out];
+      const out={...f,mode:s.operating.mode,distanceM:p.distanceM,runningS:p.runningUs===undefined?p.endS-p.startS:Math.ceil(p.runningUs/1_000_000),idleS:idle,...(p.runningUs===undefined?{}:{runningUs:p.runningUs,speedFactorBps:10000})};idle=0;return [out];
     });
     if(idle||step!==r.steps.length)fail('incomplete energy path');
     const requirements=estimateEnergy(catalog,ref,energyInputs).energy;
@@ -681,7 +681,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   }
   async function boundEnergy(p:ReturnType<typeof plan>,tripId:string,trainId:string){
     const q=calibratedEnergyMap?.get(p.settings.id);if(!q)return null;
-    return TripEnergyPlan.prepare(catalog,graph,p.request,p.route,p.reference,{schemaVersion:1,tripId,trainId,calibrationId:q.calibrationId,segments:q.segments});
+    return TripEnergyPlan.prepare(catalog,graph,p.request,p.route,p.reference,{schemaVersion:1,tripId,trainId,calibrationId:q.calibrationId,segments:q.segments,...(p.movement.phases.some(x=>x.runningUs!==undefined)?{timeBasis:'micros-v1'}:{})});
   }
   // Actual R33 phases, grouped by the existing R23 convention: dwell/turn
   // time belongs to the following edge. Safe cancellation only, no mid-edge
@@ -692,10 +692,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const n=Math.max(0,Math.min(elapsed,phase.endS)-phase.startS);
       if(phase.kind!=='MOVE'){idleS=checkedAdd(idleS,n);continue;}
       const step=p.route.steps[index++];
-      if(n===0&&idleS===0)break;
+      const crossed=phase.runningUs===undefined?n>0:elapsed>=phase.endS;
+      if(!crossed&&idleS===0)break;
       if(n!==0&&n!==phase.endS-phase.startS)fail('energy evidence requires safe movement boundary');
-      segments.push({edgeId:step.edgeId,mode:step.operating.mode,distanceM:n?phase.distanceM:0,runningS:n,idleS,loadFactorBps:terminalPolicy(p.settings.id).loadFactorBps,requestedRegenWh:'0'});
-      idleS=0;if(n===0)break;
+      const runningUs=crossed?phase.runningUs:undefined;
+      segments.push({edgeId:step.edgeId,mode:step.operating.mode,distanceM:crossed?phase.distanceM:0,runningS:runningUs===undefined?n:Math.ceil(runningUs/1_000_000),idleS,loadFactorBps:terminalPolicy(p.settings.id).loadFactorBps,requestedRegenWh:'0',...(runningUs===undefined?{}:{runningUs})});
+      idleS=0;if(!crossed)break;
     }
     if(idleS)fail('unbound terminal idle evidence');
     return {outcome:outcome==='settled'?'completed':'cancelled',segments};
@@ -999,7 +1001,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(q.outcome==='cancelled'){
       const inputs=p.energyInputs.slice(0,completed.length);
       const next=p.energyInputs[completed.length],last=completed.at(-1)?.endS??0,wait=elapsed-last;
-      if(wait>0&&next)inputs.push({...next,distanceM:0,runningS:0,idleS:wait,requestedRegenWh:energyQuantity('0'),maxRegenBps:basisPoints(0)});
+      if(wait>0&&next){
+        const {runningUs:_runningUs,...stationary}=next;
+        inputs.push({...stationary,distanceM:0,runningS:0,idleS:wait,requestedRegenWh:energyQuantity('0'),maxRegenBps:basisPoints(0)});
+      }
       requirements=inputs.length?estimateEnergy(catalog,p.reference,inputs).energy:[];
     }
     const energyEvent={type:'close',reservationId:q.tripId,outcome:q.outcome==='cancelled'&&distance===0?'released':'consumed',actual:requirements};
