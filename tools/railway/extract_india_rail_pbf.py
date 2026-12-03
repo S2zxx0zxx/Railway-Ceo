@@ -28,6 +28,9 @@ from audit_india_pbf_candidates import candidate_categories  # noqa: E402
 from audit_india_pbf_policy import screen_tags  # noqa: E402
 from india_rail_territory import load_verified_territory, strictly_inside  # noqa: E402
 from india_rail_archive import verify_archive_members  # noqa: E402
+from india_rail_extraction_provenance import (  # noqa: E402
+    sha256, validate_prior_extraction,
+)
 
 
 class Membership:
@@ -39,11 +42,6 @@ class Membership:
     def __contains__(self, value: int) -> bool:
         condition = "" if self.table in ("output_nodes", "needed_nodes") else " AND conflicted=0"
         return self.db.execute(f"SELECT 1 FROM {self.table} WHERE id=?{condition}", (value,)).fetchone() is not None
-
-
-def sha256(path: Path) -> str:
-    with path.open("rb") as stream:
-        return hashlib.file_digest(stream, "sha256").hexdigest()
 
 
 def _minimal_names(tags, sanitized: dict) -> None:
@@ -237,7 +235,8 @@ def _write_output(db: sqlite3.Connection, output: Path) -> tuple[str, int, int]:
 def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
             territory_manifest: Path, compliance_manifest: Path, output_dir: Path) -> dict:
     assert_workspace_private_and_non_sync(str(compliance_manifest.parent))
-    compliance = json.loads(compliance_manifest.read_text(encoding="utf-8"))
+    compliance_bytes = compliance_manifest.read_bytes()
+    compliance = json.loads(compliance_bytes.decode("utf-8"))
     assert_real_data_intake_allowed(
         str(source), str(output_dir),
         compliance_gate_cleared=compliance.get("complianceGateCleared") is True,
@@ -251,7 +250,8 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
     assert_workspace_private_and_non_sync(str(territory_manifest.parent))
     if sha256(source) != source_sha.lower():
         raise ValueError("Source checksum mismatch")
-    manifest = json.loads(territory_manifest.read_text(encoding="utf-8"))
+    territory_bytes = territory_manifest.read_bytes()
+    manifest = json.loads(territory_bytes.decode("utf-8"))
     if not (manifest.get("reviewed") is True and manifest.get("rightsVerified") is True
             and manifest.get("source") == "Survey of India"
             and manifest.get("sourceUrl")
@@ -268,20 +268,36 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
     output_dir.mkdir(parents=True, exist_ok=True)
     if shutil.disk_usage(output_dir).free < 5 * 1024**3:
         raise OSError("At least 5 GiB free private workspace required")
-    pf = CivilianRailPrefilter.from_file(str(policy))
+    policy_bytes = policy.read_bytes()
+    policy_config = json.loads(policy_bytes.decode("utf-8"))
+    pf = CivilianRailPrefilter(policy_config)
+    extractor_files = (
+        Path(__file__),
+        Path(__file__).with_name("audit_india_pbf_candidates.py"),
+        Path(__file__).with_name("audit_india_pbf_policy.py"),
+        Path(__file__).with_name("india_rail_archive.py"),
+        Path(__file__).with_name("india_rail_extraction_provenance.py"),
+        Path(__file__).with_name("india_rail_territory.py"),
+        ROOT / "verification" / "railway" / "c04-fix-01" / "c02_rail_prefilter.py",
+        ROOT / "verification" / "railway" / "c04-fix-01" / "c02_streaming_pipeline.py",
+    )
+    basis = {
+        "sourceSha256": source_sha.lower(),
+        "policySha256": hashlib.sha256(policy_bytes).hexdigest(),
+        "territoryComponentHashes": manifest["componentHashes"],
+        "territoryArchiveSha256": manifest["archiveSha256"].lower(),
+        "territoryComponentMembers": manifest["componentMembers"],
+        "territoryManifestSha256": hashlib.sha256(territory_bytes).hexdigest(),
+        "complianceManifestSha256": hashlib.sha256(compliance_bytes).hexdigest(),
+        "extractorSourceSha256": {file.name: sha256(file) for file in extractor_files},
+    }
     output = output_dir / "railway_only.jsonl"
     report = output_dir / "map02_private_manifest.json"
     if output.exists() or report.exists():
         if not (output.is_file() and report.is_file()):
             raise ValueError("Incomplete prior output preserved for manual recovery")
         prior = json.loads(report.read_text(encoding="utf-8"))
-        if (prior.get("sourceSha256") != source_sha or
-                prior.get("policySha256") != sha256(policy) or
-                prior.get("territoryComponentHashes") != manifest["componentHashes"] or
-                prior.get("territoryArchiveSha256") != manifest["archiveSha256"].lower() or
-                prior.get("territoryComponentMembers") != manifest["componentMembers"] or
-                prior.get("outputSha256") != sha256(output)):
-            raise ValueError("Prior output or manifest changed; refusing overwrite")
+        validate_prior_extraction(prior, basis, output)
         return prior
     db_path = output_dir / "map02_stage.sqlite"
     counts: Counter[str] = Counter()
@@ -302,10 +318,7 @@ def extract(source: Path, source_sha: str, policy: Path, territory_shp: Path,
         _verify_output_closure(db)
         output_sha, output_bytes, output_count = _write_output(db, output)
     result = {
-        "schemaVersion": 1, "sourceSha256": source_sha, "policySha256": sha256(policy),
-        "territoryComponentHashes": manifest["componentHashes"],
-        "territoryArchiveSha256": manifest["archiveSha256"].lower(),
-        "territoryComponentMembers": manifest["componentMembers"],
+        "schemaVersion": 1, **basis,
         "outputSha256": output_sha, "outputBytes": output_bytes, "outputRecords": output_count,
         "reasonCounts": dict(sorted(counts.items())), "referenceClosurePassed": True,
         "odblAttribution": "© OpenStreetMap contributors (ODbL 1.0)",

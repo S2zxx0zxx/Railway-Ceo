@@ -1,4 +1,5 @@
 import type { Coord } from '../../domain/models';
+import { coord } from '../../domain/validation';
 import { RailGraph, type GraphEdge, type ReadonlyTree } from '../graph';
 import type { RouteSuccess } from '../routing';
 
@@ -97,24 +98,49 @@ export interface ProjectedTrainState {
 const EARTH_RADIUS_M = 6371000.0;
 const RAD = Math.PI / 180.0;
 
-/** WGS84 spherical Haversine geodesic distance in metres between [lon, lat] points. */
-export function geodesicDistanceM(a: Coord, b: Coord): number {
+/** The signed shortest longitude delta; exact ±180° keeps input direction. */
+function shortLongitudeDelta(from: number, to: number): number {
+  const raw = to - from;
+  // Measure from the seam directly to retain precision near ±180°.
+  if (raw > 180) return (to - 180) - (from + 180);
+  if (raw < -180) return (to + 180) - (from - 180);
+  return raw;
+}
+
+function normalizedLongitude(lon: number): number {
+  if (lon > 180) return lon - 360;
+  if (lon < -180) return lon + 360;
+  return lon;
+}
+
+function sphericalDistanceM(a: Coord, b: Coord): number {
+  const deltaLon = shortLongitudeDelta(a[0], b[0]);
+  // Opposite spellings of the antimeridian and longitudes at the same pole
+  // can represent exactly the same point; don't mistake trig noise for track.
+  if (a[1] === b[1] && (deltaLon === 0 || Math.abs(a[1]) === 90)) return 0;
   const lat1 = a[1] * RAD;
   const lat2 = b[1] * RAD;
   const dLat = (b[1] - a[1]) * RAD;
-  const dLon = (b[0] - a[0]) * RAD;
+  const dLon = deltaLon * RAD;
   const s =
     Math.sin(dLat / 2) * Math.sin(dLat / 2) +
     Math.cos(lat1) * Math.cos(lat2) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
-  return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(s), Math.sqrt(Math.max(0, 1 - s)));
+  const h = Math.max(0, Math.min(1, s));
+  return 2 * EARTH_RADIUS_M * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+}
+
+/** Spherical Haversine metres for presentation, not a WGS84 ellipsoid inverse or authoritative track length. */
+export function geodesicDistanceM(a: Coord, b: Coord): number {
+  return sphericalDistanceM(coord(a, 'geometry start'), coord(b, 'geometry end'));
 }
 
 /** Forward compass bearing in degrees [0, 360) from [lon, lat] a to b. */
 export function bearingDeg(a: Coord, b: Coord): number {
-  if (a[0] === b[0] && a[1] === b[1]) return 0;
+  const deltaLon = shortLongitudeDelta(a[0], b[0]);
+  if (a[1] === b[1] && (deltaLon === 0 || Math.abs(a[1]) === 90)) return 0;
   const lat1 = a[1] * RAD;
   const lat2 = b[1] * RAD;
-  const dLon = (b[0] - a[0]) * RAD;
+  const dLon = deltaLon * RAD;
   const y = Math.sin(dLon) * Math.cos(lat2);
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLon);
   const deg = (Math.atan2(y, x) * 180) / Math.PI;
@@ -129,8 +155,11 @@ export function polylineCumulativeDistances(geometry: readonly Coord[]): EdgeDis
   const segs: number[] = [];
   const cum: number[] = [0];
   let total = 0;
+  let previous = coord(geometry[0], 'geometry[0]');
   for (let i = 1; i < geometry.length; i++) {
-    const d = geodesicDistanceM(geometry[i - 1], geometry[i]);
+    const current = coord(geometry[i], `geometry[${i}]`);
+    const d = sphericalDistanceM(previous, current);
+    previous = current;
     if (d <= 0) {
       throw new TypeError('Route geometry: zero-length polyline segment');
     }
@@ -190,7 +219,7 @@ function interpolateOnPolyline(
   const frac = segLen <= 0 ? 0 : Math.min(1, Math.max(0, (targetGeomM - segStart) / segLen));
   const p0 = geometry[lo];
   const p1 = geometry[lo + 1];
-  const lon = p0[0] + (p1[0] - p0[0]) * frac;
+  const lon = normalizedLongitude(p0[0] + shortLongitudeDelta(p0[0], p1[0]) * frac);
   const lat = p0[1] + (p1[1] - p0[1]) * frac;
   return {
     coordinates: [lon, lat] as const,

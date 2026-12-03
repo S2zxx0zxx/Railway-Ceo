@@ -49,3 +49,33 @@ def test_reviewed_prohibition_overrides_continuation():
     t={"incoming":"e:1:0:fwd","outgoing":"e:1:1:fwd","permitted":False,"penaltyS":0,"reversal":False}
     g,_=run(*fixture(),[t])
     assert t in g["turnRules"]
+
+
+def test_one_way_segments_count_against_physical_budget(monkeypatch):
+    # Three physical segments, each yielding only one directed edge.
+    monkeypatch.setattr("india_rail_topology.MAX_SEGMENTS", 2)
+    nodes=[{"id":i,"lon":i,"lat":0} for i in range(1,5)]
+    station={"id":"osm:node/1","name":"Alpha","anchorNodeId":"node/1","anchorPoint":[1,0]}
+    ways=[{"id":1,"node_refs":[1,2,3,4],"tags":{"railway":"rail","oneway":"yes"}}]
+    with pytest.raises(ValueError,match="scope exceeds segment budget"):
+        run(nodes,ways,[station])
+    ways[0]["node_refs"].pop()
+    _,counts=run(nodes,ways,[station])
+    assert counts["edges"]==2
+    ways[0]["tags"]["oneway"]="no"
+    _,counts=run(nodes,ways,[station])
+    assert counts["edges"]==4
+
+
+def test_same_way_sequence_cannot_implicitly_authorize_direct_return():
+    nodes=[{"id":1,"lon":10,"lat":10},{"id":2,"lon":11,"lat":10}]
+    ways=[{"id":1,"node_refs":[1,2,1],"tags":{"railway":"rail"}}]
+    station={"id":"osm:node/1","name":"Alpha","anchorNodeId":"node/1","anchorPoint":[10,10]}
+    graph,_=run(nodes,ways,[station])
+    by_pair={(t["incoming"],t["outgoing"]):t for t in graph["turnRules"]}
+    for a,b in [("e:1:0:fwd","e:1:1:fwd"),("e:1:1:rev","e:1:0:rev")]:
+        assert by_pair[a,b]["reversal"]
+        assert not by_pair[a,b]["permitted"]
+    reviewed={"incoming":"e:1:0:fwd","outgoing":"e:1:1:fwd","permitted":True,"penaltyS":120,"reversal":True}
+    explicit,_=run(nodes,ways,[station],[reviewed])
+    assert reviewed in explicit["turnRules"]

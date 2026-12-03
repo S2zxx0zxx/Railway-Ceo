@@ -1,6 +1,6 @@
 import { decodeTrainProfile } from '../../domain/models';
 import { gaugeMm, volts, hertz, speedKmh, seconds, checkedAdd } from '../../domain/units';
-import { object, id, enumeration, booleanValue, nullable, distinct, list, text, version1, refine, type Decoded } from '../../domain/validation';
+import { object, id, sha256, record, enumeration, booleanValue, nullable, distinct, list, text, version1, refine, type Decoded } from '../../domain/validation';
 import { RailGraph, type GraphEdge } from '../graph';
 
 const mode = enumeration(['diesel','electric','steam']);
@@ -8,8 +8,18 @@ const operating = refine(object({mode,gaugeMm,voltageV:nullable(volts),frequency
 export type OperatingMode = Decoded<typeof operating>;
 const inference = refine(object({edgeId:id,gaugeMm:nullable(gaugeMm),electrification:nullable(enumeration(['yes','no'])),voltageV:nullable(volts),frequencyHz:nullable(hertz),maxSpeedKmh:nullable(speedKmh),reason:text(240)}),v=>[v.gaugeMm,v.electrification,v.voltageV,v.frequencyHz,v.maxSpeedKmh].some(x=>x!==null),'empty inference');
 const switchSite = object({nodeId:id,penaltyS:refine(seconds,n=>n>0,'positive switching time required')});
-export const decodeCompatibilityPolicy = refine(object({schemaVersion:version1,mode:enumeration(['Realism','Easy']),allowReversal:booleanValue,inferences:distinct(list(inference),x=>x.edgeId),modeChanges:distinct(list(switchSite),x=>x.nodeId)}),p=>p.mode==='Easy'||p.inferences.length===0,'Realism cannot infer data');
-export type CompatibilityPolicy = Decoded<typeof decodeCompatibilityPolicy>;
+const policyV1 = {schemaVersion:version1,mode:enumeration(['Realism','Easy']),allowReversal:booleanValue,inferences:distinct(list(inference),x=>x.edgeId),modeChanges:distinct(list(switchSite),x=>x.nodeId)} as const;
+const policyDecoder = object(policyV1);
+const noRealismInference = (p: Decoded<typeof policyDecoder>) => p.mode==='Easy'||p.inferences.length===0;
+const legacyPolicy = refine(policyDecoder, noRealismInference, 'Realism cannot infer data');
+const edgeSpeedCaps = distinct(list(object({edgeId:id,maxSpeedKmh:speedKmh,sourceSha256:sha256}),1),x=>x.edgeId);
+const policyWithSpeedCaps = refine(object({...policyV1,edgeSpeedCaps}), noRealismInference, 'Realism cannot infer data');
+export type CompatibilityPolicy = Decoded<typeof legacyPolicy> & { edgeSpeedCaps?: Decoded<typeof edgeSpeedCaps> };
+/** Optional scenario-bound reductions, never synthesized from inferred or absent source evidence.
+ * Old policies still decode to the exact same fields and retain their existing identity. */
+export function decodeCompatibilityPolicy(value: unknown, path='compatibility policy'): CompatibilityPolicy {
+  return Object.hasOwn(record(value,path),'edgeSpeedCaps') ? policyWithSpeedCaps(value,path) : legacyPolicy(value,path);
+}
 const traversal = object({edgeId:id,from:id,to:id,operating});
 export type Traversal = Decoded<typeof traversal>;
 const transition = object({incoming:traversal,outgoing:traversal});
@@ -32,10 +42,11 @@ export class RailCompatibility {
   readonly #policy:CompatibilityPolicy;
   readonly #inferences:Map<string,CompatibilityPolicy['inferences'][number]>;
   readonly #switches:Map<string,number>;
+  readonly #edgeSpeedCaps:Map<string,number>;
   constructor(graph:RailGraph,profile:unknown,policy:unknown) {
     if (!(graph instanceof RailGraph)) throw new TypeError('Expected validated RailGraph');
     this.#graph=graph;this.#profile=decodeTrainProfile(profile);this.#policy=decodeCompatibilityPolicy(policy);
-    this.#inferences=new Map();this.#switches=new Map();
+    this.#inferences=new Map();this.#switches=new Map();this.#edgeSpeedCaps=new Map();
     for(const row of this.#policy.inferences){
       const e=graph.edge(row.edgeId);
       if ((row.gaugeMm!==null&&e.gaugeMm!==null)||(row.electrification!==null&&e.electrification!=='unknown')||(row.voltageV!==null&&e.voltageV!==null)||(row.frequencyHz!==null&&e.frequencyHz!==null)||(row.maxSpeedKmh!==null&&e.maxSpeedKmh!==null)) throw new TypeError('Inference cannot override known edge data: '+e.id);
@@ -44,6 +55,7 @@ export class RailCompatibility {
       this.#inferences.set(e.id,row);
     }
     for(const site of this.#policy.modeChanges){graph.node(site.nodeId);this.#switches.set(site.nodeId,site.penaltyS);}
+    for(const cap of this.#policy.edgeSpeedCaps??[]){graph.edge(cap.edgeId);this.#edgeSpeedCaps.set(cap.edgeId,cap.maxSpeedKmh);}
     Object.freeze(this);
   }
   #profileAllows(o:OperatingMode):Denial|undefined{
@@ -90,7 +102,7 @@ export class RailCompatibility {
     }
     const speed=e.maxSpeedKmh??infer('maxSpeedKmh');
     if(speed===null)return missing('UNKNOWN_SPEED');
-    return Object.freeze({ok:true,edgeId:e.id,speedLimitKmh:Math.min(speed,this.#profile.maxSpeedKmh),inferences:immutableNotices(notices)});
+    return Object.freeze({ok:true,edgeId:e.id,speedLimitKmh:Math.min(speed,this.#profile.maxSpeedKmh,this.#edgeSpeedCaps.get(e.id)??speed),inferences:immutableNotices(notices)});
   }
   evaluateEdge(input:unknown):EdgeAcceptance|Denial{
     let t:Traversal;try{t=traversal(input);}catch{return bad('INVALID_TRAVERSAL');}

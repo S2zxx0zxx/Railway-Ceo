@@ -44,6 +44,7 @@ def build_topology(nodes, ways, stations, turns, *, region, source_url, snapshot
     used = set()
     edges, edge_way, structure = {}, {}, {}
     way_ids = set()
+    segment_count = 0
     for w in sorted(ways,key=lambda x:x["id"]):
         wid = w["id"]
         if type(wid) is not int or wid <= 0 or wid in way_ids:
@@ -53,7 +54,13 @@ def build_topology(nodes, ways, stations, turns, *, region, source_url, snapshot
         refs = w["node_refs"]
         if tags.get("railway") not in TRACK or not _parse_active(tags):
             raise ValueError("non-operational reviewed track")
-        if len(refs)<2 or any(type(n) is not int or n not in by_node for n in refs):
+        if len(refs)<2:
+            raise ValueError("track reference closure failed")
+        # Count physical source segments once, independent of directed expansion.
+        segment_count += len(refs) - 1
+        if segment_count > MAX_SEGMENTS:
+            raise ValueError("scope exceeds segment budget")
+        if any(type(n) is not int or n not in by_node for n in refs):
             raise ValueError("track reference closure failed")
         used.update(refs)
         gauge = _parse_pos_int_list(tags.get("gauge"))
@@ -65,8 +72,6 @@ def build_topology(nodes, ways, stations, turns, *, region, source_url, snapshot
             p,q = by_node[a],by_node[b]
             if p==q or a==b:
                 raise ValueError("degenerate track segment")
-            if len(edges)+2>2*MAX_SEGMENTS:
-                raise ValueError("scope exceeds segment budget")
             length = max(1,round(haversine_metres(*p,*q)))
             for direction,start,end,geom in (("fwd",a,b,[p,q]),("rev",b,a,[q,p])):
                 if (direction=="fwd" and one=="-1") or (direction=="rev" and one in ("yes","true","1")):
@@ -108,8 +113,11 @@ def build_topology(nodes, ways, stations, turns, *, region, source_url, snapshot
                 wa,ia,da=edge_way[a]
                 wb,ib,db=edge_way[b]
                 same_sequence=wa==wb and da==db and ib==ia+(1 if da=="fwd" else -1)
+                direct_return=edges[a]["from"]==edges[b]["to"]
+                # A repeated node can be consecutive in the source way but is
+                # not a through move. Only a reviewed decision may permit it.
                 rules.append(decisions.get((a,b),{"incoming":a,"outgoing":b,
-                    "permitted":same_sequence,"penaltyS":0,"reversal":edges[a]["from"]==edges[b]["to"]}))
+                    "permitted":same_sequence and not direct_return,"penaltyS":0,"reversal":direct_return}))
     st=[]
     seen=set()
     for s in stations:
