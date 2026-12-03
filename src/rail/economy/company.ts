@@ -137,7 +137,7 @@ export function evaluateExpansionScenario(input:unknown){
 }
 function completeSources(v:Awaited<ReturnType<typeof inspectAccountingBook>>,c:AccountingSources){
   const p=v.pending;
-  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)return false;
+  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.dividends?.length||p.equityIssues?.length||p.routeFees?.length)return false;
   const opSum=inspectOperatingSummary(c.catalog,c.operations);
   return opSum.configuredAssetCount===opSum.trainCount;
 }
@@ -187,7 +187,7 @@ export async function valueCompany(input:unknown,c:AccountingSources,request:unk
   const q=equityRequest(request),o=decodeOperatingBook(c.catalog,c.operations);
   if(o.companyId!==q.companyId)fail('company identity mismatch');
   const v=await inspectAccountingBook(input,c),p=v.pending,l=v.liquidityView;
-  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.equityIssues?.length||p.routeFees?.length)fail('unrecognized accounting sources');
+  if(p.energyLots.length||p.energyReservations.length||p.trips.length||p.operations||p.incentives||p.assets||p.marketFees?.length||p.dividends?.length||p.equityIssues?.length||p.routeFees?.length)fail('unrecognized accounting sources');
   const opSum=inspectOperatingSummary(c.catalog,o);
   if(opSum.configuredAssetCount<opSum.trainCount)fail('unconfigured asset basis');
   const bal=(accountId:string)=>BigInt(v.balances.find(x=>x.accountId===accountId)?.debitBalanceMinor??fail('missing ledger account'));

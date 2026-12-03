@@ -71,6 +71,20 @@ it('rejects mutated game policy and issues only after actual qualifying commerci
   expect(closed.equity?.companyContributionsMinor).toBe(floated.equity?.companyContributionsMinor);
   expect(closed.equity?.shares.holdings).toContainEqual({ownerId:'npc-deccan-capital',shares:10});
   expect((await (await runtime.open(JSON.parse(JSON.stringify(traded.snapshot)))).inspectFinance()).equity).toEqual(closed.equity);
+  const cap=BigInt(closed.dividendEligibility!.capMinor);
+  expect(cap).toBeGreaterThan(1001n);
+  const no=await a.inspectFinance(),prior=sum();
+  await expect(a.finance({commandId:'rc32-over-cap',action:{type:'dividend',amountMinor:String(cap+1n)}},prior)).rejects.toThrow();
+  expect(sum()).toBe(prior);
+  const paid=await a.finance({commandId:'rc32-paid',action:{type:'dividend',amountMinor:'1001'}},sum());
+  const receipt=paid.result.dividendReceipt!,afterPay=await a.inspectFinance();
+  expect(receipt.allocations.reduce((n,x)=>n+BigInt(x.amountMinor),0n)).toBe(1001n);
+  expect(BigInt(paid.result.cashBeforeMinor)-BigInt(paid.result.cashAfterMinor)).toBe(1001n);
+  expect(BigInt(no.accounting.equityMinor)-BigInt(afterPay.accounting.equityMinor)).toBe(1001n);
+  expect(afterPay.accounting.accountingProfitMinor).toBe(no.accounting.accountingProfitMinor);
+  expect(afterPay.dividendEligibility?.capMinor).toBe('0');
+  expect((await (await runtime.open(JSON.parse(JSON.stringify(paid.snapshot)))).inspectFinance()).equity?.dividends).toEqual([receipt]);
+
  }finally{s.session.close();}
 },30000);
 
