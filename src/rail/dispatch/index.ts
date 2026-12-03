@@ -91,7 +91,8 @@ const financePrepaid=object({type:enumeration(['prepay-electricity']),quantity:e
 const financeHire=object({type:enumeration(['hire-staff']),employeeId:id,roleId:id});
 const financeFire=object({type:enumeration(['fire-staff']),employeeId:id});
 const financeReward=object({type:enumeration(['claim-reward']),milestoneId:id});
-const financeStock=object({type:enumeration(['liquidate-stock'])});
+const financeStock=object({type:enumeration(['liquidate-stock','restart'])});
+const financeLiquidateTrain=object({type:enumeration(['liquidate-train']),trainId:id});
 const financeBuyTrain=object({type:enumeration(['buy-train']),trainId:id,modelId:id,yardId:id});
 const financeFitLiner=object({type:enumeration(['fit-wear-liner']),trainId:id});
 const financeSellTrain=object({type:enumeration(['sell-train']),trainId:id});
@@ -102,7 +103,7 @@ const financeIpoTrade=object({type:enumeration(['ipo-trade']),buyerId:id,sellerI
 const financeAction=(v:unknown,p='finance action')=>{
   switch(record(v,p).type){
     case 'purchase':return financePurchase(v,p);case 'contract':return financeContract(v,p);
-    case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'liquidate-stock':return financeStock(v,p);case 'claim-reward':return financeReward(v,p);
+    case 'borrow-offer':return financeBorrow(v,p);case 'upgrade-capacity':case 'hire-consultant':return financeUpgrade(v,p);case 'prepay-electricity':return financePrepaid(v,p);case 'hire-staff':return financeHire(v,p);case 'fire-staff':return financeFire(v,p);case 'restart':case 'liquidate-stock':return financeStock(v,p);case 'liquidate-train':return financeLiquidateTrain(v,p);case 'claim-reward':return financeReward(v,p);
     case 'repay':return financeRepay(v,p);case 'repay-due':case 'repay-full':return financeRepayFull(v,p);case 'pay-payroll-arrears':return financePayrollPayment(v,p);
     case 'rescue':return Object.hasOwn(record(v,p),'offerId')?financeRescueOffer(v,p):financeRescue(v,p);
     case 'refinance':return Object.hasOwn(record(v,p),'offerId')?financeRefinanceOffer(v,p):financeRefinance(v,p);
@@ -692,7 +693,18 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const jobs=[];
     let activeJobs=0;
     for(const x of op.receipts)if(x.type==='service-start'){const done=completeByJob.get(x.job.id)??null;if(done===null)activeJobs++;jobs.push({jobId:x.job.id,trainId:x.job.trainId,startS:x.job.startS,endS:x.job.endS,completedAtSimS:done});}
-    const rows=fleet.project(starts,s.fleetHistory,s.receipts.map(r=>({...r,origin:plan(r.templateId).movement.origin,routeId:plan(r.templateId).movement.routeId})),s.closures,jobs,s.extraTrains||s.retiredTrains||s.yardExtras?{extra:s.extraTrains,retired:s.retiredTrains,yardExtras:s.yardExtras}:undefined);
+    const liquidated=new Set<string>();
+    if(s.retiredTrains?.length){
+      const retired=new Set(s.retiredTrains),disposed=new Set<string>();
+      for(const {commandId,action} of allAccountingTransactions(s.accounting)){
+        if(action.type==='disposal'&&retired.has(action.trainId)){
+          disposed.add(action.trainId);
+          if(commandId.startsWith('r31:train:'))liquidated.add(action.trainId);
+        }
+      }
+      if(disposed.size!==retired.size)fail('retired train missing disposal evidence');
+    }
+    const rows=fleet.project(starts,s.fleetHistory,s.receipts.map(r=>({...r,origin:plan(r.templateId).movement.origin,routeId:plan(r.templateId).movement.routeId})),s.closures,jobs,s.extraTrains||s.retiredTrains||s.yardExtras?{extra:s.extraTrains,retired:s.retiredTrains,liquidated,yardExtras:s.yardExtras}:undefined);
     const byTrainMap=new Map<string,FleetProjectionRow>();
     const yOcc=new Map<string,number>(),bOcc=new Map<string,number>();
     for(const row of rows){
@@ -1205,8 +1217,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       let market=next.market;
       if(market&&inspectEnergyMarket(market).simTimeS<at)market=applyMarketAction(market,{expectedRevision:market.revision,action:{type:'advance',targetSimS:at}});
       next={...next,market,energy:market?inspectEnergyMarket(market).energy:next.energy};
+      if(action.type==='liquidate-train'){
+        const row=fleetRow(s,action.trainId);
+        if(row.tripId||row.jobId||row.inboundYardId||row.state==='OUT_OF_SERVICE')fail('train must be inactive and owned for liquidation');
+      }
       const recovered=await applyRecoveryCommand(next.accounting,src(next),cfg.governance,{id:aid.slice('r44:'.length),expectedAccountingRevision:next.accounting.revision,expectedSources:versionMap(next),action},market??undefined);
-      next={...next,accounting:recovered.accounting,operations:recovered.operations,energy:recovered.energy,market:recovered.market};
+      next={...next,accounting:recovered.accounting,operations:recovered.operations,energy:recovered.energy,market:recovered.market,...(action.type==='liquidate-train'?{retiredTrains:[...(s.retiredTrains??[]),action.trainId]}:{})};
     }
     return deriveState(s,{...next,revision:checkedAdd(s.revision,1)},{kind:'other'});
   }
@@ -1831,7 +1847,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const capitalAction=q.action.type==='buy-train'||q.action.type==='expand-yard'?q.action:undefined;
         const capex=capitalAction?capitalPrice(capitalAction.type==='buy-train'?catalog.entry(capitalAction.modelId).model.purchasePriceMinor:commerce!.yardExpandCostMinor,
           fleet!.yard(capitalAction.yardId).base.stationId,snapshot.simTimeS):undefined;
-        const result=freeze({commandId:q.commandId,...(capex?.index?{capex}:{}),accountingCommandId:aid,action:q.action,...(equityReceipt?{equityReceipt}:{}),...(dividendReceipt?{dividendReceipt}:{}),atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'||q.action.type==='repay-due'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
+        const result=freeze({commandId:q.commandId,...(capex?.index?{capex}:{}),accountingCommandId:aid,action:q.action,...(equityReceipt?{equityReceipt}:{}),...(dividendReceipt?{dividendReceipt}:{}),atSimS:snapshot.simTimeS,cashBeforeMinor:before.liquidityView.cashMinor,cashAfterMinor:after.liquidityView.cashMinor,availableAfterMinor:after.liquidityView.availableCashMinor,...(q.action.type==='sell-train'||q.action.type==='liquidate-train'?{sale:findOperatingDisposalReceipt(catalog,s.operations,q.action.trainId)??fail('missing sale receipt')}:{}),debtBeforeMinor:q.action.type==='repay-full'||q.action.type==='repay-due'?inspectLoanPayoffsAt(before.liquidity,snapshot.simTimeS).totalPayoffMinor:before.liquidityView.totalPayoffMinor,debtAfterMinor:after.liquidityView.totalPayoffMinor,lot:market?.inventory.lots.find(x=>x.lot.id===aid)??null,contract:market?.contracts.find(x=>x.id===aid)??null,governance:await evaluateSolvency(s.accounting,src(s),cfg.governance),journal:after.journal.slice(before.journal.length)});
         current=snapshot;return freeze({snapshot,result});
       });
     }
@@ -1866,10 +1882,11 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         nearDebtServiceMinor:String(dueAt(inspectLoanServicingAt(accounting.liquidity,end+Math.min(GAME_CREDIT_RISK.windowS,Number.MAX_SAFE_INTEGER-end)))),
         revenueMinor:period?.revenueMinor??'0',operatingCostsMinor:period?.operatingCostsMinor??'0'});
       const eqView=s.equity?inspectFictionalEquityBook(s.equity):null;
+      const liquidationAssets=governance.stage==='LIQUIDATION'&&fleet?projectFleet(s).filter(r=>r.state!=='OUT_OF_SERVICE'&&!r.tripId&&!r.jobId&&!r.inboundYardId).map(r=>({trainId:r.trainId,location:r.nodeId})):null;
       const stock=stockMarket(s,accounting,period?String(BigInt(period.revenueMinor)-BigInt(period.operatingCostsMinor)):null);
       let valuation:Awaited<ReturnType<typeof valueCompany>>|null=null,valuationError:string|null=null;
       try{valuation=await valueCompany(s.accounting,src(s),{companyId:cfg.governance.companyId,shares:eqView?.shares??null,stock:s.stock??null});}catch(e){valuationError=reason(e);}
-      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,stock,fleetProgress:configuredFleetProgress(governance),dividendEligibility:dividendEligibility(s,accounting,governance,end),governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
+      return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,accounting,loanPayoff,loanServicing,creditRisk,stock,liquidationAssets,fleetProgress:configuredFleetProgress(governance),dividendEligibility:dividendEligibility(s,accounting,governance,end),governance,valuation,valuationError,period,policy:s.accounting.policy,governancePolicy:cfg.governance,progressionEvents:projectEventWindows(eventWindows??[],current.simTimeS),rivalRankings:rivals?projectRivalRankings(rivals,cfg.governance.companyId,governance.completedTrips,current.simTimeS):null,market:s.market?inspectEnergyMarketAvailabilityAt(s.market,current.simTimeS):null,marketPolicy:s.market?.config??null,energy:inspectEnergyBook(s.energy),staffPolicy:s.operations.policy,workforce:inspectOperatingBook(catalog,s.operations).workforce,payroll:inspectOperatingBook(catalog,s.operations).receipts.filter(x=>x.type==='overhead'),supportsFinance:life!==null,equity:eqView,equityPolicy:s.equity?.policy??null,ipoEligibility:(await ipoBasis(s,accounting,governance,end)).eligibility,ipoEligibilityPolicy:ipoEligibilityPolicy??null,commerce});
     });}
     async function inspectManagement(){return serial(async()=>{
       const s=current.state,idx=getIdx(s),energyView=inspectEnergyBook(s.energy),op=inspectOperatingBook(catalog,s.operations),accounting=await inspectAccountingBook(s.accounting,src(s)),governance=await evaluateSolvency(s.accounting,src(s),cfg.governance);
