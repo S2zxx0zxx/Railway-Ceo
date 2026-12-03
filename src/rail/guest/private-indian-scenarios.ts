@@ -45,6 +45,7 @@ export const PRIVATE_CREW_REST_REVISION='rested-crew-v1' as const;
 export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
 export const PRIVATE_SUPPLIER_IMPORT_REVISION='regional-supplier-logistics-v1' as const;
 export const PRIVATE_INDUSTRY_REVISION='mineral-steel-throughput-v1' as const;
+export const PRIVATE_SEGMENT_PAYLOAD_REVISION='station-booked-payload-v1' as const;
 const GAME_SUPPLIER_REGIONS=[
  {supplierId:'west-supply',leadTimeS:4800,priceMultiplierBps:9460,shippingMinorPerPriceQuantity:'460',capacity:[{unit:'mL',quantity:'30000000'},{unit:'Wh',quantity:'24000000'}]},
  {supplierId:'east-supply',leadTimeS:14400,priceMultiplierBps:9070,shippingMinorPerPriceQuantity:'710',capacity:[{unit:'mL',quantity:'24000000'},{unit:'Wh',quantity:'33000000'}]},
@@ -64,6 +65,7 @@ export interface IndianScenarioChoice {
   freightLoadRevision?: PrivateFreightLoadRevision;
   freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION;
   freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION;
+  segmentPayloadRevision?:typeof PRIVATE_SEGMENT_PAYLOAD_REVISION;
   /** Missing on previous choices to preserve exact authenticated opening history. */
   marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
   tractionRevision?: PrivateTractionRevision;
@@ -120,6 +122,7 @@ interface CorridorTemplateSpec {
   freight?: boolean;
   mixed?: boolean;
   altVia?: string;
+  segmentPayload?: { passengerAlightIndex?:number; freightBoardIndex?:number };
 }
 
 const CORRIDOR_SPECS: readonly CorridorTemplateSpec[] = [
@@ -190,7 +193,16 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const returnFreight=choice.freightReturnRevision===PRIVATE_FREIGHT_RETURN_REVISION;
   if(returnFreight&&(choice.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION||
     choice.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))throw Error('Container return routes require the versioned industrial stock policy');
-  const corridorSpecs=returnFreight?[...CORRIDOR_SPECS,...RETURN_FREIGHT_SPECS]:CORRIDOR_SPECS;
+  const segmented=choice.segmentPayloadRevision===PRIVATE_SEGMENT_PAYLOAD_REVISION;
+  if(segmented&&(choice.tractionRevision!==PRIVATE_LOADED_TRACTION_REVISION||choice.freightLoadRevision!==PRIVATE_SHARED_FREIGHT_LOAD_REVISION))throw Error('Station bookings require versioned loaded traction and freight capacity');
+  const corridorSpecs=[
+    ...CORRIDOR_SPECS,
+    ...(returnFreight?RETURN_FREIGHT_SPECS:[]),
+    ...(segmented?[
+      {id:'hwh-tata-local',name:'Howrah–Kharagpur Local + Transfer',color:'#7f996e',modelIds:['rc-dp-01','rc-ep-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{passengerAlightIndex:1}},
+      {id:'hwh-tata-parcel',name:'Kharagpur Parcel Pickup',color:'#917f65',modelIds:['rc-fl-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{freightBoardIndex:1}},
+    ] satisfies CorridorTemplateSpec[]:[]),
+  ];
   const freightLoads=choice.freightLoadRevision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION
     ?await prepareSharedPrivateFreightLoads(corridorSpecs.filter(s=>s.freight).map(s=>({
       id:s.id,origin:s.stops[0],destination:s.stops[s.stops.length-1],
@@ -256,12 +268,13 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const planId = `plan-${tid}`;
       const serviceId = `svc-${spec.id}`;
       const dwellS = spec.stops.length > 2 ? new Array(spec.stops.length - 2).fill(180) : [];
-      const freightLoad=freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[0],spec.stops[spec.stops.length-1]):undefined;
+      const freightBoard=spec.segmentPayload?.freightBoardIndex??0;
+      const freightLoad=freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[freightBoard],spec.stops[spec.stops.length-1]):undefined;
       const maximumCargo=freightLoad?freightPayloadLimitKg(entry.model.cargoCapacityKg,freightLoad):entry.model.cargoCapacityKg;
       const nominal=entry.energyPerKm.find(n=>n.mode===entry.model.traction)?.quantityPerKm;
       const calibrated=calibratedTraction&&nominal?await buildPrivateTraction(entry.model,found.steps,nominal,maximumCargo,trackReceptive):undefined;
       const payloadCapacityKg=choice.tractionRevision===PRIVATE_LOADED_TRACTION_REVISION&&calibrated?85*entry.model.capacitySeats+maximumCargo:0;
-      rawPlans.push({ id: planId, catalogReference: ref, request: req, route: found, dynamics: { accelerationS: 45, brakingS: 45, dwellS,...(calibrated?{physics:calibrated.physics}:{}),...(payloadCapacityKg>0?{payloadCapacityKg}:{}) } });
+      rawPlans.push({ id: planId, catalogReference: ref, request: req, route: found, dynamics: { accelerationS: 45, brakingS: 45, dwellS,...(calibrated?{physics:calibrated.physics}:{}),...(payloadCapacityKg>0?{payloadCapacityKg}:{}) ,...(spec.segmentPayload?{segmentPayload:'explicit-station-load-v1'}:{}) } });
       if(calibrated)preciseEnergy.set(tid,{planId,route:found,policy:calibrated.energy});
 
       const baseIdle = entry.model.traction === 'electric' ? '25000' : '4000';
@@ -281,11 +294,12 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const orig = spec.stops[oIdx];
       const dest = spec.stops[dIdx];
       if (entry.model.capacitySeats > 0) {
-        const bId = ensureBucket(orig, dest, 'passenger');
+        const alight=spec.segmentPayload?.passengerAlightIndex??dIdx;
+        const bId = ensureBucket(orig, spec.stops[alight], 'passenger');
         claims.push({
           bucketId: bId,
           boardIndex: oIdx,
-          alightIndex: dIdx,
+          alightIndex: alight,
           requested: entry.model.capacitySeats,
           outsideWeight: routeEconomy.demand.passengerOutside,
           services: [{ serviceId, weight: routeEconomy.demand.passengerService }],
@@ -293,11 +307,11 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         });
       }
       if (entry.model.cargoCapacityKg > 0) {
-        const bId = ensureBucket(orig, dest, 'freight');
+        const bId = ensureBucket(spec.stops[freightBoard], dest, 'freight');
         if(spec.freight)industrialFreightAnchors.add(bId);
         claims.push({
           bucketId: bId,
-          boardIndex: oIdx,
+          boardIndex: freightBoard,
           alightIndex: dIdx,
           requested: Math.floor(entry.model.cargoCapacityKg),
           outsideWeight: freightOutside,
