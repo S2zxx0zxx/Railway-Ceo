@@ -129,7 +129,16 @@ export function createClockSampler(){
 export async function bindRailwayLifecycle(runner:ReturnType<typeof createOfflineRunner>,hooks:{onProgress:(v:View)=>void;onError:(e:unknown)=>void;closeRunnerOnDispose?:boolean;foregroundHeartbeatMs?:number;canHeartbeat?:()=>boolean;shouldProject?:()=>boolean}){
  const sample=createClockSampler();let disposed=false;
  const heartbeatMs=hooks.foregroundHeartbeatMs===undefined?null:integer(hooks.foregroundHeartbeatMs,'foreground heartbeat',1000,60000);
- const report=(error:unknown)=>{if(!disposed)hooks.onError(error);};
+ // A diagnostic observer is not part of the durable clock transaction.
+ // Its own failure must not turn a verified wake into an unknown commit.
+ const observerFailure=(error:unknown,observerError:unknown)=>{
+  try{console.error('R40: lifecycle error observer failed',observerError,error);}catch{/* diagnostics are best effort */}
+ };
+ const report=(error:unknown)=>{
+  if(disposed)return;
+  try{void Promise.resolve(hooks.onError(error)).catch(e=>observerFailure(error,e));}
+  catch(e){observerFailure(error,e);}
+ };
  const project=(v:View)=>{
   if(disposed)return;
   try{if(hooks.shouldProject?.()??true)hooks.onProgress(v);}
