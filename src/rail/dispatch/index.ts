@@ -12,6 +12,7 @@ import { validateRouteSnapshot, createTripQuote, validateTripQuote, type QuoteEn
 import type { prepareMovement, MovementBook } from '../movement';
 import { createScheduler, type EventTransition, type SchedulerSnapshot } from '../scheduler';
 import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, type DemandBook } from '../economy/demand';
+import { decodeDispatchPricing, selectDispatchPricing, validateDispatchPricing, type PricingClaim } from '../economy/fare-candidates';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, type EnergyBook } from '../economy/energy';
 import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
@@ -45,7 +46,10 @@ const pricing=(v:unknown,p='pricing')=>record(v,p).kind==='passenger'?passengerP
 const claim=object({bucketId:id,boardIndex:integer,alightIndex:integer,requested:positive,outsideWeight:positive,services:distinct(list(weight,1,10000),x=>x.serviceId),pricing});
 const energyFactor=object({loadFactorBps:factor,gradeFactorBps:factor,idleQuantityPerHour:energyQuantity,auxQuantityPerHour:energyQuantity,requestedRegenWh:energyQuantity,maxRegenBps:basisPoints});
 const risk=object({id,reason:text(240)});
-const template=object({id,movementPlanId:id,serviceId:id,request:raw,route:raw,claims:distinct(list(claim,0,128),x=>x.bucketId),energyFactors:list(energyFactor,1,100000),expectedCostMinor:minor,reserveMinor:minor,quoteTtlS:positive,delayRateMinorPerSecond:minor,delayCapMinor:minor,risks:distinct(list(risk,0,128),x=>x.id)});
+const templateShape={id,movementPlanId:id,serviceId:id,request:raw,route:raw,claims:distinct(list(claim,0,128),x=>x.bucketId),energyFactors:list(energyFactor,1,100000),expectedCostMinor:minor,reserveMinor:minor,quoteTtlS:positive,delayRateMinorPerSecond:minor,delayCapMinor:minor,risks:distinct(list(risk,0,128),x=>x.id)};
+const fixedTemplate=object(templateShape),pricedTemplate=object({...templateShape,dynamicPricing:decodeDispatchPricing});
+type Template=ReturnType<typeof fixedTemplate>&{dynamicPricing?:ReturnType<typeof decodeDispatchPricing>};
+const template=(v:unknown,p='template'):Template=>Object.hasOwn(record(v,p),'dynamicPricing')?pricedTemplate(v,p):fixedTemplate(v,p);
 const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:(v,p)=>integer(v,p,1,100000),maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
 const commerceServiceDefaults=object({intervalS:positive,repairThresholdBps:basisPoints,restoreToBps:basisPoints,scheduledCostMinor:minor,repairMinorPerBps:minor,scheduledDurationS:positive,repairBaseDurationS:positive,repairSecondsPerBps:integer,usefulLifeS:positive});
 const commercePolicyDecoder=object({allowBuyTrain:enumeration(['yes','no']),allowSellTrain:enumeration(['yes','no']),allowExpandYard:enumeration(['yes','no']),yardExpandCostMinor:minor,yardStepCapacity:positive,maxYardCapacity:positive,resaleRecoveryBps:basisPoints,serviceDefaults:commerceServiceDefaults});
@@ -127,6 +131,9 @@ const versionMap=(s:Opening)=>({demand:s.demand.revision,revenue:s.revenue.revis
 const sortedIds=(xs:readonly string[])=>[...xs].sort(cmp);
 const sameSortedIds=(a:readonly string[],b:readonly string[])=>a.length===b.length&&a.every((v,i)=>v===b[i]);
 const allocationKey=(claims:DemandBook['trips'][number]['claims'])=>claims.map(c=>({bucketId:c.bucketId,boardIndex:c.boardIndex,alightIndex:c.alightIndex,requested:c.requested,allocated:c.allocated,unmet:c.unmet}));
+const allocationSeal=(claims:DemandBook['trips'][number]['claims'],terms?:RevenueBook['records'][number]['terms'])=>
+  digest(terms?{claims:allocationKey(claims),passengers:terms.passengers,cargo:terms.cargo}:allocationKey(claims));
+
 const reason=(e:unknown)=>e instanceof Error?e.message:String(e);
 
 class CowIdxMap<V>{
@@ -451,6 +458,13 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const {request:_,route:__,...settings}=t;
     return {settings,request:q,route:r,movement:m,reference:ref,capacitySeats:model.capacitySeats,cargoCapacityKg:model.cargoCapacityKg,segments,requirements,energyInputs};
   }));
+  const pricingClaims=(p:typeof plans[number],refunds:readonly {classId:string;minorPerPaid:string}[]=[]):PricingClaim[]=>p.settings.claims.map(c=>{
+    const price=c.pricing;
+    return {bucketId:c.bucketId,kind:price.kind,requested:c.requested,
+      distanceM:p.segments.slice(c.boardIndex,c.alightIndex).reduce((n,x)=>checkedAdd(n,x),0),
+      ...(price.kind==='passenger'?{configuredPassengerRefundMinor:refunds.find(x=>x.classId===price.classId)?.minorPerPaid}:{}),
+    };
+  });
   plans.sort((a,b)=>cmp(a.settings.id,b.settings.id));freeze(plans);
   const planMap=new Map(plans.map(p=>[p.settings.id,p]));
   const plan=(key:string)=>planMap.get(key)??fail('unknown dispatch template');
@@ -604,6 +618,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     return y;
   };
   const fleetLog=(s:DispatchState,e:FleetRecord)=>fleet?[...s.fleetHistory,fleetRecord(e)]:s.fleetHistory;
+  const dynamicPricingClaims=new Map<string,PricingClaim[]>();
+  for(const p of plans){
+    const policy=p.settings.dynamicPricing;
+    if(!policy)continue;
+    const priced=pricingClaims(p,life?terminalPolicy(p.settings.id).refunds:[]);
+    validateDispatchPricing(policy,priced);
+    dynamicPricingClaims.set(p.settings.id,priced);
+  }
   const configurationSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,movementSha256:movement.scenarioSha256,governance:cfg.governance,plans,lifecycle:life,fleet:fleet?.config??null,...(eventWindows===null?{}:{progressionEvents:eventWindows}),...(rivals===null?{}:{progressionRivals:rivals}),...(commerce===null?{}:{commerce}),...(allowDynamicFares?{allowDynamicFares}:{}),...(ipoEligibilityPolicy===undefined?{}:{ipoEligibilityPolicy}),limits:{maxPending:cfg.maxPending,maxQuotes:cfg.maxQuotes,maxReceipts:cfg.maxReceipts,maxBulk:cfg.maxBulk}});
   const tripId=async(quoteId:string)=>'r34:trip:'+await digest({configurationSha256,quoteId});
   const accountingId=async(commandId:string)=>'r34:dispatch:'+await digest({configurationSha256,commandId});
@@ -720,7 +742,24 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(s.receipts.some(x=>plan(x.templateId).route.route.id===r.routeId&&at-x.atSimS<s.routes!.policy.minDepartureGapS))fail('minimum departure gap');
     }
     const tid=await tripId(quoteId),energyPlan=await boundEnergy(p,tid,trainId),operations=dutyCandidate(s,p,tid,trainId,at);
-    const demand=reserveDemand(s.demand,{expectedRevision:s.demand.revision,trip:{tripId:tid,serviceId:t.serviceId,dispatchSimS:at,stopIds:p.route.route.stopIds,capacitySeats:p.capacitySeats,cargoCapacityKg:p.cargoCapacityKg,claims:t.claims.map(({pricing:_,...c})=>c)}});
+    // A route owner's explicit manual fare takes precedence over simulation
+    // candidates. The original authorization for editing licensed fares stays intact.
+    const usesManualFare=t.claims.some(({pricing})=>pricing.kind==='passenger'&&overrideFares?.has(pricing.classId)&&
+      !same(overrideFares.get(pricing.classId),pricing.policy));
+    const reserve=(responsive?:ReadonlyMap<string,number>)=>{
+      const claims=t.claims.flatMap(({pricing:_,...claim})=>{
+        const requested=responsive?.get(claim.bucketId)??claim.requested;
+        return requested>0?[{...claim,requested}]:[];
+      });
+      return reserveDemand(s.demand,{expectedRevision:s.demand.revision,trip:{tripId:tid,serviceId:t.serviceId,dispatchSimS:at,
+        stopIds:p.route.route.stopIds,capacitySeats:p.capacitySeats,cargoCapacityKg:p.cargoCapacityKg,claims}});
+    };
+    const selected=t.dynamicPricing&&!usesManualFare?selectDispatchPricing(t.dynamicPricing,dynamicPricingClaims.get(templateId)!,
+      p.movement.durationS,requested=>{
+        const book=reserve(requested),candidate=findDemandTrip(book,tid)??fail('missing pricing allocation');
+        return {book,allocated:new Map(candidate.claims.map(c=>[c.bucketId,c.allocated]))};
+      }):null;
+    const demand=selected?.book??reserve();
     const allocated=findDemandTrip(demand,tid)??fail('missing candidate OD trip');
     const passengers:unknown[]=[],cargo:unknown[]=[];let expected=0n;
     for(const c of allocated.claims){
@@ -729,18 +768,23 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(kind!==rule.pricing.kind)fail('OD pricing kind mismatch');
       if(!c.allocated)continue;
       const metres=p.segments.slice(c.boardIndex,c.alightIndex).reduce((n,x)=>checkedAdd(n,x),0);
+      const candidate=selected?.prices.get(c.bucketId);
       if(rule.pricing.kind==='passenger'){
-        const activePolicy=overrideFares?.get(rule.pricing.classId)??rule.pricing.policy;
+        const activePolicy=candidate?.kind==='passenger'?candidate.policy:overrideFares?.get(rule.pricing.classId)??rule.pricing.policy;
         passengers.push({bucketId:c.bucketId,classId:rule.pricing.classId,quantity:c.allocated,policy:activePolicy});
         expected+=BigInt(c.allocated)*BigInt(calculateFare({distanceM:metres,policy:activePolicy}));
       }else{
-        const term={bucketId:c.bucketId,consignmentId:tid+':'+cargo.length,massKg:c.allocated,paidDistanceM:metres,rateMinorPerTonneKm:rule.pricing.rateMinorPerTonneKm,serviceFactorBps:rule.pricing.serviceFactorBps};
+        const activePrice=candidate?.kind==='freight'?candidate:rule.pricing;
+        const term={bucketId:c.bucketId,consignmentId:tid+':'+cargo.length,massKg:c.allocated,paidDistanceM:metres,rateMinorPerTonneKm:activePrice.rateMinorPerTonneKm,serviceFactorBps:activePrice.serviceFactorBps};
         cargo.push(term);expected+=BigInt(calculateCargoRevenue({deliveredKg:c.allocated,paidDistanceM:metres,rateMinorPerTonneKm:term.rateMinorPerTonneKm,serviceFactorBps:term.serviceFactorBps}));
       }
     }
     const revenue=issueRevenueTerms(s.revenue,demand,{expectedRevision:s.revenue.revision,expectedDemandRevision:demand.revision,terms:{tripId:tid,policySha256:configurationSha256,segmentDistancesM:p.segments,promisedDurationS:p.movement.durationS,delayRateMinorPerSecond:t.delayRateMinorPerSecond,delayCapMinor:t.delayCapMinor,passengers,cargo}});
     const terms={expectedRevenueMinor:minor(String(expected)),expectedCostMinor:t.expectedCostMinor,reserveMinor:t.reserveMinor,energy:energyPlan?.snapshot.requirements??p.requirements,demandBucketIds:t.claims.map(c=>c.bucketId),risks:t.risks};
-    return {p,tid,demand,revenue,terms,energyPlan,operations,allocationSha256:await digest(allocationKey(allocated.claims))};
+    if(selected&&selected.expectedGrossMinor!==terms.expectedRevenueMinor)fail('optimized prices differ from locked booking gross');
+    const locked=t.dynamicPricing?(findRevenueRecord(revenue,tid)??fail('missing locked pricing terms')).terms:undefined;
+    return {p,tid,demand,revenue,terms,energyPlan,operations,allocationSha256:await allocationSeal(allocated.claims,locked)};
+
   }
   async function makeOffer(s:DispatchState,at:number,q:ReturnType<typeof quoteInput>):Promise<Offer>{
     const finishProfile=beginRailwayProfile('quote.makeOffer');
@@ -1161,7 +1205,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(bound){const reserved=findEnergyReserveEvent(b.energy,r.tripId);if(!reserved||reserved.type!=='reserve'||reserved.planSha256!==bound.sha256)fail('bound trip reservation mismatch');if(closure)await bound.verifySettlement(b.energy,energyEvidence(p,(closure.arrivalSimS??closure.atSimS)-r.atSimS,closure.outcome));}
     if(b.operations.policy.workforce){const duty=findOperatingDuty(catalog,b.operations,r.tripId);if(!duty||duty.trainId!==r.trainId||duty.status!==(closure?(closure.distanceM?'settled':'cancelled'):'assigned'))fail('trip duty history mismatch');}
     if(!d||!rev||!er||!cash)return fail('missing dispatch source history');
-    if(r.atSimS>s.simTimeS||r.tripId!==await tripId(r.quoteId)||r.accountingCommandId!==await accountingId(r.commandId)||(!closure||(!fleet&&closure.outcome==='settled'))&&(!m||m.trainId!==r.trainId||m.planId!==p.movement.id||m.departureSimS!==r.atSimS)||d.dispatchSimS!==r.atSimS||rev.terms.policySha256!==configurationSha256||r.quote.quote.id!==r.quoteId||r.quote.quote.stateVersion>=b.revision||cash.amountMinor!==r.quote.quote.reserveMinor||await digest(allocationKey(d.claims))!==r.allocationSha256)fail('dispatch receipt binding mismatch');
+    if(r.atSimS>s.simTimeS||r.tripId!==await tripId(r.quoteId)||r.accountingCommandId!==await accountingId(r.commandId)||(!closure||(!fleet&&closure.outcome==='settled'))&&(!m||m.trainId!==r.trainId||m.planId!==p.movement.id||m.departureSimS!==r.atSimS)||d.dispatchSimS!==r.atSimS||rev.terms.policySha256!==configurationSha256||r.quote.quote.id!==r.quoteId||r.quote.quote.stateVersion>=b.revision||cash.amountMinor!==r.quote.quote.reserveMinor||await allocationSeal(d.claims,p.settings.dynamicPricing?rev.terms:undefined)!==r.allocationSha256)fail('dispatch receipt binding mismatch');
     await validateTripQuote(graph,p.request,r.quote,{quoteSha256:r.quoteSha256,trainId:r.trainId,stateVersion:r.quote.quote.stateVersion,simTimeS:r.atSimS,configurationSha256});
     const tx=findAccountingTransaction(b.accounting,r.accountingCommandId);
     if(!tx||tx.action.type!=='reserve-trip'||tx.action.tripId!==r.tripId||tx.action.atSimS!==r.atSimS||tx.action.amountMinor!==cash.amountMinor)fail('missing accounting reservation transaction');
