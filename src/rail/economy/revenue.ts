@@ -3,7 +3,7 @@ import { integer, minor, signedMinor, basisPoints, metres, kilograms, seconds, M
 import { object, list, distinct, id, sha256, refine, nullable, version1, record as plainRecord, type Decoded } from '../../domain/validation';
 import { decodeDemandBook, deliveredDemandQuantity, diffDemandSince, findDemandTrip, type DemandBook } from './demand';
 import type { ReadonlyTree } from '../graph';
-import { trustAndFreeze } from '../authenticated-state';
+import { editTrustedArray,trustAndFreeze } from '../authenticated-state';
 import {
   compactTerminalEntries,
   DOMAIN_COMPACT_TRIGGER,
@@ -455,9 +455,9 @@ export function settleRevenue(input:unknown,demand:unknown,command:unknown):Reve
   const transfers=prev.transferPlans?.length?transferBindings(prev,d):EMPTY_TRANSFERS;
   const e=canonicalSettlement(q.evidence);
   const nextRow:RecordRow={terms:prevRow.terms,binding:prevRow.binding,closed:{evidence:e,totals:compute(prevRow,e,d,transfers)}};
-  const nextRecords=[...(prev.records as RecordRow[])];
-  const actualIdx=nextRecords[found.activeIndex]?.terms.tripId===q.tripId?found.activeIndex:nextRecords.findIndex(x=>x.terms.tripId===q.tripId);
-  nextRecords[actualIdx]=nextRow;
+  const records=prev.records as RecordRow[];
+  const actualIdx=records[found.activeIndex]?.terms.tripId===q.tripId?found.activeIndex:records.findIndex(x=>x.terms.tripId===q.tripId);
+  const nextRecords=editTrustedArray(records,actualIdx,1,[nextRow]);
   const changedRecords=new Map([[nextRow.terms.tripId,{row:nextRow,activeIndex:actualIdx}]]);
   const changedCargo=new Map<string,boolean>();
   if(t.status==='released')for(const c of nextRow.terms.cargo)changedCargo.set(c.consignmentId,false);

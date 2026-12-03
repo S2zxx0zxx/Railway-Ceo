@@ -23,7 +23,7 @@ const canonicalCache = new WeakMap<object, string>();
 const blockDigestCache = new Map<string, string>();
 // A verified append can reuse full prefix blocks by construction, even
 // after the recent-array hint ring switches to another economic domain.
-const provenArrayPrefix=new WeakMap<object,readonly string[]>();
+const provenArrayPrefix=new WeakMap<object,readonly (string|undefined)[]>();
 const recentArrayBlocks: { arr: readonly unknown[]; fullBlocks: readonly string[] }[] = [];
 
 function cachedBlockDigestSync(key: string): string {
@@ -58,6 +58,28 @@ export function appendTrustedArray<T>(prior:readonly T[],suffix:readonly T[]):re
   const known=isTrustedFrozen(prior)?provenArrayPrefix.get(prior):undefined;
   const next=known?freezeTrustedArray([...prior,...suffix.map(x=>trustAndFreeze(x))]):trustAndFreeze([...prior,...suffix]);
   if(known)provenArrayPrefix.set(next,known);
+  return next;
+}
+
+/** Apply the edit internally before reusing any evidence. For a same-length
+ * edit, unaffected blocks on either side retain exact positions. A length
+ * change retains only complete blocks strictly before the edit. */
+export function editTrustedArray<T>(prior:readonly T[],index:number,deleteCount:number,suffix:readonly T[]):T[]{
+  if(!Number.isSafeInteger(index)||index<0||index>prior.length||!Number.isSafeInteger(deleteCount)||
+    deleteCount<0||index+deleteCount>prior.length)throw RangeError('array edit bounds');
+  const next=prior.slice();
+  next.splice(index,deleteCount,...suffix.map(x=>trustAndFreeze(x)));
+  const known=isTrustedFrozen(prior)?provenArrayPrefix.get(prior):undefined;
+  if(!known)return trustAndFreeze(next);
+  const begin=Math.floor(index/BLOCK_SIZE),end=Math.ceil((index+deleteCount)/BLOCK_SIZE);
+  let retained:readonly (string|undefined)[];
+  if(suffix.length===deleteCount){
+    const copy=known.slice();
+    for(let i=begin;i<end&&i<copy.length;i++)copy[i]=undefined;
+    retained=copy;
+  }else retained=known.slice(0,begin);
+  freezeTrustedArray(next);
+  if(retained.length)provenArrayPrefix.set(next,retained);
   return next;
 }
 

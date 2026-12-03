@@ -4,7 +4,7 @@ import { decodeDemandBucket } from '../../domain/models';
 import { integer, minor, seconds, seats, kilograms, checkedAdd, MAX_INTEGER } from '../../domain/units';
 import { object, list, distinct, enumeration, id, refine, version1, sha256, text, record, type Decoded } from '../../domain/validation';
 import type { ReadonlyTree } from '../graph';
-import { trustAndFreeze } from '../authenticated-state';
+import { editTrustedArray,trustAndFreeze } from '../authenticated-state';
 import { digest } from '../routing';
 import {
   compactTerminalEntries,
@@ -455,7 +455,7 @@ export function closeDemand(input:unknown,command:unknown):DemandBook{
   if(prev.revision===MAX_INTEGER)fail('revision overflow');
   const foundTrip=lookupTripIdx(idx,q.tripId);
   if(!foundTrip||foundTrip.trip.status!=='reserved'||foundTrip.activeIndex<0)throw new TypeError('Demand: trip not reserved');
-  const nextBuckets=[...(prev.buckets as Bucket[])],nextTrips=[...(prev.trips as Trip[])];
+  const nextBuckets=[...(prev.buckets as Bucket[])],trips=prev.trips as Trip[];
   const changedBuckets=new Map<string,{entry:Bucket;index:number}>(),changedTrips=new Map<string,{trip:Trip;activeIndex:number}>();
   const prevTrip=foundTrip.trip;
   for(const c of prevTrip.claims){
@@ -467,8 +467,8 @@ export function closeDemand(input:unknown,command:unknown):DemandBook{
     else b.bucket.available=checkedAdd(b.bucket.available,c.allocated);
   }
   const updatedTrip:Trip={...prevTrip,status:q.outcome,claims:prevTrip.claims as Claim[]};
-  const actualIdx=nextTrips[foundTrip.activeIndex]?.tripId===q.tripId?foundTrip.activeIndex:nextTrips.findIndex(x=>x.tripId===q.tripId);
-  nextTrips[actualIdx]=updatedTrip;
+  const actualIdx=trips[foundTrip.activeIndex]?.tripId===q.tripId?foundTrip.activeIndex:trips.findIndex(x=>x.tripId===q.tripId);
+  const nextTrips=editTrustedArray(trips,actualIdx,1,[updatedTrip]);
   changedTrips.set(updatedTrip.tripId,{trip:updatedTrip,activeIndex:actualIdx});
   return finalizeIncrement(idx,nextBuckets,nextTrips,changedBuckets,changedTrips);
 }
@@ -595,7 +595,7 @@ export function closeDemandPartial(input:unknown,command:unknown):DemandBook{
  const nextDelivery={stopIndex:q.delivery.stopIndex,quantities:[...q.delivery.quantities].sort((a,b)=>order(a.bucketId,b.bucketId))};
  const updatedTrip:Trip={...prevTrip,status:'partial',delivery:nextDelivery,claims:prevTrip.claims as Claim[]};
  const delivered=partialQuantities(updatedTrip);
- const nextBuckets=[...(prev.buckets as Bucket[])],nextTrips=[...(prev.trips as Trip[])];
+ const nextBuckets=[...(prev.buckets as Bucket[])],trips=prev.trips as Trip[];
  const changedBuckets=new Map<string,{entry:Bucket;index:number}>(),changedTrips=new Map<string,{trip:Trip;activeIndex:number}>();
  for(const c of prevTrip.claims){
   const found=changedBuckets.get(c.bucketId)??lookupBucketIdx(idx,c.bucketId);
@@ -603,8 +603,8 @@ export function closeDemandPartial(input:unknown,command:unknown):DemandBook{
   if(!changedBuckets.has(c.bucketId)){nextBuckets[found.index]=b;changedBuckets.set(c.bucketId,{entry:b,index:found.index});}
   const n=delivered.get(c.bucketId)!;b.bucket.reserved-=c.allocated;b.bucket.served=checkedAdd(b.bucket.served,n);b.bucket.available=checkedAdd(b.bucket.available,c.allocated-n);
  }
- const actualIdx=nextTrips[foundTrip.activeIndex]?.tripId===q.tripId?foundTrip.activeIndex:nextTrips.findIndex(x=>x.tripId===q.tripId);
- nextTrips[actualIdx]=updatedTrip;
+ const actualIdx=trips[foundTrip.activeIndex]?.tripId===q.tripId?foundTrip.activeIndex:trips.findIndex(x=>x.tripId===q.tripId);
+ const nextTrips=editTrustedArray(trips,actualIdx,1,[updatedTrip]);
  changedTrips.set(updatedTrip.tripId,{trip:updatedTrip,activeIndex:actualIdx});
  return finalizeIncrement(idx,nextBuckets,nextTrips,changedBuckets,changedTrips);
 }

@@ -11,7 +11,7 @@ import {assessGameCreditRisk,GAME_CREDIT_RISK} from '../economy/game-credit-risk
 import {projectTripContribution} from '../economy/trip-contribution';
 import {PRIVATE_WEAR_LINER,canFitWearLiner} from '../economy/reliability-refit';
 import {beginRailwayProfile} from '../profiling';
-import { appendTrustedArray,isTrustedFrozen, trustAndFreeze, freezeTrustedArray } from '../authenticated-state';
+import { appendTrustedArray,editTrustedArray,isTrustedFrozen, trustAndFreeze } from '../authenticated-state';
 import { immutableReplayCache } from '../immutable-replay';
 import { DOMAIN_MAX_LIST_SIZE } from '../domain-checkpoint';
 import { integer, checkedAdd, minor, energyQuantity, basisPoints } from '../../domain/units';
@@ -258,11 +258,7 @@ class CowIdxMap<V>{
 function insertSorted<T>(arr:readonly T[],item:T,cmpFn:(a:T,b:T)=>number):T[]{
   let lo=0,hi=arr.length;
   while(lo<hi){const mid=(lo+hi)>>>1;if(cmpFn(arr[mid],item)<0)lo=mid+1;else hi=mid;}
-  const out=new Array<T>(arr.length+1);
-  for(let i=0;i<lo;i++)out[i]=arr[i];
-  out[lo]=item;
-  for(let i=lo;i<arr.length;i++)out[i+1]=arr[i];
-  return out;
+  return editTrustedArray(arr,lo,0,[item]);
 }
 
 const trustedMarketEnergyPairs=new WeakMap<object,WeakSet<object>>();
@@ -486,7 +482,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(opts.addReceipt){
       const r=trustAndFreeze(opts.addReceipt);
       if(receipts.length>=cfg.maxReceipts||receiptByCmd.has(r.commandId)||receiptByQuote.has(r.quoteId)||receiptByTrip.has(r.tripId)||(!fleet&&receiptByTrain.has(r.trainId))||closureByCmd.has(r.commandId))fail('duplicate or receipt limit');
-      receipts=freezeTrustedArray(insertSorted(receipts,r,(a,b)=>cmp(a.commandId,b.commandId))) as DispatchReceipt[];
+      receipts=insertSorted(receipts,r,(a,b)=>cmp(a.commandId,b.commandId));
       receiptByCmd=receiptByCmd.set(r.commandId,r);
       receiptByQuote=receiptByQuote.set(r.quoteId,r);
       receiptByTrip=receiptByTrip.set(r.tripId,r);
@@ -507,7 +503,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(opts.addClosure){
       const c=trustAndFreeze(opts.addClosure);
       if(closures.length>=cfg.maxReceipts||closureByCmd.has(c.commandId)||closureByTrip.has(c.tripId)||receiptByCmd.has(c.commandId))fail('duplicate terminal receipt');
-      closures=freezeTrustedArray(insertSorted(closures,c,(a,b)=>cmp(a.tripId,b.tripId))) as TerminalReceipt[];
+      closures=insertSorted(closures,c,(a,b)=>cmp(a.tripId,b.tripId));
       closureByCmd=closureByCmd.set(c.commandId,c);
       closureByTrip=closureByTrip.set(c.tripId,c);
       const orig=activeReceiptsByTrip.get(c.tripId);

@@ -31,7 +31,7 @@ async function artifactMatches(path,expectedSha){
 }
 const checks=Array.isArray(report.checks)?report.checks:[];
 const checkedFiles=new Map();
-for(const name of ['game','android-webview','android-guest','save-and-replay','fleet-100','fleet-1000','economy-active','package-integrity']){
+for(const name of ['game','android-webview','android-guest','save-and-replay','fleet-terminal-5001','fleet-100','fleet-1000','economy-active','economy-freight-active','package-integrity','android-private-physical']){
  const matching=checks.filter(c=>c?.name===name);
  const ok=matching.length===1&&matching[0].head===head&&matching[0].passed===true&&await artifactMatches(matching[0].artifactPath,matching[0].artifactSha256);
  need(ok,name+' lacks an exact-head successful evidence artifact');
@@ -57,7 +57,12 @@ for(const difficulty of ['easy','realism']){
   if(checksPassed){prior=sample.trips;configuration=sample.configurationSha256;}
  }
 }
-const freight=sourceEconomy.filter(x=>x?.mode==='funded-electric-freight');
+let freight=[];
+try {
+ const file=checkedFiles.get('economy-freight-active');
+ if(file)freight=readFileSync(file,'utf8').trim().split(/\r?\n/).filter(Boolean).map(line=>JSON.parse(line))
+  .filter(x=>x?.mode==='funded-electric-freight');
+} catch { errors.push('Active freight economy artifact is not valid NDJSON'); }
 let priorFreight=0;
 for(const days of [1,7,30,90,365]){
  const rows=freight.filter(x=>x.days===days), sample=rows[0];
@@ -80,6 +85,18 @@ for(const tier of [100,1000]){
  } catch { /* Invalid or malformed workload report stays failed. */ }
  need(passed,'Fleet '+tier+' lacks measured, deadline-bounded equal replay and settlement evidence');
 }
+let terminalLifetime=false;
+try{
+ const file=checkedFiles.get('fleet-terminal-5001');
+ if(file){
+  const r=JSON.parse(readFileSync(file,'utf8'));
+  terminalLifetime=r.scope==='SYNTHETIC_NOT_PRODUCTION'&&r.n===5001&&r.settlements===5001&&r.eventBudget===1024&&
+    r.deadlineMs===900000&&Number.isFinite(r.elapsedWallMs)&&r.elapsedMs>0&&r.elapsedWallMs>=r.elapsedMs&&r.elapsedWallMs<r.deadlineMs&&
+    hash64(r.checksum)&&hash64(r.configurationSha256)&&r.metrics?.completedTrips===5001&&r.metrics?.reservedMinor==='0'&&
+    Array.isArray(r.metrics?.inventory)&&r.metrics.inventory.length>0&&r.metrics.inventory.every(x=>x.reserved==='0');
+ }
+}catch{ /* A missing, counterfeit-shape or incomplete artifact is not positive evidence. */ }
+need(terminalLifetime,'The 5,001-terminal synthetic run lacks complete deadline-bounded replay evidence');
 const ledger='docs/railway/RC_MASTER_40_CONSOLIDATED_REMEDIATION.csv';
 const dispositionKey=(id,kind)=>id+':'+kind;
 const entries=readFileSync(ledger,'utf8').split(/\r?\n/).slice(1).filter(line=>line.length);
@@ -89,12 +106,14 @@ const open=residuals.filter(([, ,kind,state])=>['OPEN','CARRY_FORWARD','PARTIAL'
  ['package','owner-remediation','remediation-batch','explicit-residual','historical-defect','historical-verification'].includes(kind));
 need(open.length===0,open.length+' consolidated ledger rows remain open, including '+open.slice(0,8).map(([,id,kind])=>dispositionKey(id,kind)).join(', '));
 const dispositions=Array.isArray(report.dispositions)?report.dispositions:[];
-for(const prefix of ['RC','F']){
- const last=prefix==='RC'?40:15;
- for(let i=1;i<=last;i++){
-  const id=prefix+(prefix==='RC'?'-':'')+String(i).padStart(2,'0'),rows=dispositions.filter(x=>x?.id===id);
-  need(rows.length===1&&rows[0].status==='verified'&&await artifactMatches(rows[0].evidencePath,rows[0].evidenceSha256),id+' is not independently closed');
- }
+const expectedDispositions=[
+ ...Array.from({length:40},(_,i)=>['RC-'+String(i+1).padStart(2,'0'),'package']),
+ ...Array.from({length:12},(_,i)=>['F'+String(i+1).padStart(2,'0'),'remediation-batch']),
+ ...Array.from({length:15},(_,i)=>['F'+String(i+1).padStart(2,'0'),'owner-remediation']),
+];
+for(const [id,kind] of expectedDispositions){
+ const rows=dispositions.filter(x=>x?.id===id&&x?.kind===kind);
+ need(rows.length===1&&rows[0].status==='verified'&&await artifactMatches(rows[0].evidencePath,rows[0].evidenceSha256),dispositionKey(id,kind)+' is not independently closed');
 }
 const result={head,tree,scope:'Evidence consistency only; verify independently collected workflow, artifact and merge provenance separately.',metadataGatePassed:errors.length===0,errors};
 console.log(JSON.stringify(result,null,2));
