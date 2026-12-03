@@ -227,6 +227,70 @@ try {
     const m=el.transform.baseVal.getItem(0).matrix;return {x:m.e,y:m.f};
   });
   assert.ok(Math.hypot(markerAtBase.x-baseAt.x,markerAtBase.y-baseAt.y)<0.001,'Starter marker must be at the persisted base');
+  if(cli['gameplay-panels']){
+    const field=game.locator('.rc-map-plane > svg');
+    const before=Number((await field.getAttribute('viewBox')).split(' ')[2]);
+    await game.getByRole('button',{name:'Fit India'}).tap();
+    const vb=(await field.getAttribute('viewBox')).split(' ').map(Number);
+    assert.ok(vb[2]>before*4&&vb[0]<=-1350&&vb[0]+vb[2]>=1900&&vb[1]<=-1400&&vb[1]+vb[3]>=1800,'Physical framing must fit the full India extent');
+    await game.locator('[data-geographic-backdrop=ready]').waitFor({state:'attached'});
+    await page.screenshot({path:`${outDir}/11_india_fit.png`});
+    await game.getByRole('button',{name:'Map layers'}).tap();
+    const layers=game.getByRole('region',{name:'Map layers'});
+    await layers.waitFor();
+    assert.equal(await layers.locator('[aria-disabled=true]').count(),2);
+    const trainOverlay=layers.getByRole('switch',{name:'Train markers'});
+    await trainOverlay.tap();assert.equal(await trainOverlay.getAttribute('aria-checked'),'false');await trainOverlay.tap();
+    await page.screenshot({path:`${outDir}/12_layers.png`});
+    await layers.getByRole('button',{name:'Close map layers'}).tap();
+    await page.reload();
+    await game.waitFor();
+    await starterMarker.waitFor();
+    await game.getByRole('button',{name:'Game settings'}).tap();
+    const settings=page.getByRole('dialog',{name:'SETTINGS'});
+    const battery=settings.getByRole('switch',{name:'Battery saving mode'});
+    await battery.tap();assert.equal(await battery.getAttribute('aria-checked'),'true');
+    await page.screenshot({path:`${outDir}/13_settings.png`});
+    await settings.getByRole('button',{name:'Board',exact:true}).tap();
+    const board=page.getByRole('dialog',{name:'BOARD'});
+    await board.getByRole('link',{name:/FinCoPilot/}).waitFor();
+    await board.getByText('Dragon Arena',{exact:true}).waitFor();
+    assert.equal(await board.getByText(/Discord/).count(),0);
+    await board.getByRole('button',{name:'FAQ',exact:true}).tap();
+    await page.getByRole('dialog',{name:'FAQ'}).getByText('Will logging out delete my railway?').tap();
+    await page.getByRole('button',{name:'Settings',exact:true}).tap();
+    await settings.getByRole('button',{name:'Logout',exact:true}).tap();
+    await settings.getByRole('button',{name:'Confirm logout',exact:true}).tap();
+    await page.getByRole('button',{name:'Resume saved company'}).tap();
+    await game.waitFor();
+    await game.getByRole('button',{name:'Game settings'}).tap();
+    assert.equal(await battery.getAttribute('aria-checked'),'true');
+    await battery.tap();
+    await settings.getByRole('button',{name:'Close settings'}).tap();
+    for(const [aria,title,unit,shot] of [[/^Fuel inventory/,'FUEL','L','fuel'],[/^Electricity inventory/,'SPOT MARKET','kWh','spot']]){
+      await game.getByRole('button',{name:aria}).tap();
+      const market=page.getByRole('dialog',{name:title});
+      const input=market.getByLabel('Purchase quantity in '+unit,{exact:true});
+      await market.locator(".rc-overlay-shell").evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
+      await input.waitFor();
+      const slider=market.getByRole('slider',{name:'Drag to set purchase amount'});
+      await slider.press('ArrowRight');
+      assert.notEqual(await input.inputValue(),'0');
+      await input.fill('1');
+      const scroll=market.getByLabel(title+' content',{exact:true});
+      assert.ok(await scroll.evaluate(el=>el.scrollHeight>el.clientHeight));
+      await scroll.evaluate(el=>el.scrollTo(0,0));
+      await page.screenshot({path:`${outDir}/14_${shot}_top.png`});
+      await market.getByRole('button',{name:'REVIEW PURCHASE'}).tap();
+      await market.getByText('Exact debit').waitFor();
+      await market.getByRole('button',{name:'CONFIRM TRANSACTION',exact:true}).tap();
+      await market.getByText('Saved: Purchase 1 '+unit,{exact:true}).waitFor();
+      await market.getByRole('region',{name:'Energy price history'}).scrollIntoViewIfNeeded();
+      await market.getByRole('img',{name:/saved price history/}).waitFor();
+      await page.screenshot({path:`${outDir}/14_${shot}_history.png`});
+      await market.getByRole('button',{name:'Close '+title.toLowerCase()}).tap();
+    }
+  }
   await page.screenshot({path:`${outDir}/02_first_map_390.png`});
   await page.setViewportSize({width:320,height:640});
   await assertNoOverflow('first-map-320');
@@ -290,6 +354,9 @@ try {
   await game.getByRole('button',{name:'Close departure summary'}).click();
   const marker=game.getByTestId('ui05-marker-trn-01');
   const before=await marker.evaluate(el=>[el.getAttribute('data-x'),el.getAttribute('data-y')]);
+  if(cli['gameplay-panels']){
+    await game.getByRole('button',{name:'YARDED (0)',exact:true}).waitFor();
+  }
   await game.getByRole('button',{name:/ENROUTE \(1\)/}).waitFor({timeout:30000});
   const compact=game.getByRole('button',{name:'Open A-Line train details'});
   await compact.click();
@@ -309,6 +376,20 @@ try {
   if(await fleetClose.count())await fleetClose.click();
   await game.getByRole('button',{name:'Zoom in',exact:true}).click();
   await game.getByRole('button',{name:'Zoom out',exact:true}).click();
+  if(cli['gameplay-panels']){
+    await game.getByRole('button',{name:'FINANCE',exact:true}).tap();
+    const marketing=page.getByRole('dialog',{name:'MARKETING'});
+    await marketing.getByText('General reputation campaign',{exact:true}).tap();
+    await marketing.locator('details[open]').getByText(/Starting a campaign is not enabled/).waitFor();
+    await page.screenshot({path:`${outDir}/15_marketing.png`});
+    await marketing.getByRole('button',{name:'Stock Exchange',exact:true}).tap();
+    const stock=page.getByRole('dialog',{name:'STOCK EXCHANGE'});
+    await stock.getByText('SCREEN PREVIEW · NO TRANSACTIONS',{exact:true}).waitFor();
+    await stock.getByRole('button',{name:'Finance',exact:true}).tap();
+    const finance=page.getByRole('dialog',{name:'FINANCE'});
+    await finance.getByText('Available cash',{exact:true}).waitFor();
+    await finance.getByRole('button',{name:'Close finance'}).tap();
+  }
   await page.screenshot({path:`${outDir}/03_map_running_390.png`});
   if(!routeOnly){
   await game.getByRole('button',{name:'YARD',exact:true}).click();
@@ -348,7 +429,8 @@ try {
   // 4. Finance & Virtual IPO issue
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await game.waitFor();
-  await game.getByRole('navigation',{name:'Game navigation'}).getByRole('button',{name:'FINANCE',exact:true}).click();
+  await game.getByRole('navigation',{name:'Game navigation'}).getByRole('button',{name:'COMPANY',exact:true}).click();
+  await page.getByRole('navigation',{name:'Financial sections'}).getByRole('button',{name:'Summary',exact:true}).click();
   await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
   await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Company', exact: true }).click();

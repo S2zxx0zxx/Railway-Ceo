@@ -8,11 +8,11 @@ type Props=ComponentProps<typeof FleetTrainDrawer>;
 type Row=Management['rows'][number];
 const noop=()=>undefined;
 const makeRow=(trainId:string,state:string,conditionBps:number,trip?:{expectedArrivalSimS:number})=>({
-  trainId,state,condition:{conditionBps},trip,location:[{id:'hwh',name:'Howrah Junction'}],
+  trainId,state,nodeId:'hwh',condition:{conditionBps},maintenance:{availability:'AVAILABLE'},trip,location:[{id:'hwh',name:'Howrah Junction'}],
   model:{name:'River Finch',modelRevision:1,model:{id:'rc-dp-01',maxSpeedKmh:110,rangeM:900000,capacitySeats:640,cargoCapacityKg:0},energyPerKm:[{unit:'mL',quantityPerKm:'2850'}]},
 } as unknown as Row);
 const makeTrip=(trainId:string,arrivalSimS:number|null)=>(
-  {receipt:{trainId,templateId:'real-hwh-ndls'},closure:arrivalSimS===null?null:{arrivalSimS}}
+  {receipt:{trainId,templateId:'real-hwh-ndls'},closure:arrivalSimS===null?null:{arrivalSimS,outcome:'settled',nodeId:'hwh'}}
 ) as Management['trips'][number];
 function render(partial:Partial<Props>&{management:Management}){
   const standard:Omit<Props,'management'>={bucket:'yarded',selectedId:'trn-01',detail:false,busy:false,onBucket:noop,onSelect:noop,onBack:noop,onClose:noop,
@@ -53,5 +53,13 @@ describe('map fleet drawer',()=>{
     for(const fact of ['Howrah Junction → New Delhi','850 km','900 km','640','2.85 L'])expect(detailed).toContain(fact);
     expect(detailed).not.toContain('PARK LOCOMOTIVE');
     expect(render({management:m,bucket:'station',detail:true,onPark:noop})).toContain('PARK LOCOMOTIVE');
+  });
+  test('station list uses reference columns and only selects reviewable trains',()=>{
+    const m=management([makeRow('trn-01','SETTLED',9900),makeRow('trn-02','SETTLED',9800)],[makeTrip('trn-01',2400),makeTrip('trn-02',2500)]);
+    const inStation=render({management:m,bucket:'station',canReviewSelected:r=>r.trainId==='trn-01',onReviewSelected:noop});
+    for(const value of ['AT STATION','ROUTE','WEAR','ARRIVED','FLEET ACTIONS','Show only in-service trains','Select all reviewable trains','Select A-Line for departure review','REVIEW DEPARTURE'])expect(inStation).toContain(value);
+    expect(inStation).toContain('data-ready="true"');
+    expect(inStation).not.toContain('Select B-Line for departure review');
+    expect(inStation).not.toContain('DEPART ALL');
   });
 });

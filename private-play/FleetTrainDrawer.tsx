@@ -1,8 +1,8 @@
-import {useMemo} from 'react';
+import {useMemo,useState,type CSSProperties} from 'react';
 import {ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CircleDot, Clock, MapPin, TrainFront, Warehouse, Wrench, X} from 'lucide-react';
 import type {Management} from '../src/rail/map/projection';
 import {ModelArtwork} from '../src/ui/railway/ModelArtwork';
-import type {TrainBucket} from './gameplay-model.mjs';
+import {inServiceAtStation,type TrainBucket} from './gameplay-model.mjs';
 import './fleet-train-drawer.css';
 
 type Row=Management['rows'][number];
@@ -73,12 +73,20 @@ function buildHistory(trips:Management['trips']){
  return {latest,aliases};
 }
 
-export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,tutorial=false}: {
+export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false}: {
  management:Management; bucket:TrainBucket; selectedId:string; detail:boolean; busy:boolean;
  bucketFor:(row:Row)=>TrainBucket; onBucket:(bucket:TrainBucket)=>void; onSelect:(trainId:string)=>void; onBack:()=>void; onClose:()=>void;
  onCreateRoute?:()=>void; onPark?:()=>void; onUnpark?:()=>void; tutorial?:boolean;
+ onReviewSelected?:(trainId:string)=>void; canReviewSelected?:(row:Row)=>boolean;
 }) {
+ const [serviceOnly,setServiceOnly]=useState(false);
+ const [checked,setChecked]=useState<ReadonlySet<string>>(()=>new Set());
  const history=useMemo(()=>buildHistory(management.trips),[management.trips]);
+ const restyledRoutes=useMemo(()=>({
+  assignments:new Map(management.licensedRoutes?.assignments.map(a=>[a.trainId,a.routeId])),
+  colors:new Map(management.licensedRoutes?.routes.map(r=>[r.routeId,r.settings.color])),
+  templateRoutes:new Map(management.templates.map(t=>[t.id,t.route.id])),
+ }),[management.licensedRoutes,management.templates]);
  const rows=useMemo(()=>{
   const groups={enroute:[],station:[],yarded:[],pending:[]} as Record<TrainBucket,Row[]>;
   for(const row of management.rows)groups[bucketFor(row)].push(row);
@@ -87,6 +95,14 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
  const current=rows[bucket].find(row=>row.trainId===selectedId);
  const firstStarter=management.trips.length===0&&management.rows.length===1&&!!current;
  const showCard=!!current&&(detail||firstStarter);
+ const stationList=bucket==='station'&&!showCard;
+ const compactRows=stationList&&serviceOnly ? rows.station.filter(inServiceAtStation) : rows[bucket];
+ const reviewable=stationList&&onReviewSelected&&canReviewSelected ? compactRows.filter(canReviewSelected) : [];
+ const reviewableIds=new Set(reviewable.map(r=>r.trainId));
+ const selectedForReview=reviewable.filter(r=>checked.has(r.trainId));
+ const hideServiceToggle=rows.station.length===0;
+ const chooseRow=(id:string,value:boolean)=>setChecked(old=>{const next=new Set(old);if(value)next.add(id);else next.delete(id);return next;});
+ const chooseAll=(value:boolean)=>setChecked(value?new Set(reviewableIds):new Set());
  const title=(row:Row)=>history.aliases.get(row.trainId)??trainName(row.trainId);
  const currentTrip=current?history.latest.get(current.trainId):undefined;
  const assignment=current?management.licensedRoutes?.assignments.find(item=>item.trainId===current.trainId):undefined;
@@ -99,8 +115,14 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
  const next=current?nextStop(current,currentTrip,template):undefined;
  const fare=route?.settings.fares.length===1?route.settings.fares[0]:undefined;
  const status=(row:Row)=>row.condition.conditionBps===0&&bucketFor(row)==='yarded'?'Needs repair':bucketFor(row)==='station'?'At station':statuses[row.state]??row.state.replaceAll('_',' ').toLowerCase();
+ const rowColor=(row:Row)=>{
+  const historyTemplate=history.latest.get(row.trainId)?.receipt.templateId;
+  const pastRoute=historyTemplate?restyledRoutes.templateRoutes.get(historyTemplate):undefined;
+  const assigned=restyledRoutes.assignments.get(row.trainId)??row.routeId??pastRoute;
+  return assigned?restyledRoutes.colors.get(assigned):undefined;
+ };
  return <aside className="rc-drawer rc-fleet-drawer" aria-label="Train list" aria-busy={busy}>
-   <header className="rc-drawer-title">{detail&&current&&<button className="rc-fleet-back" type="button" aria-label="Back to train list" onClick={onBack}><ArrowLeft size={18}/></button>}{tabs.find(t=>t[0]===bucket)?.[1]}<button type="button" aria-label="Close train list" onClick={onClose}><X size={20}/></button></header>
+   <header className="rc-drawer-title">{detail&&current&&<button className="rc-fleet-back" type="button" aria-label="Back to train list" onClick={onBack}><ArrowLeft size={18}/></button>}{bucket==='station'?'AT STATION':tabs.find(t=>t[0]===bucket)?.[1]}<button type="button" aria-label="Close train list" onClick={onClose}><X size={20}/></button></header>
    <div className="rc-drawer-scroll rc-fleet-scroll">
      {rows[bucket].length===0&&<p className="rc-fleet-empty">No trains in this category.</p>}
      {showCard&&current?<article className="rc-train-card rc-fleet-feature" aria-label={title(current)+' train details'}>
@@ -128,20 +150,29 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
            {remainingDemand!==undefined&&<div><dt>Remaining passenger demand</dt><dd>{integer.format(remainingDemand)}</dd></div>}
          </dl>}
        </div>
-     </article>:rows[bucket].length>0&&<div className="rc-fleet-compact">
-       <div className="rc-fleet-columns" aria-hidden="true"><span>LINE</span><span>WEAR</span><span>ARRIVAL</span></div>
-       {rows[bucket].map(row=><button className="rc-fleet-compact-row" type="button" key={row.trainId} onClick={()=>onSelect(row.trainId)} aria-label={'Open '+title(row)+' train details'}>
-         <span className="rc-fleet-line"><TrainFront size={14} aria-hidden="true"/><span><b>{title(row)}</b><small>{bucket==='station'?centre(row)??status(row):status(row)}</small></span></span>
-         <span className="rc-fleet-wear">{wear(row)}</span><span className="rc-fleet-arrival">{arrival(row,history.latest.get(row.trainId),management.simTimeS)??'—'}<ChevronRight size={14} aria-hidden="true"/></span>
-       </button>)}
+     </article>:compactRows.length>0&&<div className="rc-fleet-compact" data-selectable={reviewable.length>0||undefined}>
+       <div className="rc-fleet-columns"><span>ROUTE</span><span>WEAR</span><span>{bucket==='station'?'ARRIVED':bucket==='enroute'?'ARRIVAL':bucket==='pending'?'DEPARTURE':'STATUS'}</span>{reviewable.length>0&&<input aria-label="Select all reviewable trains" type="checkbox" checked={selectedForReview.length===reviewable.length} ref={input=>{if(input)input.indeterminate=selectedForReview.length>0&&selectedForReview.length<reviewable.length;}} onChange={e=>chooseAll(e.target.checked)} disabled={busy}/>}</div>
+       {compactRows.map(row=>{const color=rowColor(row);const available=inServiceAtStation(row);return <div className="rc-fleet-row-wrap" key={row.trainId} style={color?{'--fleet-route-color':color} as CSSProperties:undefined}>
+         <button className="rc-fleet-compact-row" type="button" onClick={()=>onSelect(row.trainId)} aria-label={'Open '+title(row)+' train details'} disabled={busy}>
+           <span className="rc-fleet-line"><span><b>{title(row)}</b>{bucket!=='station'&&<small>{status(row)}</small>}</span><TrainFront size={14} aria-hidden="true"/></span>
+           <span className="rc-fleet-wear">{wear(row)}</span><span className="rc-fleet-arrival">{bucket==='yarded'?status(row):arrival(row,history.latest.get(row.trainId),management.simTimeS)??'—'}{bucket==='station'?<i className="rc-fleet-status-dot" data-ready={available} aria-label={available?'In service':'Not in service'}/>:<ChevronRight size={12} aria-hidden="true"/>}</span>
+         </button>
+         {reviewable.length>0&&(reviewableIds.has(row.trainId)?<input type="checkbox" aria-label={'Select '+title(row)+' for departure review'} checked={checked.has(row.trainId)} onChange={e=>chooseRow(row.trainId,e.target.checked)} disabled={busy}/>:<span className="rc-fleet-row-spacer"/>)}
+       </div>;})}
      </div>}
+     {stationList&&serviceOnly&&rows.station.length>0&&!compactRows.length&&<p className="rc-fleet-empty">No trains at this station are currently in service.</p>}
    </div>
+   {stationList&&!hideServiceToggle&&<div className="rc-route-actions rc-fleet-actions rc-fleet-station-actions"><h2>FLEET ACTIONS</h2>
+    {onReviewSelected&&reviewable.length>0&&<button type="button" className="rc-primary-action" disabled={busy||selectedForReview.length!==1} onClick={()=>{const selected=selectedForReview[0];if(selectedForReview.length===1&&selected)onReviewSelected(selected.trainId);}}>REVIEW DEPARTURE</button>}
+    {onReviewSelected&&reviewable.length>0&&<p>{selectedForReview.length>1?'Review one train at a time.':'Ticket review is required before departure.'}</p>}
+    <label className="rc-fleet-service-switch"><span>IN SERVICE</span><input type="checkbox" role="switch" aria-label="Show only in-service trains" checked={serviceOnly} disabled={busy} onChange={e=>{setServiceOnly(e.target.checked);setChecked(new Set());}}/><i aria-hidden="true"/></label>
+   </div>}
    {current&&(showCard||tutorial)&&(onCreateRoute||onPark||onUnpark)&&<div className="rc-route-actions rc-fleet-actions"><h2>ROUTE ACTIONS</h2>
     {onCreateRoute&&<button className={'rc-primary-action'+(tutorial?' rc-teach-highlight':'')} disabled={busy} type="button" onClick={onCreateRoute}>+ CREATE NEW ROUTE</button>}
     {onPark&&<button className="rc-fleet-secondary" disabled={busy} type="button" onClick={onPark}>PARK LOCOMOTIVE</button>}
     {onUnpark&&<button className="rc-fleet-secondary" disabled={busy} type="button" onClick={onUnpark}>RELEASE FROM YARD</button>}
    </div>}
    <button className="rc-drawer-handle" type="button" aria-label="Collapse train list" onClick={onClose}><ChevronLeft/></button>
-   <nav className="rc-drawer-tabs" aria-label="Fleet status">{tabs.map(([id,name,Icon])=><button type="button" key={id} aria-pressed={bucket===id} aria-label={name+' ('+rows[id].length+')'} onClick={()=>onBucket(id)}><i>{rows[id].length}</i><Icon aria-hidden="true"/>{name}</button>)}</nav>
+   <nav className="rc-drawer-tabs" aria-label="Fleet status">{tabs.map(([id,name,Icon])=><button type="button" key={id} aria-pressed={bucket===id} aria-label={name+' ('+rows[id].length+')'} onClick={()=>{setChecked(new Set());onBucket(id);}}><i>{rows[id].length}</i><Icon aria-hidden="true"/>{name}</button>)}</nav>
  </aside>;
 }

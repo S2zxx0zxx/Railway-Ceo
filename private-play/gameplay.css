@@ -12,7 +12,6 @@
 .rc-hex{width:90%;aspect-ratio:1.25;background:var(--navy);clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);display:grid;place-items:center;color:white}
 .rc-hex svg{width:48%;height:auto;stroke-width:1.8}.rc-side-nav button span:last-child{background:#fff;border-radius:7px;width:100%;font-size:clamp(9px,2vw,15px);padding:3px 0;white-space:nowrap}.rc-side-nav .rc-shop .rc-hex{background:#26396a;color:#ffd83d}.rc-side-nav .rc-shop span:last-child{background:#ffd83d}
 .rc-list-toggle{position:absolute;z-index:3;left:0;top:61%;background:white;border:3px solid var(--navy);border-left:0;border-radius:0 28px 28px 0;width:36px;height:57px;color:var(--navy);display:grid;place-items:center}
-.rc-map-tools{position:absolute;z-index:3;bottom:max(2.5vh,env(safe-area-inset-bottom));left:5%;display:flex;gap:6px}.rc-map-tools>div{display:flex;border:3px solid var(--navy);border-radius:25px;background:white;overflow:hidden}.rc-map-tools button{border:0;background:white;color:var(--navy);width:clamp(32px,9.6vw,65px);height:clamp(33px,9.5vw,62px);display:grid;place-items:center}.rc-map-tools button+button{border-left:2px solid var(--navy)}.rc-map-tools svg{width:55%;height:auto}
 .rc-drawer{position:absolute;z-index:4;left:0;top:10.4vh;bottom:0;width:68%;max-width:520px;background:rgba(64,87,79,.32);border-right:3px solid var(--navy);display:flex;flex-direction:column;color:#111827}.rc-drawer-title{background:var(--navy);color:var(--yellow);font-size:clamp(15px,3.5vw,26px);font-weight:700;display:flex;justify-content:center;align-items:center;min-height:29px;position:relative;padding:4px 28px}.rc-drawer-title button{position:absolute;right:3px;top:0;color:white;border:0;background:none;height:100%;display:grid;place-items:center}
 .rc-drawer-scroll{overflow:auto;min-height:0;flex:1;padding:12px 5px;overscroll-behavior:contain}.rc-train-card{background:white;border-radius:12px;overflow:hidden;margin-bottom:5px}.rc-train-card header{background:#c5daed;padding:7px 9px;display:grid;gap:3px}.rc-train-card header strong{color:#295881}.rc-train-card header button{border:0;background:none;text-align:left;color:#182333;padding:0}.rc-train-card>div{padding:5px}.rc-train-card .rc-train-image{width:100%;aspect-ratio:16/9;object-fit:contain;background:#f8f9f8;border-radius:9px;display:block}.rc-card-row{display:flex;align-items:center;justify-content:space-between;gap:4px;background:#e4e7ec;border-radius:4px;padding:7px;margin-top:4px;font-size:clamp(11px,2.8vw,19px)}.rc-card-row svg{flex-shrink:0;width:18px}.rc-card-row strong{color:#147c21;white-space:nowrap}.rc-detail{display:block;width:100%;margin-top:5px;padding:7px;background:#225f89;color:white;border:0;border-radius:4px}
 .rc-route-actions{margin:4px 5px;background:var(--navy);color:white;padding:10px;border-radius:9px;text-align:center}.rc-route-actions h2{font-size:clamp(13px,3vw,21px);font-weight:500;margin:0 0 8px}.rc-primary-action{background:#17751c;color:white;border:0;border-radius:5px;padding:9px;width:100%;font-weight:600}.rc-teach-highlight{outline:5px solid #f2c25c88;animation:rc-teach 1.6s ease-in-out infinite}@keyframes rc-teach{50%{outline-color:#f2c25c22}}
@@ -27,13 +26,12 @@
 .rc-first-map-coach{top:max(18vh,calc(env(safe-area-inset-top) + 85px));left:max(10px,8%);right:max(10px,8%);max-width:31rem;margin:auto;display:grid;gap:3px}
 .rc-first-map-coach strong{font-weight:700}
 .rc-first-map-coach span{font-size:.9em}
-.rc-game[data-welcome] .rc-side-nav,.rc-game[data-welcome] .rc-map-tools{visibility:hidden}
+.rc-game[data-welcome] .rc-side-nav{visibility:hidden}
 @media(orientation:landscape) and (max-height:500px){.rc-first-map-coach{top:88px}}
-.rc-game[data-welcome] .rc-map-note{top:auto;bottom:max(12px,env(safe-area-inset-bottom));max-width:calc(100% - 12px)}
+.rc-game[data-welcome] .rc-map-note{top:auto;bottom:max(74px,calc(env(safe-area-inset-bottom) + 50px));max-width:calc(100% - 12px)}
 .rc-destination-panel{top:max(10vh,calc(env(safe-area-inset-top) + 56px));max-height:min(60dvh,330px);animation:rc-panel-enter .18s ease-out}
 .rc-destination-list{display:grid;gap:6px;margin-top:8px;text-align:left}
 .rc-destination-panel details{margin-top:8px;font-size:12px}
 .rc-destination-panel .rc-mode button[aria-pressed=false]{background:#edf2f7;color:#192044}
 @keyframes rc-panel-enter{from{opacity:.7;transform:translateY(-5px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.rc-destination-panel{animation:none}}
-.rc-game[data-fleet-open] .rc-map-tools{visibility:hidden}

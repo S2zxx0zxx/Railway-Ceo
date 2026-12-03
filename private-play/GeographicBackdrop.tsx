@@ -6,7 +6,9 @@ type TileMeta={id:string;x:number;y:number;size:number};
 type TilePaths={land:string;lakes:string;rivers:string};
 type Manifest={tiles:TileMeta[]};
 const MAX_BYTES=196_608;
-const CACHE_LIMIT=36;
+// Wide framing can visit the whole validated 100-cell offline index. Keeping
+// these bounded, small vector tiles avoids reparsing them on every zoom.
+const CACHE_LIMIT=100;
 const tileCache=new Map<string,TilePaths>();
 const pendingTiles=new Map<string,Promise<TilePaths>>();
 let index:Promise<Manifest>|undefined;
