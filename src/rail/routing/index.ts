@@ -20,7 +20,7 @@ const num=(a:number,b:number)=>a<b?-1:a>b?1:0;
 const modeKey=(o:OperatingMode)=>JSON.stringify([o.mode,o.gaugeMm,o.voltageV,o.frequencyHz]);
 /** Hashes identify decoded canonical contract bytes, not a caller's unchecked label. */
 export function canonicalProfile(value:unknown){const p=decodeTrainProfile(value);p.gaugesMm.sort(num);p.voltagesV.sort(num);p.frequenciesHz.sort(num);return p;}
-export function canonicalPolicy(value:unknown){const p=decodeCompatibilityPolicy(value);p.inferences.sort((a,b)=>cmp(a.edgeId,b.edgeId));p.modeChanges.sort((a,b)=>cmp(a.nodeId,b.nodeId));return p;}
+export function canonicalPolicy(value:unknown){const p=decodeCompatibilityPolicy(value);p.inferences.sort((a,b)=>cmp(a.edgeId,b.edgeId));p.modeChanges.sort((a,b)=>cmp(a.nodeId,b.nodeId));p.edgeSpeedCaps?.sort((a,b)=>cmp(a.edgeId,b.edgeId));return p;}
 const hashMemo=new WeakMap<object,string>();
 export async function digest(value:unknown):Promise<string>{
   if(value!==null&&typeof value==='object'&&Object.isFrozen(value)){
@@ -71,15 +71,22 @@ async function searchRoute(graph:RailGraph,input:unknown,cancel:()=>boolean,excl
   function add(x:Omit<Label,'serial'|'dead'>):boolean{const key=JSON.stringify([x.node,x.nextStop,x.traversal?.edgeId??null,modeKey(x.operating),x.excludedPrefix]);const f=fronts.get(key)??[];if(f.some(y=>!y.dead&&y.distance<=x.distance&&y.time<=x.time))return true;if(serial>=q.maxLabels)return false;const label:Label={...x,serial:serial++,dead:false};const survivors=f.filter(y=>{if(x.distance<=y.distance&&x.time<=y.time){y.dead=true;return false;}return !y.dead;});survivors.push(label);fronts.set(key,survivors);heap.push(label);return true;}
   for(const node of [...stops[0]].sort(cmp))if(!add({excludedPrefix:excluded.length?0:-1,node,nextStop:1,operating:q.initialOperating,distance:0,time:0,notices:[],anchor:node}))return failure('SEARCH_LIMIT','LABEL_LIMIT');
   const rejected=(code:string,reason:string)=>{if(code==='DATA_MISSING')missing=true;else if(code==='INCOMPATIBLE_PROFILE')incompatible=true;else if(reason==='TURN_PENALTY_OVERFLOW')overflow=true;};
-  while(heap.size){if(cancel())return failure('CANCELLED','CANCELLED');if(++work>q.maxWork)return failure('SEARCH_LIMIT','WORK_LIMIT');const cur=heap.pop();if(cur.dead)continue;if(cur.nextStop===stops.length&&cur.step){if(cur.excludedPrefix>=0&&trie[cur.excludedPrefix].terminal)continue;return success(q,cur);}
+  while(heap.size){if(cancel())return failure('CANCELLED','CANCELLED');if(++work>q.maxWork)return failure('SEARCH_LIMIT','WORK_LIMIT');const cur=heap.pop();if(cur.dead)continue;if(cur.nextStop===stops.length&&cur.step)return success(q,cur);
     for(const edge of graph.outgoing(cur.node))for(const o of cur.traversal?choices:[q.initialOperating]){if(cancel())return failure('CANCELLED','CANCELLED');if(++work>q.maxWork)return failure('SEARCH_LIMIT','WORK_LIMIT');
       const t:Traversal={edgeId:edge.id,from:edge.from,to:edge.to,operating:o};const a=cur.traversal?compat.evaluateTurn({incoming:cur.traversal,outgoing:t}):compat.evaluateEdge(t);if(!a.ok){rejected(a.code,a.reason);continue;}
       if(edge.lengthM>q.profile.rangeM-cur.distance){incompatible=true;continue;}
       let travel:number,time:number,distance:number;const penalty='penaltyS' in a?a.penaltyS:0;
       try{travel=secondsForDistance(edge.lengthM,speedKmh(a.speedLimitKmh),'ceil');time=checkedAdd(cur.time,checkedAdd(travel,penalty));distance=checkedAdd(cur.distance,edge.lengthM);}catch{overflow=true;continue;}
-      const hit=stops[cur.nextStop].has(edge.to);const step:RouteStep={edgeId:edge.id,from:edge.from,to:edge.to,geometry:edge.geometry,operating:o,distanceM:edge.lengthM,travelS:travel,turnPenaltyS:penalty,reversal:'reversal' in a&&a.reversal,modeChanged:'modeChanged' in a&&a.modeChanged};
+      const hit=stops[cur.nextStop].has(edge.to),nextStop=cur.nextStop+(hit?1:0);
+      // A directed sink can be the final stop, but cannot serve any remaining
+      // leg. The traversal still counted toward work and passed compatibility.
+      if(nextStop<stops.length&&graph.outgoing(edge.to).length===0)continue;
       const prefix=cur.excludedPrefix<0?-1:(trie[cur.excludedPrefix].next.get(edge.id)??-1);
-      if(!add({excludedPrefix:prefix,node:edge.to,nextStop:cur.nextStop+(hit?1:0),operating:o,distance,time,previous:cur,step,traversal:t,notices:a.inferences,anchor:hit?edge.to:undefined}))return failure('SEARCH_LIMIT','LABEL_LIMIT');
+      // A fully matched excluded path is not a viable alternate label. Shared
+      // prefixes remain eligible until the final requested stop is reached.
+      if(nextStop===stops.length&&prefix>=0&&trie[prefix].terminal)continue;
+      const step:RouteStep={edgeId:edge.id,from:edge.from,to:edge.to,geometry:edge.geometry,operating:o,distanceM:edge.lengthM,travelS:travel,turnPenaltyS:penalty,reversal:'reversal' in a&&a.reversal,modeChanged:'modeChanged' in a&&a.modeChanged};
+      if(!add({excludedPrefix:prefix,node:edge.to,nextStop,operating:o,distance,time,previous:cur,step,traversal:t,notices:a.inferences,anchor:hit?edge.to:undefined}))return failure('SEARCH_LIMIT','LABEL_LIMIT');
     }
   }
   return overflow?failure('INVALID_INPUT','ROUTE_TIME_OVERFLOW'):missing?failure('DATA_MISSING','CRITICAL_DATA_MISSING_ON_EXPLORED_PATH'):incompatible?failure('INCOMPATIBLE_PROFILE','NO_COMPATIBLE_PATH'):failure('NO_ROUTE','NO_CONNECTED_PATH');

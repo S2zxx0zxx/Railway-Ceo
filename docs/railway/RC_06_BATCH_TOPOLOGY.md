@@ -1,0 +1,7 @@
+# RC-06 scoped topology: segment budget and reviewed reversals
+
+MAP-04 expands retained source-way segments into directed edges. Its previous check used the number of already produced edges as a proxy for the physical-segment budget. With a two-segment ceiling, a synthetic three-segment one-way way was accepted. The pre-expansion check now counts each adjacent source-reference pair once across all reviewed ways, independent of direction; a valid two-segment fixture fits with either two or four directed edges.
+
+An immediate return along consecutive indices of the same source way was marked both `reversal: true` and `permitted: true` even without a review. The default now denies that movement in both directions. Where an exact reviewed reversal decision exists, the adapter still retains it as supplied following the existing endpoint, value and structural validation. The downstream compatibility policy separately decides whether a declared reversal is allowed. Normal same-way continuation, cross-way review, and no-coordinate-snap rules remain unchanged.
+
+Verification uses synthetic records only. No active V6 graph, save, authored route, source bytes, or geography claims are changed. RC-06 remains PARTIAL: independently accepted MAP-02/03 source/reference/spatial evidence, directed real-world turnout/station/territory validation and runtime acceptance remain required. A previously generated real output is not asserted to match the new tooling and would require the same private review before use.

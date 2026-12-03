@@ -143,3 +143,110 @@ def test_archive_duplicate_member_rejected(tmp_path: Path) -> None:
         out.writestr("BOUNDARY.SHP", b"duplicate")
     with pytest.raises(TerritoryError):
         verify_archive_members(archive, base.with_suffix(".shp"), hashes, members)
+
+
+# RC-05: use only the repository's synthetic OSM and a temporary fixture boundary.
+def _rc05_fixture(tmp_path, monkeypatch):
+    import shutil
+    import zipfile
+    from pyproj import CRS
+    import c02_streaming_pipeline as guards
+
+    # Hosted test runners sometimes mount placeholder .git directories above
+    # tmp_path. Restrict this synthetic fixture to its own private test root.
+    original_ancestors = guards._real_ancestors
+
+    def fixture_ancestors(path):
+        assert Path(path).resolve().is_relative_to(tmp_path.resolve())
+        return [item for item in original_ancestors(path)
+                if Path(item).is_relative_to(tmp_path)]
+
+    monkeypatch.setattr(guards, "_real_ancestors", fixture_ancestors)
+    directory = ROOT / "verification" / "railway" / "c04-fix-01"
+    source = tmp_path / "synthetic.osm"
+    shutil.copyfile(directory / "fixtures" / "c02_synthetic_smoke.osm", source)
+    policy = tmp_path / "policy.json"
+    shutil.copyfile(directory / "C02_CIVILIAN_RAIL_EXTRACTION_POLICY.json", policy)
+    base = tmp_path / "synthetic_boundary"
+    with shapefile.Writer(str(base), shapeType=shapefile.POLYGON) as writer:
+        writer.field("label", "C")
+        writer.poly([[(80, 20), (80, 30), (90, 30), (90, 20), (80, 20)]])
+        writer.record("synthetic")
+    base.with_suffix(".prj").write_text(CRS.from_epsg(4326).to_wkt())
+    archive = tmp_path / "synthetic.zip"
+    members = {suffix: "fixture/synthetic_boundary" + suffix
+               for suffix in (".shp", ".shx", ".dbf", ".prj")}
+    hashes = {}
+    with zipfile.ZipFile(archive, "w") as stream:
+        for suffix, name in members.items():
+            component = base.with_suffix(suffix).read_bytes()
+            hashes[suffix] = hashlib.sha256(component).hexdigest()
+            stream.writestr(name, component)
+    territory = tmp_path / "territory.json"
+    territory.write_text(json.dumps({
+        "reviewed": True, "rightsVerified": True, "source": "Survey of India",
+        "sourceUrl": "https://example.invalid/synthetic-test-only", "archivePath": str(archive),
+        "archiveSha256": hashlib.sha256(archive.read_bytes()).hexdigest(),
+        "componentHashes": hashes, "componentMembers": members,
+    }))
+    compliance = tmp_path / "compliance.json"
+    compliance.write_text(json.dumps({
+        "complianceGateCleared": True, "coordinatorC01Accepted": True,
+        "selfCertificationVerified": True, "safeCivilianScopeApproved": True,
+        "fixtureOnly": "synthetic-review-a",
+    }))
+    # Avoid allocating a 5 GiB disk just for this tiny synthetic fixture.
+    monkeypatch.setattr(shutil, "disk_usage", lambda _: shutil._ntuple_diskusage(0, 0, 6 * 1024**3))
+    output = tmp_path / "output"
+    args = (source, hashlib.sha256(source.read_bytes()).hexdigest(), policy,
+            base.with_suffix(".shp"), territory, compliance, output)
+    return args, output / "railway_only.jsonl", output / "map02_private_manifest.json"
+
+
+def test_rc05_reuse_requires_current_review_documents(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    args, output, report = _rc05_fixture(tmp_path, monkeypatch)
+    first = extract(*args)
+    assert extract(*args) == first
+    assert first["map02Accepted"] is False and first["civilianEligibilityIndependentlyVerified"] is False
+    original_files = (output.read_bytes(), report.read_bytes())
+    for review in (args[-2], args[-3]):
+        expected = review.read_bytes()
+        altered = json.loads(expected)
+        altered["fixtureOnly"] = "synthetic-review-b"  # original authorization booleans unchanged
+        review.write_text(json.dumps(altered))
+        with pytest.raises(ValueError, match="provenance is missing or changed"):
+            extract(*args)
+        assert (output.read_bytes(), report.read_bytes()) == original_files
+        review.write_bytes(expected)
+    assert extract(*args) == first
+
+
+def test_rc05_reuse_checks_legacy_manifest_and_retained_record_metadata(tmp_path: Path, monkeypatch) -> None:
+    import pytest
+
+    args, output, report = _rc05_fixture(tmp_path, monkeypatch)
+    first = extract(*args)
+    assert first["outputRecords"] == 5
+    assert first["territoryManifestSha256"] == hashlib.sha256(args[-3].read_bytes()).hexdigest()
+    assert first["complianceManifestSha256"] == hashlib.sha256(args[-2].read_bytes()).hexdigest()
+    assert len(first["extractorSourceSha256"]) == 8
+
+    for key in ("territoryManifestSha256", "extractorSourceSha256"):
+        legacy = dict(first)
+        del legacy[key]
+        report.write_text(json.dumps(legacy))
+        raw = report.read_bytes()
+        with pytest.raises(ValueError, match="provenance is missing or changed"):
+            extract(*args)
+        assert report.read_bytes() == raw
+
+    for key in ("outputRecords", "outputBytes"):
+        bad_count = dict(first)
+        bad_count[key] += 1
+        report.write_text(json.dumps(bad_count))
+        original = (output.read_bytes(), report.read_bytes())
+        with pytest.raises(ValueError, match="record accounting changed"):
+            extract(*args)
+        assert (output.read_bytes(), report.read_bytes()) == original
