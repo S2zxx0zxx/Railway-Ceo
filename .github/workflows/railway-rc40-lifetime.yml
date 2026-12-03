@@ -10,6 +10,8 @@ on:
       - 'src/rail/dispatch/index.ts'
       - 'src/rail/movement/index.ts'
       - 'src/rail/economy/demand.ts'
+      - 'src/rail/economy/accounting.ts'
+      - 'src/rail/economy/governance.ts'
       - 'tools/stress/railway-stress.ts'
       - 'tests/railway-rc38-lifetime-workload.test.ts'
       - '.github/workflows/railway-rc40-lifetime.yml'

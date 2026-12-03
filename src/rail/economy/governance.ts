@@ -510,7 +510,7 @@ async function evaluate(input:unknown,c:AccountingSources,policyInput:unknown){
   try{
     const p=decodeGovernancePolicy(policyInput);
     const {canon,hash}=canonicalPolicyAndHash(p);
-    return await evalReplayCache(canon,[input,c.catalog,c.demand,c.revenue,c.operations,c.energy,c.incentives,c.market,c.equity,c.routes],()=>computeEvaluate(input,c,canon,hash));
+    return await evalReplayCache(canon,[input,c.catalog,c.demand,c.revenue,c.operations,c.energy,c.incentives,c.market,c.equity,c.routes,c.feeder?.policy,c.feeder?.book],()=>computeEvaluate(input,c,canon,hash));
   }finally{end();}
 }
 export async function evaluateSolvency(input:unknown,c:AccountingSources,policy:unknown){return (await evaluate(input,c,policy)).view;}
