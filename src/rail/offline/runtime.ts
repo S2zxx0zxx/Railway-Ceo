@@ -9,7 +9,7 @@ export type RailwayWorkerRecipe=Runtime['workerRecipe'];
 export async function rebuildRailwayRuntime(r:RailwayWorkerRecipe,expected:string){
  const graph=new RailGraph(r.graph),catalog=await RollingStockCatalog.prepare(r.catalog,r.reviewedEvidence),m=r.movement;
  const movement=await prepareMovement(graph,catalog,m.infrastructure,m.plans,m.roster,m.limits);
- const runtime=await prepareDispatch(graph,catalog,movement,r.config,r.lifecycle??undefined,r.fleet??undefined);
+ const runtime=await prepareDispatch(graph,catalog,movement,r.config,r.lifecycle??undefined,r.fleet??undefined,r.ipoEligibilityPolicy);
  if(runtime.configurationSha256!==expected)throw Error('R40: worker configuration mismatch');
  return runtime;
 }

@@ -8,6 +8,57 @@ const fail=(s:string):never=>{throw new TypeError('Fictional equity: '+s);};
 const money=(n:bigint)=>minor(String(n)),order=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const positive=refine(integer,n=>n>0,'positive shares required'),positiveMoney=refine(minor,n=>n!=='0','positive price required');
 function freeze<T>(v:T):ReadonlyTree<T>{if(v!==null&&typeof v==='object'){for(const x of Object.values(v))freeze(x);Object.freeze(v);}return v as ReadonlyTree<T>;}
+// New-command gate only. Do not include this optional approval in the v1
+// equity book: old authenticated issues must still replay unchanged.
+const ipoEligibilityPolicy=object({policyId:id,approval:enumeration(['APPROVED']),minCompanyAgeSimS:refine(seconds,n=>n>0,'positive IPO maturity required'),minCompletedTrips:refine(integer,n=>n>0,'positive IPO completed-trip requirement'),maxUnpaidPayrollMinor:minor});
+export function decodeIpoEligibilityPolicy(input:unknown){return freeze(ipoEligibilityPolicy(input));}
+export type IpoEligibilityFacts={
+ simTimeS:number|null;companyOpenedSimS:number|null;completedTrips:number|null;
+ governanceStage:string|null;equityConfigured:boolean;stockConfigured:boolean;
+ payoffEquityMinor:string|null;availableCashMinor:string|null;
+ minPayoffEquityMinor:string|null;minAvailableCashMinor:string|null;
+ maturedUnpaidLoans:number|null;overdueInstallments:number|null;unpaidPayrollMinor:string|null;
+};
+const eligibilityReasons={
+ IPO_POLICY_UNCONFIGURED:'IPO approval policy is not configured for this save.',
+ IPO_POLICY_NOT_APPROVED:'The IPO approval policy is missing valid, approved terms.',
+ IPO_MARKET_UNAVAILABLE:'Both fictional equity and stock policies must be configured.',
+ IPO_COMPANY_NOT_HEALTHY:'The company must be healthy before issuing IPO shares.',
+ IPO_FACTS_UNAVAILABLE:'Verified company age, operations, debt, payroll, and liquidity are required.',
+ IPO_COMPANY_IMMATURE:'The company has not reached the approved minimum operating age.',
+ IPO_INSUFFICIENT_COMPLETED_TRIPS:'The company has not completed the approved minimum number of trips.',
+ IPO_MATURED_UNPAID_DEBT:'Matured unpaid debt must be resolved before issuing IPO shares.',
+ IPO_OVERDUE_INSTALLMENTS:'Overdue installments must be resolved before issuing IPO shares.',
+ IPO_UNPAID_PAYROLL:'Unpaid payroll exceeds the approved IPO allowance.',
+ IPO_BELOW_EQUITY_FLOOR:'Payoff-adjusted equity is below the configured issuance minimum.',
+ IPO_BELOW_CASH_FLOOR:'Available cash is below the configured issuance minimum.',
+} as const;
+type IpoEligibilityFailure=keyof typeof eligibilityReasons;
+export type IpoEligibilityDecision={eligible:true;code:'IPO_ELIGIBLE';reason:null}|{eligible:false;code:IpoEligibilityFailure;reason:string};
+const ipoBlocked=(code:IpoEligibilityFailure):IpoEligibilityDecision=>({eligible:false,code,reason:eligibilityReasons[code]});
+const validatedIpoFacts=object({simTimeS:seconds,companyOpenedSimS:seconds,completedTrips:integer,payoffEquityMinor:signedMinor,availableCashMinor:minor,minPayoffEquityMinor:minor,minAvailableCashMinor:minor,maturedUnpaidLoans:integer,overdueInstallments:integer,unpaidPayrollMinor:minor});
+/** Pure, fail-closed approval for new fictional IPO issuance. Caller supplies a
+ * single committed finance snapshot; no preview/UX flag may stand in for it. */
+export function evaluateIpoEligibility(policyInput:unknown,facts:IpoEligibilityFacts):IpoEligibilityDecision{
+ if(policyInput===undefined||policyInput===null)return ipoBlocked('IPO_POLICY_UNCONFIGURED');
+ let approved:ReturnType<typeof decodeIpoEligibilityPolicy>;
+ try{approved=decodeIpoEligibilityPolicy(policyInput);}catch{return ipoBlocked('IPO_POLICY_NOT_APPROVED');}
+ if(facts.equityConfigured!==true||facts.stockConfigured!==true)return ipoBlocked('IPO_MARKET_UNAVAILABLE');
+ if(facts.governanceStage===null)return ipoBlocked('IPO_FACTS_UNAVAILABLE');
+ if(facts.governanceStage!=='HEALTHY')return ipoBlocked('IPO_COMPANY_NOT_HEALTHY');
+ const {equityConfigured:_equity,stockConfigured:_stock,governanceStage:_stage,...raw}=facts;
+ let f:Decoded<typeof validatedIpoFacts>;
+ try{f=validatedIpoFacts(raw);}catch{return ipoBlocked('IPO_FACTS_UNAVAILABLE');}
+ if(f.companyOpenedSimS>f.simTimeS)return ipoBlocked('IPO_FACTS_UNAVAILABLE');
+ if(f.simTimeS-f.companyOpenedSimS<approved.minCompanyAgeSimS)return ipoBlocked('IPO_COMPANY_IMMATURE');
+ if(f.completedTrips<approved.minCompletedTrips)return ipoBlocked('IPO_INSUFFICIENT_COMPLETED_TRIPS');
+ if(f.maturedUnpaidLoans)return ipoBlocked('IPO_MATURED_UNPAID_DEBT');
+ if(f.overdueInstallments)return ipoBlocked('IPO_OVERDUE_INSTALLMENTS');
+ if(BigInt(f.unpaidPayrollMinor)>BigInt(approved.maxUnpaidPayrollMinor))return ipoBlocked('IPO_UNPAID_PAYROLL');
+ if(BigInt(f.payoffEquityMinor)<BigInt(f.minPayoffEquityMinor))return ipoBlocked('IPO_BELOW_EQUITY_FLOOR');
+ if(BigInt(f.availableCashMinor)<BigInt(f.minAvailableCashMinor))return ipoBlocked('IPO_BELOW_CASH_FLOOR');
+ return {eligible:true,code:'IPO_ELIGIBLE',reason:null};
+}
 const policy=refine(object({policyId:id,companyId:id,startSimS:seconds,founderId:id,founderShares:positive,maxIssued:positive,minFounderBps:basisPoints,maxIssueDilutionBps:basisPoints,minPayoffEquityMinor:minor,minAvailableCashMinor:minor,subscriptionPriceMinor:positiveMoney,minTradePriceMinor:positiveMoney,maxTradePriceMinor:positiveMoney,npcs:distinct(list(object({ownerId:id,openingBudgetMinor:minor}),1,1000),x=>x.ownerId)}),p=>p.founderShares<=p.maxIssued&&BigInt(p.minTradePriceMinor)<=BigInt(p.maxTradePriceMinor)&&p.npcs.every(n=>n.ownerId!==p.founderId),'invalid ownership or price policy');
 const basis=object({accountingRevision:integer,accountingSha256:sha256,bookEquityMinor:signedMinor,payoffEquityMinor:signedMinor,availableCashMinor:minor,overdueLoans:integer,stockRevision:integer,multiplierBps:(v,p)=>integer(v,p,0,100000)});
 const issue=object({type:enumeration(['issue']),eventId:id,atSimS:seconds,buyerId:id,shares:positive,basis});
