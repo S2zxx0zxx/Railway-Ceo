@@ -1,5 +1,5 @@
-import { integer } from '../../domain/units';
-import { curveSpeedLimit, physicsSpeedEnvelope, type PhysicsSpeedEnvelopeInput } from './physics-envelope';
+import { integer, MAX_INTEGER } from '../../domain/units';
+import { assertBrakeResponseHold, curveSpeedLimit, physicsSpeedEnvelope, type PhysicsSpeedEnvelopeInput } from './physics-envelope';
 
 export interface ContinuousEdge {
   readonly distanceM: number;
@@ -10,6 +10,8 @@ export interface ContinuousEdge {
   readonly curve?: Parameters<typeof curveSpeedLimit>[0];
   /** Even when dwell is zero, a declared operational stop requires zero speed. */
   readonly stopAfter?: boolean;
+  /** Explicitly calibrated delay. Credit zero braking until both times expire. */
+  readonly brakeResponse?: Readonly<{reactionMs:number;buildUpMs:number}>;
 }
 
 const min = (a: bigint, b: bigint) => a < b ? a : b;
@@ -23,11 +25,38 @@ function sqrtFloor(n: bigint): bigint {
   }
 }
 
+/** Find the greatest feasible whole mm/s. Exact distance predicates below are monotone. */
+function greatestFeasible(low: bigint, high: bigint, fits: (v: bigint)=>boolean) {
+  while (low < high) {
+    const mid = (low + high + 1n) / 2n;
+    if (fits(mid)) low = mid;
+    else high = mid - 1n;
+  }
+  return low;
+}
+
+type BrakeDistanceInput={mass:bigint;brake:bigint;delayMs:bigint;distance:bigint};
+const twiceMm = 2000000n;
+const mmMsPerMetre = 1000000n;
+const responseTravel = (velocity: bigint, exit: bigint, delayMs: bigint) => velocity > exit ? velocity * delayMs : 0n;
+
+function brakeEntryLimit(edge: BrakeDistanceInput, upper: bigint, exit: bigint) {
+  const slope = twiceMm * edge.brake;
+  const instant = min(upper, sqrtFloor(exit ** 2n + edge.distance * slope / edge.mass));
+  if (!edge.delayMs || instant <= exit) return instant;
+  return greatestFeasible(exit, instant, entry => {
+    const delay = responseTravel(entry, exit, edge.delayMs);
+    const braking = (entry ** 2n - exit ** 2n) * edge.mass;
+    return braking * mmMsPerMetre + delay * slope <= edge.distance * slope * mmMsPerMetre;
+  });
+}
+
 /**
  * Conservative point-mass game envelope. Source: FRA DOT/FRA/ORD-77/48 (train
  * performance) and ERA Introduction to ETCS Braking Curves (distinct brake
- * response timing, not adopted railway limits). This implementation assumes
- * fully established service braking; it is not an operational safety model.
+ * response timing, not adopted railway limits). A supplied response window
+ * admits no braking before full service engagement, and station/edge budgets
+ * constrain speed accordingly. This is not an operational safety model.
  *
  * Solve in integer mm/s at boundaries with BigInt squared speeds and exact
  * Newtonian force/mass ratios. Force lower bounds hold over the entire admitted
@@ -41,11 +70,17 @@ export function continuousSpeedEnvelope(edges: readonly ContinuousEdge[]) {
     if (edge.stopAfter !== undefined && typeof edge.stopAfter !== 'boolean') throw new RangeError('RC-11 invalid stop marker');
     const distance = BigInt(integer(edge.distanceM, 'edge metres', 1));
     const force = physicsSpeedEnvelope(edge.physics, edge.rotatingMassKg);
+    const response = edge.brakeResponse;
+    const reactionMs = response === undefined ? 0 : integer(response.reactionMs, 'brake reaction ms');
+    const buildUpMs = response === undefined ? 0 : integer(response.buildUpMs, 'service brake build-up ms');
+    const delayMs = BigInt(reactionMs) + BigInt(buildUpMs);
+    if (delayMs > BigInt(MAX_INTEGER)) throw new RangeError('RC-11 unrepresentable brake response');
+    if (delayMs > 0n) assertBrakeResponseHold(edge.physics);
     const mass = BigInt(edge.physics.consistMassKg) + BigInt(edge.rotatingMassKg ?? 0);
     const mechanicalCap = BigInt(force.speedLimitKmh) * 2500n / 9n;
     const cap = edge.curve === undefined ? mechanicalCap : min(mechanicalCap, BigInt(curveSpeedLimit(edge.curve)));
     // Delta(v_mm/s²) = 2 F/m × distance_m × 10^6.
-    return { distance, mass, cap, accel: force.acceleratingForceLowerN, brake: force.brakingForceLowerN };
+    return { distance, mass, cap, accel: force.acceleratingForceLowerN, brake: force.brakingForceLowerN, delayMs, reactionMs, buildUpMs };
   });
   const v = Array<bigint>(edges.length + 1).fill(0n);
   for (let i = 1; i < edges.length; i++) {
@@ -57,7 +92,7 @@ export function continuousSpeedEnvelope(edges: readonly ContinuousEdge[]) {
   }
   for (let i = bounds.length - 1; i >= 0; i--) {
     const e = bounds[i];
-    v[i] = min(v[i], sqrtFloor(v[i + 1] ** 2n + 2000000n * e.distance * e.brake / e.mass));
+    v[i] = brakeEntryLimit(e, v[i], v[i + 1]);
   }
   return Object.freeze(bounds.map((e, i) => {
     const entry = v[i], exit = v[i + 1], u2 = entry ** 2n, w2 = exit ** 2n;
@@ -65,7 +100,13 @@ export function continuousSpeedEnvelope(edges: readonly ContinuousEdge[]) {
     // Ramp distances sum to (p²-u²)m/a2 + (p²-w²)m/b2.
     const peakSquared = (e.distance * a2 * b2 + e.mass * (b2 * u2 + a2 * w2)) /
       (e.mass * (a2 + b2));
-    const peak = min(e.cap, sqrtFloor(peakSquared));
+    const instant = min(e.cap, sqrtFloor(peakSquared)), minPeak = entry > exit ? entry : exit;
+    const fits = (velocity: bigint) => (
+      ((velocity ** 2n - u2) * e.mass * b2 + (velocity ** 2n - w2) * e.mass * a2) * mmMsPerMetre
+      + responseTravel(velocity, exit, e.delayMs) * a2 * b2
+    ) <= e.distance * a2 * b2 * mmMsPerMetre;
+    if (e.delayMs && (instant < minPeak || !fits(minPeak))) throw new RangeError('RC-11 brake response cannot fit edge');
+    const peak = e.delayMs ? greatestFeasible(minPeak, instant, fits) : instant;
     if (peak === 0n || peak < entry || peak < exit) throw new RangeError('RC-11 speed profile not representable');
     const dAccelNum = (peak ** 2n - u2) * e.mass;
     const dBrakeNum = (peak ** 2n - w2) * e.mass;
@@ -80,6 +121,9 @@ export function continuousSpeedEnvelope(edges: readonly ContinuousEdge[]) {
       distanceM: Number(e.distance), entryMmPerS: Number(entry), exitMmPerS: Number(exit), peakMmPerS: Number(peak),
       accelM, cruiseM, brakeM, accelS, cruiseS, brakeS,
       durationS: accelS + cruiseS + brakeS,
+      ...(e.delayMs && peak > exit ? {brakeResponse: Object.freeze({
+        reactionMs: e.reactionMs, buildUpMs: e.buildUpMs, holdS: Number(e.delayMs) / 1000,
+      })} : {}),
     });
   }));
 }

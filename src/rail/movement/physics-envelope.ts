@@ -52,6 +52,22 @@ function positiveSqrtRatioBounds(numerator: bigint, denominator: bigint, radican
   return [floor, floor * floor * ds === ns ? floor : floor + 1n];
 }
 
+function directedGradeBounds(mass: bigint, grade: bigint, slopeSquared: bigint): [bigint, bigint] {
+  const magnitude = grade < 0n ? -grade : grade;
+  const [floor, ceil] = positiveSqrtRatioBounds(mass * G_NUM * magnitude, G_DEN, slopeSquared);
+  return grade < 0n ? [-ceil, -floor] : [floor, ceil];
+}
+
+/** A pre-brake speed hold may use traction, never braking. A conservative
+ * bound on natural resistance must be nonnegative even at zero speed. */
+export function assertBrakeResponseHold(input: PhysicsSpeedEnvelopeInput) {
+  const p = decodePhysicsSpeedEnvelopeInput(input);
+  const grade = BigInt(p.gradientPermille);
+  const [gradeLower] = directedGradeBounds(BigInt(p.consistMassKg), grade, 1000000n + grade * grade);
+  if (BigInt(p.davisA_N) + BigInt(p.curveResistanceN) + gradeLower < 0n)
+    fail('cannot hold speed without braking during response');
+}
+
 /**
  * Stop-to-stop force feasibility for a constant-grade, constant-curvature-resistance
  * edge. This is a conservative envelope for an existing trapezoid, not a train
@@ -77,11 +93,8 @@ export function physicsSpeedEnvelope(input: unknown, rotatingMassKgInput: unknow
   const mass = BigInt(p.consistMassKg);
   const effectiveMass = mass + rotatingMassKg;
   const grade = BigInt(p.gradientPermille);
-  const gradeMagnitude = grade < 0n ? -grade : grade;
-  const slopeSquared = 1000000n + gradeMagnitude * gradeMagnitude;
-  const [gradeMagnitudeFloor, gradeMagnitudeCeil] = positiveSqrtRatioBounds(mass * G_NUM * gradeMagnitude, G_DEN, slopeSquared);
-  const [gradeLower, gradeUpper] = grade < 0n
-    ? [-gradeMagnitudeCeil, -gradeMagnitudeFloor] : [gradeMagnitudeFloor, gradeMagnitudeCeil];
+  const slopeSquared = 1000000n + grade * grade;
+  const [gradeLower, gradeUpper] = directedGradeBounds(mass, grade, slopeSquared);
   const adhere = (massOnAxlesKg: number) => positiveSqrtRatioBounds(
     BigInt(massOnAxlesKg) * G_NUM * 1000n * BigInt(p.adhesionBps), G_DEN * 10000n, slopeSquared,
   )[0];

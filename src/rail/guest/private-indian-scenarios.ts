@@ -1,4 +1,5 @@
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
+import {preparePrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION} from './private-freight-load-policy';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
@@ -28,6 +29,7 @@ import {
 export type IndianHubId = 's-hwh' | 's-ndls' | 's-csmt' | 's-sbc';
 export type IndianStarterModelId = 'rc-dp-01' | 'rc-ep-01';
 export type IndianDifficulty = 'easy' | 'realism';
+export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
 
 export interface IndianScenarioChoice {
   companyName: string;
@@ -37,6 +39,11 @@ export interface IndianScenarioChoice {
   seed?: number;
   /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
   economyStart?: 'starter-v2';
+  /** Missing on existing choices to preserve their original dispatch recipe. */
+  freightLoadRevision?: typeof PRIVATE_FREIGHT_LOAD_REVISION;
+  freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION;
+  /** Missing on previous choices to preserve exact authenticated opening history. */
+  marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION;
 }
 
 const DAY_S = 86400;
@@ -121,7 +128,9 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifeTemplates: Array<Record<string, unknown>> = [];
   const demandBuckets: Array<Record<string, unknown>> = [];
   const usedBuckets = new Set<string>();
+  const industrialFreightAnchors = new Set<string>();
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
+  const freightLoads=choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
 
   const ensureBucket = (origin: string, dest: string, kind: 'passenger' | 'freight') => {
     const id = `od-${kind[0]}-${origin.slice(2)}-${dest.slice(2)}`;
@@ -209,6 +218,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       }
       if (entry.model.cargoCapacityKg > 0) {
         const bId = ensureBucket(orig, dest, 'freight');
+        if(spec.freight)industrialFreightAnchors.add(bId);
         claims.push({
           bucketId: bId,
           boardIndex: oIdx,
@@ -229,6 +239,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         claims,
         energyFactors,
         ...routeEconomy.commercialQuote(found.route.distanceM),
+        ...(freightLoads&&entry.model.cargoCapacityKg>0?{freightLoad:freightLoads(modelId,spec.id,spec.freight===true)}:{}),
         risks: [],
       });
 
@@ -326,6 +337,28 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     periodS: DAY_S,
     seed,
     maxContractDurationS: 14 * DAY_S,
+    // Opening market configuration lives in the authenticated book. A
+    // previous save keeps and replays its original no-balance policy.
+    ...(choice.marketPolicy === PRIVATE_REGIONAL_MARKET_REVISION ? {
+      regionalDynamics: {
+        schemaVersion: 1,
+        regionId: PROVISIONAL_IN_REGION_ID,
+        classification: 'CALIBRATED_GAME',
+        seasonLengthTicks: 90,
+        rules: [
+          {
+            unit: 'mL',
+            seasonal: [10000, 12000, 10000, 8000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
+            disruptions: [{ id: 'diesel-delivery-game-disruption', startTick: 135, endTick: 138, supplyRetainedBps: 5000 }],
+          },
+          {
+            unit: 'Wh',
+            seasonal: [10000, 8000, 10000, 12000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
+            disruptions: [{ id: 'grid-capacity-game-disruption', startTick: 45, endTick: 47, supplyRetainedBps: 5000 }],
+          },
+        ],
+      },
+    } : {}),
     procurementPolicy: {
       policyId: 'in-energy-policy-v1',
       revision: 1,
@@ -687,6 +720,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxReceipts: 5000,
     maxBulk: 20,
     allowDynamicFares: true,
+    ...(choice.freightCohortRevision===PRIVATE_FREIGHT_COHORT_REVISION?{recurringFreight:{schemaVersion:1,anchorBucketIds:[...industrialFreightAnchors]}}:{}),
     commerce: {
       allowBuyTrain: 'yes',
       allowSellTrain: 'yes',

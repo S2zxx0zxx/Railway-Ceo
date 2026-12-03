@@ -117,9 +117,14 @@ function checkPurpose(t:{serviceId:string;claims:readonly unknown[]}){
   if(isRelocationService(t.serviceId)?t.claims.length!==0:t.claims.length===0)fail('only explicit empty relocation may omit demand claims');
 }
 function compareClaim(a:{boardIndex:number;alightIndex:number;bucketId:string},b:typeof a){return a.boardIndex-b.boardIndex||a.alightIndex-b.alightIndex||order(a.bucketId,b.bucketId);}
+/** Shared half-open admission window for booked demand and live projections.
+ * Inputs are authoritative, schema-validated bucket and simulation time. */
+export function isDemandWindowOpen(bucket:Readonly<Pick<Bucket['bucket'],'intervalStartS'|'intervalEndS'>>,atSimS:number):boolean{
+  return atSimS>=bucket.intervalStartS&&atSimS<bucket.intervalEndS;
+}
 function checkClaim(c:{boardIndex:number;alightIndex:number},b:Bucket,t:Pick<Trip,'stopIds'|'dispatchSimS'>){
   if(c.boardIndex>=c.alightIndex||c.alightIndex>=t.stopIds.length||t.stopIds[c.boardIndex]!==b.bucket.origin||t.stopIds[c.alightIndex]!==b.bucket.destination)fail('OD does not match ordered stops');
-  if(t.dispatchSimS<b.bucket.intervalStartS||t.dispatchSimS>=b.bucket.intervalEndS)fail('outside OD interval');
+  if(!isDemandWindowOpen(b.bucket,t.dispatchSimS))fail('outside OD interval');
 }
 function sorted(s:Book):Book{
   s.buckets.sort((a,b)=>order(a.bucket.id,b.bucket.id));s.trips.sort((a,b)=>order(a.tripId,b.tripId));
@@ -297,6 +302,51 @@ export function decodeDemandBook(input:unknown):DemandBook{
 }
 export function createDemandBook(entries:unknown):DemandBook{
   return decodeDemandBook({schemaVersion:1,revision:0,buckets:entries,trips:[]});
+}
+/** Derive one recurring OD cohort from a trusted opening stock and
+ * its unchanged duration. Materialization is a quote candidate until dispatch
+ * atomically commits the regular demand book. Historic claims keep their IDs.
+ * The caller establishes which authenticated anchors authorize recurrence. */
+function anchoredDemandCohort(input:DemandBook,anchor:DemandBook['buckets'][number],atInput:number,expectedKind:'passenger'|'freight'){
+  const at=seconds(atInput),base=anchor.bucket,period=base.intervalEndS-base.intervalStartS;
+  if(anchor.kind!==expectedKind||period<=0)fail('invalid recurring '+expectedKind+' anchor');
+  if(at<base.intervalEndS)return {row:anchor,existing:true} as const;
+  const index=Number((BigInt(at)-BigInt(base.intervalStartS))/BigInt(period));
+  const start=checkedAdd(base.intervalStartS,seconds(index*period));
+  const end=checkedAdd(start,period),bucketId=id((expectedKind==='passenger'?'pax-cohort:':'freight-cohort:')+base.id+':'+index);
+  const existing=findDemandBucket(input,bucketId);
+  if(existing){
+    const b=existing.bucket;
+    if(existing.kind!==expectedKind||b.origin!==base.origin||b.destination!==base.destination||
+      b.intervalStartS!==start||b.intervalEndS!==end||b.total!==base.total)fail('recurring '+expectedKind+' cohort conflicts with anchor');
+    return {row:existing,existing:true} as const;
+  }
+  return {row:freeze({kind:expectedKind,bucket:{id:bucketId,origin:base.origin,destination:base.destination,intervalStartS:seconds(start),intervalEndS:seconds(end),total:base.total,available:base.total,reserved:0,served:0}}),existing:false} as const;
+}
+
+export const recurringPassengerCohort=(book:DemandBook,anchor:DemandBook['buckets'][number],at:number)=>
+  anchoredDemandCohort(book,anchor,at,'passenger');
+export const recurringFreightCohort=(book:DemandBook,anchor:DemandBook['buckets'][number],at:number)=>
+  anchoredDemandCohort(book,anchor,at,'freight');
+
+export function materializeDemandCohorts(input:DemandBook,missing:readonly DemandBook['buckets'][number][]):DemandBook{
+  if(!missing.length)return input;
+  const byId=new Map<string,DemandBook['buckets'][number]>();
+  for(const row of missing){
+    const previous=byId.get(row.bucket.id);
+    if(previous&&JSON.stringify(previous)!==JSON.stringify(row))fail('conflicting demand cohort candidates');
+    byId.set(row.bucket.id,row);
+  }
+  const unique=[...byId.values()];
+  const next=current(input,input.revision);
+  if(next.buckets.length+unique.length>DOMAIN_MAX_LIST_SIZE)fail('demand book bucket limit');
+  const keys=new Set(next.buckets.map(row=>row.bucket.id));
+  for(const row of unique){
+    if(keys.has(row.bucket.id))fail('duplicate demand cohort');
+    next.buckets.push(bucketEntry(row));
+  }
+  next.revision=checkedAdd(next.revision,1);
+  return decodeDemandBook(next);
 }
 const reserveCommand=object({expectedRevision:integer,trip:tripSpec});
 const closeCommand=object({expectedRevision:integer,tripId:id,outcome:enumeration(['served','released'])});

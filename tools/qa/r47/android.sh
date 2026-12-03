@@ -14,6 +14,7 @@ adb shell svc data disable
 adb shell settings get global airplane_mode_on | tr -d '\r' | grep -x 1
 adb shell am start -W -n "$pkg/.MainActivity"
 trap 'adb logcat -d >r47-native-evidence/logcat.txt || true; adb shell dumpsys activity activities >r47-native-evidence/activities.txt || true; adb exec-out screencap -p >r47-native-evidence/final-screen.png || true' EXIT
+launcher_recovered=0
 tap_text(){
  for i in $(seq 1 60); do
   rm -f r47-native-evidence/window.xml
@@ -31,6 +32,26 @@ except Exception: pass
 sys.exit(1)
 PY
 ); then adb shell input tap $coords; return; fi
+ # Android can show its own launcher ANR over our already-launched QA app.
+ # Recover that exact system dialog once, never an ANR of Railway CEO itself.
+ if [ "$launcher_recovered" -eq 0 ] && recovery=$(python - <<'ANR'
+import re,sys,xml.etree.ElementTree as E
+try:
+ nodes=list(E.parse('r47-native-evidence/window.xml').iter('node'))
+ assert any(e.get('package')=='android' and e.get('text')=="Pixel Launcher isn't responding" and e.get('resource-id')=='android:id/alertTitle' for e in nodes)
+ button=next(e for e in nodes if e.get('package')=='android' and e.get('resource-id')=='android:id/aerr_close' and e.get('text')=='Close app')
+ a,b,c,d=map(int,re.findall(r'\d+',button.get('bounds','')))
+ assert c>a and d>b
+ print((a+c)//2,(b+d)//2)
+except (OSError, E.ParseError, AssertionError, StopIteration, ValueError):
+ sys.exit(1)
+ANR
+ ); then
+  launcher_recovered=1
+  cp r47-native-evidence/window.xml r47-native-evidence/launcher-anr.xml
+  adb shell input tap $recovery
+  adb shell am start -W -n "$pkg/.MainActivity"
+ fi
  sleep 1
  done
  echo "Missing UI control $1"; exit 1
@@ -48,11 +69,18 @@ adb shell am start -n "$pkg/.MainActivity"
 tap_text 'Resume guest company'
 wait_file r47-final
 adb shell input keyevent KEYCODE_HOME
-sleep 3
+paused=0
+for i in $(seq 1 60); do
+ adb shell run-as "$pkg" cat files/r47-lifecycle.json >r47-native-evidence/r47-lifecycle.json 2>/dev/null || true
+ if python -c 'import json; events=json.load(open("r47-native-evidence/r47-lifecycle.json"))["events"]; assert events and events[-1] is False' 2>/dev/null; then paused=1; break; fi
+ sleep 1
+done
+if [ "$paused" -ne 1 ]; then echo 'No native pause recorded before resume'; exit 1; fi
+cp r47-native-evidence/r47-lifecycle.json r47-native-evidence/r47-paused.json
 adb shell am start -n "$pkg/.MainActivity"
 for i in $(seq 1 60); do
  adb shell run-as "$pkg" cat files/r47-lifecycle.json >r47-native-evidence/r47-lifecycle.json 2>/dev/null || true
- if python -c 'import json; d=json.load(open("r47-native-evidence/r47-lifecycle.json")); assert False in d["events"] and True in d["events"]' 2>/dev/null; then break; fi
+ if python -c 'import json; prev=json.load(open("r47-native-evidence/r47-paused.json"))["events"]; events=json.load(open("r47-native-evidence/r47-lifecycle.json"))["events"]; assert events[:len(prev)]==prev and any(e is True for e in events[len(prev):])' 2>/dev/null; then break; fi
  sleep 1
 done
 python - <<'PY'
@@ -62,7 +90,9 @@ def get(n):return json.loads(Path('r47-native-evidence/'+n+'.json').read_text())
 a,b,l=get('r47-phase'),get('r47-final'),get('r47-lifecycle')
 assert a['native'] and b['native'] and a['platform']==b['platform']=='android'
 assert a['configuration']==b['configuration'] and a['quote']==b['quote'] and b['revision']>=a['revision']
-assert False in l['events'] and True in l['events']
+paused=get('r47-paused')['events']
+assert paused and paused[-1] is False and l['events'][:len(paused)]==paused
+assert any(e is True for e in l['events'][len(paused):])
 print('R47_ANDROID PASS separate QA app, airplane-mode guest start, force-stop resume, persisted quote and native lifecycle')
 PY
 # Navigate actual screens through Android accessibility and native back.
