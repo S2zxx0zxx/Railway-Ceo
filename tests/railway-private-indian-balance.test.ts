@@ -16,7 +16,7 @@ function runDispatchLoopInvariantCheck(snap: any, fin: any, mgmt: any) {
   expect(mgmt.rows.length).toBeGreaterThanOrEqual(1);
 }
 
-describe('Private Indian Railway Playable Scenarios & 100-Seed Balance', () => {
+describe('Private Indian Railway Playable Scenarios & 100-Seed Lifecycle Checks', () => {
   it('initializes all 4 hubs across both starters & difficulties and runs a full gameplay lifecycle', async () => {
     const hubs: IndianHubId[] = ['s-hwh', 's-ndls', 's-csmt', 's-sbc'];
     for (let i = 0; i < hubs.length; i++) {
@@ -239,10 +239,10 @@ describe('Private Indian Railway Playable Scenarios & 100-Seed Balance', () => {
     expect(soldTrain?.state).toBe('OUT_OF_SERVICE');
   }, 60000);
 
-  it('calibrates Easy & Realism across 100 seeds x 30d and 100 seeds x 90d without conservation or invariant failures', async () => {
+  it('checks 100 seeds per mode through two trips and every tenth seed at days 30 and 90', async () => {
     const DAY_S = 86400;
     for (const difficulty of ['easy', 'realism'] as const) {
-      let profitableFirstTrips = 0;
+      let settledFirstTrips = 0;
       const baseSc = await createIndianPlayableScenario({
         companyName: `Seed Sweep ${difficulty}`,
         difficulty,
@@ -291,8 +291,9 @@ describe('Private Indian Railway Playable Scenarios & 100-Seed Balance', () => {
           const mg = await auth.inspectManagement();
           const tr = mg.rows.find((r: any) => r.tripId === d.receipt.tripId)!.trip!;
           await auth.advance(tr.expectedArrivalSimS + 120, 500, auth.snapshot().checksum);
-          await auth.settle({ commandId: `s-${seed}-${leg}`, tripId: d.receipt.tripId }, auth.snapshot().checksum);
-          if (leg === 0) profitableFirstTrips++;
+          const closure = await auth.settle({ commandId: `s-${seed}-${leg}`, tripId: d.receipt.tripId }, auth.snapshot().checksum);
+          expect(closure.receipt.outcome).toBe('settled');
+          if (leg === 0) settledFirstTrips++;
         }
         if (seed % 10 === 0) {
           await auth.advance(30 * DAY_S, 500, auth.snapshot().checksum);
@@ -303,7 +304,7 @@ describe('Private Indian Railway Playable Scenarios & 100-Seed Balance', () => {
         expect(BigInt(finalFin.accounting.liquidityView.availableCashMinor)).toBeGreaterThanOrEqual(0n);
         expect(finalMgmt.rows[0].condition.odometerM).toBeGreaterThan(0);
       }
-      expect(profitableFirstTrips).toBe(100);
+      expect(settledFirstTrips).toBe(100);
     }
     expect(INDIAN_HUB_CHOICES.length).toBe(4);
     expect(INDIAN_STARTER_CHOICES.length).toBe(2);
