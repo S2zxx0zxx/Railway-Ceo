@@ -675,6 +675,26 @@ export function inspectLoanPayoffsAt(input:unknown,targetSimS:unknown){
  return freeze({asOfSimS,totalPayoffMinor:money(total),loans});
 }
 
+/** Project the exact amount required today, with interest paid first as in the reducer. */
+export function inspectLoanServicingAt(input:unknown,targetSimS:unknown){
+ const {ctx,node}=getLiqCached(input);
+ const asOfSimS=integer(targetSimS,'loan servicing time',(node.core??node.delta!).now);
+ const loans=[...collectLoans(node).values()].filter(l=>l.closedAtSimS===null)
+   .sort((a,b)=>order(a.terms.id,b.terms.id)).map(l=>{
+     const matured=asOfSimS>=l.terms.maturityS;
+     const principal=matured?l.principal:maxDuePrincipal(l,asOfSimS);
+     const interest=l.interest+stubInterest(l,asOfSimS,ctx.den);
+     const next=l.offer?min(BigInt(l.terms.maturityS),BigInt(l.terms.openedS)+(BigInt(asOfSimS-l.terms.openedS)/BigInt(l.offer.installmentPeriodS)+1n)*BigInt(l.offer.installmentPeriodS)):BigInt(l.terms.maturityS);
+     return {loanId:l.terms.id,matured,nextDueSimS:matured?null:Number(next),principalDueMinor:money(principal),
+       interestToClearMinor:money(interest),paymentDueMinor:money(matured||principal>0n?principal+interest:0n)};
+   });
+ return freeze({asOfSimS,loans});
+}
+function maxDuePrincipal(l:RuntimeLoan,at:number){
+ const scheduled=principalDue(l,at);
+ return min(l.principal,scheduled-min(scheduled,l.principalPaid));
+}
+
 /** Look ahead within the current replay node without posting or moving its
  * clock. A due installment or maturity is visible at the authoritative
  * scheduler second, even before the next accounting reporting boundary. */
