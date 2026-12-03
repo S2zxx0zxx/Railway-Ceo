@@ -38,7 +38,9 @@
 .rc-energy-capacity-table>.rc-energy-hire{justify-self:center;align-self:center;width:auto;min-width:74%;text-transform:none}
 .rc-energy-capacity{grid-template-columns:28% 1fr;justify-content:space-around;column-gap:clamp(11px,8vw,42px);padding:4px 11% 12px}
 .rc-energy-gauge{height:clamp(127px,43vw,219px);width:clamp(43px,13.4vw,71px);justify-self:center;position:relative;border:2px solid var(--energy-tone);border-radius:6px;background:repeating-linear-gradient(135deg,#fff,#fff 3px,#e7e8ea 4px,#fcfcfd 6px)}
-.rc-energy-gauge>div{position:absolute;bottom:0;left:0;right:0;background:var(--energy-fill);transition:height .3s}
+.rc-energy-gauge>div{position:absolute;inset:0;border-radius:inherit;transform-origin:50% 100%;pointer-events:none;transition:transform .16s ease-out}
+.rc-energy-gauge .rc-energy-gauge-preview{background:var(--energy-fill);opacity:.49;transform:scaleY(var(--energy-preview,0))}
+.rc-energy-gauge .rc-energy-gauge-actual{background:var(--energy-fill);transform:scaleY(var(--energy-actual,0))}
 .rc-energy-gauge>span{position:absolute;left:50%;bottom:-9px;display:grid;place-items:center;transform:translateX(-50%);width:36px;height:36px;border:2px solid var(--energy-tone);border-radius:50%;background:white;color:var(--energy-tone)}
 .rc-energy-gauge>span svg{width:60%}
 .rc-energy-capacity dl{height:100%;display:flex;flex-direction:column;justify-content:space-between;gap:12px;padding-block:5px}
@@ -49,13 +51,23 @@
 .rc-energy-split .rc-energy-pair{text-align:center;background:#e2e7ee;padding:9px 5px}
 .rc-energy-split .rc-energy-pair:first-child dd{color:#2c5d88}
 .rc-energy-range{height:40px;position:relative;display:grid;place-items:center;border:2px solid #1b2355;border-radius:5px;background:white;color:#242930;overflow:hidden;margin:10px 0}
-.rc-energy-range input{position:absolute;inset:0;height:100%;appearance:none;background:transparent;touch-action:pan-y;cursor:ew-resize}
+.rc-energy-range-fill{position:absolute;inset:0;background:var(--energy-fill);opacity:.38;pointer-events:none;transform-origin:0 50%;transform:scaleX(var(--energy-selection,0));transition:transform .13s ease-out}
+.rc-energy-range-label{position:relative;pointer-events:none;color:#141b40;text-shadow:0 1px #ffffffa0;font-weight:700}
+.rc-energy-range:focus-within{outline:2px solid var(--energy-tone);outline-offset:2px}
+.rc-energy-range input{position:absolute;inset:0;z-index:1;height:100%;appearance:none;background:transparent;touch-action:pan-y;cursor:ew-resize}
 .rc-energy-range input::-webkit-slider-thumb{appearance:none;width:14px;height:32px;border-radius:5px;border:1px solid #9ba3ae;background:#fff;box-shadow:inset 0 0 0 3px #edf0f3}
+.rc-energy-range input::-moz-range-thumb{width:12px;height:30px;border-radius:5px;border:1px solid #9ba3ae;background:#fff;box-shadow:inset 0 0 0 3px #edf0f3}
+.rc-energy-amount{display:flex;align-items:baseline;column-gap:.3em;flex-wrap:wrap;min-width:0;font-variant-numeric:tabular-nums}
+.rc-energy-amount>span:last-child{white-space:nowrap}
+.rc-energy-capacity dl{justify-content:space-around;gap:clamp(4px,2vw,10px);min-width:0}
+.rc-energy-capacity .rc-energy-pair dd{line-height:1.16}
+.rc-energy-capacity .rc-energy-pair:last-child dd{min-height:1.17em;color:#45556a;font-size:clamp(12px,3.4vw,21px)}
+.rc-energy-capacity{grid-template-columns:clamp(44px,19%,95px) minmax(0,1fr);column-gap:clamp(9px,4vw,32px);padding-inline:clamp(5px,6vw,36px)}
 .rc-energy-quantity{display:flex;justify-content:center;align-items:center;gap:8px;font-size:.82em}.rc-energy-quantity>span{flex:1;max-width:155px}.rc-energy-quantity input{border-color:#c5d0dd}
 .rc-energy-buy,.rc-energy-card>.rc-energy-hire{display:block;width:auto;min-width:44%;margin:8px auto 0}
 .rc-energy-chart{background:white;border-radius:0;margin-top:9px}
 .rc-energy>p{margin:0;padding:6px 10px}
 .rc-energy-confirm{position:static;border:2px solid #263d6d;border-radius:6px;margin:0 6px 6px}
-@media(prefers-reduced-motion:reduce){.rc-energy-gauge>div{transition:none}}
+@media(prefers-reduced-motion:reduce){.rc-energy-gauge>div,.rc-energy-range-fill{transition:none}}
 .rc-energy-capacity-table>.rc-energy-hire{background:#f4cb36;color:#17234a}
 .rc-energy-card>.rc-energy-split dd{font-size:clamp(13px,3.65vw,21px)}

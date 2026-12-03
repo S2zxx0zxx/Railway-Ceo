@@ -8,7 +8,7 @@ import { parseCliArgs, resolvePrivatePaths } from './paths.mjs';
 
 const cli = parseCliArgs();
 if (cli.help) {
-  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>] [--launch-only | --route-only] [--require-geography] [--hub delhi|kolkata|mumbai] [--difficulty easy|realism] [--starter diesel|electric] [--reduced-motion]');
+  console.log('Usage: node tools/private-play/verify_ui.mjs [--bundle-dir <dir>] [--screenshots-dir <dir>] [--private-root <dir>] [--launch-only | --route-only] [--require-geography] [--hub delhi|kolkata|mumbai] [--difficulty easy|realism] [--starter diesel|electric] [--reduced-motion] [--checklist-service 1]');
   process.exit(0);
 }
 const launchOnly=cli['launch-only']==='1';
@@ -176,7 +176,7 @@ try {
   assert.equal(await easy.getAttribute('aria-pressed'),'false');
   if(difficulty==='easy')await easy.click();
   await page.getByRole('button',{name:'Difficulty information'}).click();
-  await page.getByText(/starting capital/).waitFor();
+  await page.getByText(/₹10,00,000 in spendable cash/).waitFor();
   await page.getByRole('button',{name:'Difficulty information'}).click();
   assert.equal(await nextButton.isEnabled(),true);
   await page.screenshot({path:`${outDir}/01_onboarding_390.png`});
@@ -222,6 +222,10 @@ try {
   const saved=JSON.parse(savedRaw);
   assert.deepEqual([saved.companyName,saved.country,saved.baseStationId,saved.difficulty,saved.starterModelId],
     ['Deccan Express Rail','IN',hub.id,difficulty,starter==='electric'?'rc-ep-01':'rc-dp-01']);
+  if(cli['checklist-service']){
+    assert.equal(saved.economyStart,'starter-v2');
+    assert.equal(await game.locator('.rc-hud-value strong').first().textContent(),'₹10,00,000.00');
+  }
   const markerAtBase=await starterMarker.evaluate(el=>({x:Number(el.getAttribute('data-x')),y:Number(el.getAttribute('data-y'))}));
   const baseAt=await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).evaluate(el=>{
     const m=el.transform.baseVal.getItem(0).matrix;return {x:m.e,y:m.f};
@@ -274,7 +278,22 @@ try {
       await market.locator(".rc-overlay-shell").evaluate(el=>Promise.all(el.getAnimations().map(a=>a.finished.catch(()=>{}))));
       await input.waitFor();
       const slider=market.getByRole('slider',{name:'Drag to set purchase amount'});
-      await slider.press('ArrowRight');
+      if(cli['checklist-service']){
+        const gauge=market.getByRole('meter',{name:'Storage utilisation'});
+        const durable=await gauge.getAttribute('aria-valuenow');
+        await slider.scrollIntoViewIfNeeded();
+        const rect=await slider.boundingBox();
+        const cdp=await context.newCDPSession(page);
+        try{
+          const y=Math.floor(rect.y+rect.height/2),x=Math.floor(rect.x+6);
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:[{x,y}]});
+          for(const t of [.21,.36,.63])await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:[{x:Math.floor(rect.x+rect.width*t),y}]});
+          await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+        }finally{await cdp.detach();}
+        assert.equal(await gauge.getAttribute('aria-valuenow'),durable);
+        assert.ok(await gauge.evaluate(el=>Number(el.style.getPropertyValue('--energy-preview'))>Number(el.style.getPropertyValue('--energy-actual'))));
+        assert.ok(await market.locator('.rc-energy-range').evaluate(el=>Number(el.style.getPropertyValue('--energy-selection')))>0);
+      }else await slider.press('ArrowRight');
       assert.notEqual(await input.inputValue(),'0');
       await input.fill('1');
       const scroll=market.getByLabel(title+' content',{exact:true});
@@ -376,6 +395,37 @@ try {
   if(await fleetClose.count())await fleetClose.click();
   await game.getByRole('button',{name:'Zoom in',exact:true}).click();
   await game.getByRole('button',{name:'Zoom out',exact:true}).click();
+  if(cli['checklist-service']){
+    await game.getByRole('button',{name:'CHECKLIST',exact:true}).tap();
+    const checklist=page.getByRole('dialog',{name:'Checklist'});
+    const unfinished=checklist.getByRole('region',{name:'Unfinished tasks'});
+    await unfinished.getByText('Complete 30 trips',{exact:true}).waitFor();
+    const reward=checklist.getByRole('button',{name:'Claim reward: Complete your first trip'});
+    await reward.tap();
+    await checklist.getByText('10 progression points claimed.',{exact:true}).waitFor();
+    const finished=checklist.getByRole('region',{name:'Finished tasks'});
+    await finished.getByText('Complete your first trip',{exact:true}).waitFor();
+    assert.equal(await reward.count(),0);
+    await page.screenshot({path:`${outDir}/16_checklist_claimed.png`});
+    await checklist.getByRole('button',{name:'Close checklist'}).tap();
+    await page.reload();
+    await game.waitFor();
+    await game.getByRole('button',{name:'CHECKLIST',exact:true}).tap();
+    await finished.getByText('Complete your first trip',{exact:true}).waitFor();
+    assert.equal(await reward.count(),0);
+    await checklist.getByRole('button',{name:'Close checklist'}).tap();
+    await game.getByRole('button',{name:'SERVICE',exact:true}).tap();
+    const service=page.getByRole('dialog',{name:'SERVICE'});
+    await service.getByRole('heading',{name:new RegExp(expectedTrain,'i')}).waitFor();
+    assert.equal(await service.getByRole('article').count(),1);
+    await service.getByText('Wear',{exact:true}).waitFor();
+    await page.screenshot({path:`${outDir}/17_servicing.png`});
+    await service.getByRole('button',{name:'MODIFICATIONS',exact:true}).tap();
+    await service.getByText('Speed',{exact:true}).waitFor();
+    assert.equal(await service.getByRole('button',{name:'START MODIFICATION'}).isEnabled(),false);
+    await page.screenshot({path:`${outDir}/17_modifications.png`});
+    await service.getByRole('button',{name:'Close service'}).tap();
+  }
   if(cli['gameplay-panels']){
     await game.getByRole('button',{name:'FINANCE',exact:true}).tap();
     const marketing=page.getByRole('dialog',{name:'MARKETING'});
@@ -449,7 +499,7 @@ try {
   // 5. Progression & high-density portrait (702x1536) + landscape (800x366) check
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await page.getByRole('button', { name: 'CHECKLIST', exact: true }).click();
-  await page.getByRole('heading', { name: 'Company progression' }).waitFor();
+  await page.getByRole('dialog', { name: 'Checklist' }).waitFor();
   await page.screenshot({ path: `${outDir}/07_progression_390.png`, fullPage: true });
 
   await page.setViewportSize({ width: 702, height: 1536 });

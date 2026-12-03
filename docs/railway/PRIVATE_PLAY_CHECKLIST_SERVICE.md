@@ -1,0 +1,7 @@
+# Private Android: starter cash, checklist, and servicing
+
+- New private companies persist the `starter-v2` choice. Their ledger opens with ₹10,00,000 **available** after recording the sponsored starter train, energy inventory, and configured opening route licences. Easy and Realism still have different mechanics. A pre-existing save with no economy-version tag retains its authenticated policy and cash, rather than being recreated or topped up.
+- Fuel and Spot use the same authoritative market as before. The slider previews total tank fill in the selected color; the saved inventory stays distinct. Maximum slider quantity respects free storage and the current available balance. The engine remains the final authority at review and confirmation.
+- Checklist reads real saved milestones and writes rewards only through the durable claim command. New companies have 13 milestones; existing policy versions retain their configured missions. There are no fabricated rewards or progress.
+- Servicing uses exact checked maintenance/parking actions, owned yards, configured costs and durations, and scheduled completion. Modifications displays genuine rolling-stock specifications. Changes to speed, consumption, range and capacity are not supported by the current authenticated model and are not presented as playable upgrades.
+- The transitive CLI advisory fix changes only the development tool dependency pins. This does not close the independent C40 10,000-train deadline or inherited Android checks. No change here authorizes bypassing release gates.

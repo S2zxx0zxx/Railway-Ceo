@@ -50,7 +50,7 @@ export function CompanySetupScreen({ draft, onChange, onNext }: { draft: Company
         <button type="button" aria-pressed={draft.difficulty==='easy'} onClick={()=>onChange({...draft,difficulty:'easy'})}>Easy</button>
         <button type="button" className="rc-difficulty-help" aria-label="Difficulty information" aria-expanded={difficultyHelp} onClick={()=>setDifficultyHelp(v=>!v)}><ArrowUp size={19} aria-hidden="true"/></button>
         <button type="button" aria-pressed={draft.difficulty==='realism'} onClick={()=>onChange({...draft,difficulty:'realism'})}>Realism</button>
-      </div>{difficultyHelp&&<p className="rc-difficulty-copy">Easy: ₹5 crore starting capital, commuter grant and gentler shocks. Realism: ₹2.2 crore, ticket audits and tighter margins.</p>}</fieldset>
+      </div>{difficultyHelp&&<p className="rc-difficulty-copy">Both modes start with ₹10,00,000 in spendable cash and one starter train. Easy offers commuter grants and gentler price changes. Realism adds ticket audits and tighter margins.</p>}</fieldset>
       <button className="rc-next" type="submit" disabled={!eligible}>Select locomotive <ArrowRight size={20} aria-hidden="true"/></button>
     </form>
     <dialog className="rc-station-dialog" ref={dialog} aria-labelledby="rc-station-title" onCancel={e=>{e.preventDefault();dismiss();}} onClose={()=>setStationOpen(false)} onClick={e=>{if(e.target===dialog.current)dismiss();}}>

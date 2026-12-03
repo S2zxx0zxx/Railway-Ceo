@@ -20,7 +20,7 @@ const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number;
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2';
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -40,8 +40,9 @@ function loadChoice(): SavedChoice | null {
       (p.difficulty!=='easy' && p.difficulty!=='realism') ||
       !INDIAN_HUB_CHOICES.some(h=>h.id===p.baseStationId) ||
       !INDIAN_STARTER_CHOICES.some(s=>s.modelId===p.starterModelId) ||
-      (p.seed!==undefined && !Number.isSafeInteger(p.seed))) return null;
-    return {companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130};
+      (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
+      (p.economyStart!==undefined && p.economyStart!=='starter-v2')) return null;
+    return {companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
@@ -125,7 +126,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       let choiceWritten=false;
       let oldRaw:string|null=null;
       try {
-        const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130};
+        const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2'};
         sc=await build(choice);
         if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
         // Keep the configuration available before durable initialization, as required by legacy saves.

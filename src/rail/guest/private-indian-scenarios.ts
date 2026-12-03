@@ -9,7 +9,7 @@ import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMark
 import { createOperatingBook, applyOperatingEvent } from '../economy/operations';
 import { createIncentiveBook } from '../economy/incentives';
 import { createAccountingBook, applyAccountingCommand } from '../economy/accounting';
-import { createLicensedRouteBook, appendLicensedRouteEvent } from '../dispatch/route-book';
+import { createLicensedRouteBook, appendLicensedRouteEvent, routeFee } from '../dispatch/route-book';
 import { prepareRouteLicenceQuote } from '../dispatch/route-management';
 import { createFictionalEquityBook } from '../economy/equity';
 import { createFictionalStockBook } from '../economy/company';
@@ -32,9 +32,12 @@ export interface IndianScenarioChoice {
   baseStationId: IndianHubId;
   starterModelId: IndianStarterModelId;
   seed?: number;
+  /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
+  economyStart?: 'starter-v2';
 }
 
 const DAY_S = 86400;
+export const PRIVATE_STARTER_CASH_MINOR = '100000000'; // INR 10,00,000 in paise.
 
 export const INDIAN_HUB_CHOICES: readonly { id: IndianHubId; name: string; zone: string; tagline: string }[] = [
   { id: 's-hwh', name: 'Howrah Junction', zone: 'Eastern Hub', tagline: 'Dense suburban & Grand Chord coal/passenger trunk' },
@@ -534,9 +537,34 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   };
   let routes = createLicensedRouteBook(routePolicy);
 
-  // Opening cash & post opening asset + fuel lots cleanly into Accounting
-  const openCashMinor = isEasy ? '5000000000' : '2200000000';
-  const totalOpenCash = BigInt(openCashMinor) + BigInt(starterEntry.model.purchasePriceMinor) + BigInt(marketView.inventory.lots.reduce((a, l) => a + BigInt(l.originalCostMinor), 0n));
+  const firstTmplId = `${firstCorridor.id}--${choice.starterModelId}`;
+  const returnCorridor = CORRIDOR_SPECS.find(c => !c.freight && c.stops[0] === firstCorridor.stops[firstCorridor.stops.length - 1] && c.stops[c.stops.length - 1] === firstCorridor.stops[0]);
+  const openCorridors = [firstCorridor, ...(returnCorridor ? [returnCorridor] : [])];
+  // A new company starts with 10 lakh spendable cash *after* the sponsored
+  // starter rolling stock, stored energy and route licences are journalled.
+  const seededStarter=choice.economyStart==='starter-v2';
+  const openCashMinor = seededStarter ? PRIVATE_STARTER_CASH_MINOR : isEasy ? '5000000000' : '2200000000';
+  const sponsoredLicences=seededStarter?openCorridors.reduce((sum,corr)=>{
+    const entry=configTemplates.find(t=>t.id===`${corr.id}--${choice.starterModelId}`);
+    if(!entry)return sum;
+    const metres=(entry.route as {route:{distanceM:number}}).route.distanceM;
+    return sum+BigInt(routeFee(routes.policy,'create',metres));
+  },0n):0n;
+  const totalOpenCash = BigInt(openCashMinor) + BigInt(starterEntry.model.purchasePriceMinor)
+    + marketView.inventory.lots.reduce((a,l)=>a+BigInt(l.originalCostMinor),0n) + sponsoredLicences;
+  // Additional missions use the same persisted, replayed governance counters.
+  // Never retrofit a new policy onto an existing authenticated save.
+  const extendedMissions=[
+    {id:'westbound-pioneer',metric:'completed-trips',target:12,points:30},
+    {id:'sunrise-dispatcher',metric:'on-time-trips',target:12,points:30},
+    {id:'corridor-cartographer',metric:'served-routes',target:5,points:45},
+    {id:'wheelwright',metric:'service-completions',target:3,points:25},
+    {id:'national-hauler',metric:'completed-trips',target:30,points:65},
+    {id:'signal-master',metric:'on-time-trips',target:30,points:65},
+    {id:'network-builder',metric:'served-routes',target:8,points:75},
+    {id:'depot-veteran',metric:'service-completions',target:8,points:50},
+  ] as const;
+  const campaign=seededStarter?extendedMissions:[];
   const governancePolicy = {
     id: 'in-gov-policy-v1',
     companyId,
@@ -556,6 +584,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       { id: 'trunk-network', metric: 'served-routes', target: 3 },
       { id: 'punctual-champion', metric: 'on-time-trips', target: 5 },
       { id: 'maintenance-pro', metric: 'service-completions', target: 1 },
+      ...campaign.map(({id,metric,target})=>({id,metric,target})),
     ],
     unlocks: [
       { id: 'zonal-express-charter', minCompletedTrips: 3, minReliabilityBps: 7500, minAvailableCashMinor: '500000000', minEquityMinor: '500000000', requiredMilestones: ['first-dispatch'], fleetLimit: 12 },
@@ -570,6 +599,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         { milestoneId: 'trunk-network', points: 40 },
         { milestoneId: 'punctual-champion', points: 35 },
         { milestoneId: 'maintenance-pro', points: 20 },
+        ...campaign.map(({id,points})=>({milestoneId:id,points})),
       ],
       recoveryOfferIds: ['rescue-relief-offer'],
     },
@@ -603,10 +633,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   await applyOpenAcc({ type: 'buy-energy', atSimS: 0, lotId: 'open-diesel' });
   await applyOpenAcc({ type: 'buy-energy', atSimS: 0, lotId: 'open-elec' });
 
-  // Pre-license starter hub flagship outbound + return corridors so player can quote round-trips in 1 tap!
-  const firstTmplId = `${firstCorridor.id}--${choice.starterModelId}`;
-  const returnCorridor = CORRIDOR_SPECS.find(c => !c.freight && c.stops[0] === firstCorridor.stops[firstCorridor.stops.length - 1] && c.stops[c.stops.length - 1] === firstCorridor.stops[0]);
-  const openCorridors = [firstCorridor, ...(returnCorridor ? [returnCorridor] : [])];
+  // Post the sponsored opening corridor licences using their actual engine fees.
   for (let ci = 0; ci < openCorridors.length; ci++) {
     const corr = openCorridors[ci];
     const tmplId = `${corr.id}--${choice.starterModelId}`;

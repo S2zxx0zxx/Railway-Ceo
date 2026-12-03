@@ -5,7 +5,8 @@ import {bindRailwayLifecycle} from '../src/rail/offline/lifecycle';
 import {boundedResearchGraph,projectMapTrain,type Management} from '../src/rail/map/projection';
 import {RailwayFleetScreen} from '../src/ui/railway/FleetScreen';
 import {RailwayFinanceScreen} from '../src/ui/railway/FinanceScreen';
-import {RailwayProgressionScreen} from '../src/ui/railway/ProgressionScreen';
+import {MissionChecklist} from './MissionChecklist';
+import {ServicePanel} from './ServicePanel';
 import {fleetBucket,serviceDestinations,destinationChoices,percentStock,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
 import {FleetTrainDrawer} from './FleetTrainDrawer';
 import {RouteTicketReview,DepartureReceiptPanel,type RouteTicketDraft} from './RouteTicketReview';
@@ -43,7 +44,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const [battery,setBattery]=useState(()=>{try{return localStorage.getItem('rc-map-battery')==='on';}catch{return false;}});
  const setBatterySaver=(value:boolean)=>{setBattery(value);try{localStorage.setItem('rc-map-battery',value?'on':'off');}catch{/* keep in session */}};
  const indiaFramed=useRef(false),zoomAnimation=useRef(0);
- const [energyPaused,setEnergyPaused]=useState(false);
+ const [energyPaused,setEnergyPaused]=useState(false),[servicePaused,setServicePaused]=useState(false);
  const [camera,setCamera]=useState({x:0,y:0,zoom:1}),[size,setSize]=useState({w:390,h:844});
  const lock=useRef(false),active=useRef(true),generation=useRef(0),initial=useRef(false),ready=useRef(false),pause=useRef(false),wake=useRef<()=>void>(()=>{});
  const plane=useRef<HTMLDivElement>(null),pointers=useRef(new Map<number,{x:number;y:number}>()),drag=useRef(false);
@@ -68,7 +69,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const receipt=m?.trips.find(t=>t.receipt.tripId===receiptId);
  const tutorial=m?tutorialStep(m.trips):null;
  const canAct=!!data&&!data.view.recoveryRequired&&!!data.view.clock&&!data.view.catchupPending&&!busy;
- pause.current=busy||picking||!!target||!!quoteId||(!!sub&&(sub!=='energy'||energyPaused))||settings;
+ pause.current=busy||picking||!!target||!!quoteId||((sub==='energy'&&energyPaused)||(sub==='service'&&servicePaused)||sub==='shop'||sub==='yard'||sub==='company'||sub==='finance')||settings;
  useEffect(()=>{
    if(followDispatchTab&&row){const tab=bucketFor(row);setDrawer(tab);if(tab==='station'||(tab==='yarded'&&(!row.tripId||row.state==='BLOCKED'||row.state==='OUT_OF_SERVICE')))setFollowDispatchTab(false);}
  },[followDispatchTab,row]);
@@ -165,8 +166,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  if(!data||openingError)return <main className="rc-create" aria-label="Opening railway map" aria-busy={!openingError}>
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
  </main>;
- if(sub==='checklist')return <RailwayProgressionScreen store={session.store} onExit={closeSub}/>;
- if(sub==='shop'||sub==='yard'||sub==='service')return <RailwayFleetScreen store={session.store} onExit={closeSub} initialSection={sub==='shop'?'catalog':sub==='yard'?'yard':'fleet'}/>;
+ if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
  if(sub==='company')return <RailwayFinanceScreen store={session.store} onExit={closeSub} initialSection="company"/>;
  return <main className="rc-game" data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
  <div className="rc-map-plane" ref={plane}><svg role="img" aria-label={geography==='ready'?'Geographic map with configured railway corridors':'Provisional railway corridor diagram'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
@@ -226,6 +226,9 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart}/>}
  {receipt&&<DepartureReceiptPanel trip={receipt} onClose={()=>setReceiptId('')}/>}
  {mail&&<section className="rc-panel" aria-label="Notifications"><h2>Notifications</h2><p>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</p><button onClick={()=>setMail(false)}>Close</button></section>}
+ {sub==='checklist'&&<MissionChecklist store={session.store} onExit={closeSub} revision={data.view.revision}/>}
+ {sub==='service'&&m&&<ServicePanel store={session.store} management={m} onRefresh={load} onClose={closeSub} onBusyChange={setServicePaused}
+   blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}
  {sub==='energy'&&<EnergyMarketPanel store={session.store} onClose={closeSub} initialUnit={energyUnit} revision={data.view.revision} onPause={setEnergyPaused}/>}
  {sub==='finance'&&m&&<FinancePreview cash={cash(m.liquidity.availableCashMinor)} stage={m.governance.stage} onClose={closeSub}/>}
  {settings&&<SettingsOverlay batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
