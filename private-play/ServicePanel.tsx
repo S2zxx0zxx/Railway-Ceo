@@ -1,4 +1,4 @@
-import {confirmReviewed,type RunSerialized} from '../src/ui/railway/confirm-reviewed';
+import {confirmReviewed,type ClockReview,type RunSerialized} from '../src/ui/railway/confirm-reviewed';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Clock,DraftingCompass,MapPin,TrainFront,Wrench,X} from 'lucide-react';
 import type {GuestSession} from '../src/rail/guest';
@@ -44,8 +44,8 @@ export function getServiceAction(m:Management,row:Row):{action:FleetCommand['inp
  return {reason:'Train cannot enter servicing from its current state.'};
 }
 
-export function ServicePanel({store,management,onRefresh,onClose,runSerialized,blocked}: {
- store:Store;management:Management;onRefresh:()=>Promise<unknown>;onClose:()=>void;runSerialized?:RunSerialized;blocked?:string;
+export function ServicePanel({store,management,onRefresh,onClose,runSerialized,localClock,blocked}: {
+ store:Store;management:Management;onRefresh:()=>Promise<unknown>;onClose:()=>void;runSerialized?:RunSerialized;localClock?:ClockReview;blocked?:string;
 }){
  const dialog=useRef<HTMLDialogElement>(null),gate=useRef(false);
  const [tab,setTab]=useState<'servicing'|'modifications'>('servicing');
@@ -89,7 +89,7 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,b
   const latest=await store.management();
   const jobTerms=(j:Job|null|undefined)=>j&&[j.job.costMinor,j.job.endS-j.job.startS,j.targetConditionBps,j.repairCostMinor,j.scheduledCostMinor];
   const result=await confirmReviewed(store,confirmed.command,{cursor:confirmed.cursor,result:{job:confirmed.job}},latest.view,
-    (a,b)=>JSON.stringify(jobTerms(a.job))===JSON.stringify(jobTerms(b.job)));
+    (a,b)=>JSON.stringify(jobTerms(a.job))===JSON.stringify(jobTerms(b.job)),localClock);
   if(result.kind==='review'){setPreview({...confirmed,cursor:result.cursor,job:result.result.job??null});setNotice('Service terms changed. Review the updated quote before confirming.');return;}
   setPreview(undefined);setNotice(confirmed.job?'Servicing started. See the live simulation countdown below.':'Train parked at its owned yard. It can now be reviewed for servicing.');await onRefresh();}
   catch(cause){setPreview(undefined);try{await onRefresh();}catch{/* preserve original action error */}throw cause;}

@@ -2,6 +2,7 @@ import type {createRailwayStore} from '../../rail/persistence';
 
 type Store=ReturnType<typeof createRailwayStore>;
 export type SavedCursor={revision:number;tag:string};
+export type ClockReview=(from:SavedCursor,to:SavedCursor)=>boolean;
 export type RunSerialized=<T>(work:()=>Promise<T>)=>Promise<T>;
 
 /** A preview is not a pause and does not authorize changed economics. Recheck
@@ -13,10 +14,12 @@ export async function confirmReviewed<T>(
  reviewed:{cursor:SavedCursor;result:T},
  current:SavedCursor,
  same:(before:T,after:T)=>boolean=(before,after)=>JSON.stringify(before)===JSON.stringify(after),
+ localClock?:ClockReview,
 ){
  const prior=await store.reconcileRequest(command);
  if(prior)return {kind:'committed' as const,receipt:prior};
  if(current.tag!==reviewed.cursor.tag||current.revision!==reviewed.cursor.revision){
+  if(!localClock?.(reviewed.cursor,current))throw Error('R39: STALE_DURABLE_REVISION');
   const checked=await store.checkManagement(command,current);
   if(!checked.ok)throw Error(checked.reason);
   const next={cursor:current,result:checked.result as T};

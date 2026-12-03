@@ -1,3 +1,4 @@
+import {createLocalClockTrail} from './local-clock-trail';
 import {App as NativeApp} from '@capacitor/app';
 import {nativePlatform} from '../../platform/native';
 import {integer} from '../../domain/units';
@@ -19,6 +20,7 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
  const store=createRailwayStore(runtime,savedLimits,storeOptions);
  const jobs=createRailwayWorkQueue();
  const hostSample=createClockSampler();
+ const clockTrail=createLocalClockTrail();
  let closed=false,active:Worker|undefined,abort:(()=>void)|undefined;
  async function batch(command:unknown,expected:unknown):Promise<Result>{
   if(closed)throw Error('R40: runner closed');
@@ -62,9 +64,11 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
       if(view.recoveryRequired)throw Error('R40: recover save first');
       // Existing R39 lossless checkpoint, only at the active entry cap.
       // Total history and byte limits remain authoritative and fail closed.
-      if(view.journalCheckpointRequired)view=await store.checkpointJournal(cursor(view));
+      if(view.journalCheckpointRequired){const before=cursor(view);view=await store.checkpointJournal(before);clockTrail.record(before,cursor(view));}
       if(closed)throw Error('R40: runner closed');
-      const r=await batch({requestId:'r40:'+crypto.randomUUID(),kind:'catchup',input:{sample:observed}},cursor(view));
+      const before=cursor(view);
+      const r=await batch({requestId:'r40:'+crypto.randomUUID(),kind:'catchup',input:{sample:observed}},before);
+      if(r.committedRevision===r.view.revision)clockTrail.record(before,cursor(r.view));
       view=r.view;break;
      }catch(e){
       if(closed||retried||!isDefiniteStaleRevision(e))throw e;
@@ -113,7 +117,7 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
    return task();
   });
  }
- return Object.freeze({wake,wakeFromHost,runExclusive,open:()=>store.open(),close:()=>{closed=true;abort?.();active?.terminate();store.close();}});
+ return Object.freeze({wake,wakeFromHost,runExclusive,canRefreshReview:clockTrail.covers,open:()=>store.open(),close:()=>{closed=true;abort?.();active?.terminate();store.close();}});
 }
 export function createClockSampler(){
  const sessionId='clock:'+crypto.randomUUID();

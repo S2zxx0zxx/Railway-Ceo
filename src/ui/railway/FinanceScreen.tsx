@@ -1,4 +1,4 @@
-import {confirmReviewed,type RunSerialized} from './confirm-reviewed';
+import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {Wallet,Landmark,Fuel,Building2,Receipt,RefreshCw} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
@@ -30,7 +30,7 @@ function History({history}:{history:NonNullable<Finance['market']>['history'][nu
  <Pair label="Displayed low / high">{money(String(lo))} / {money(String(hi))}</Pair><details><summary>Recorded price points</summary>{tail.map(p=><Pair key={p.simTimeS} label={'Simulation second '+p.simTimeS}>{money(p.priceMinor)}</Pair>)}</details></section>;
 }
 function Postings({journal}:{journal:Finance['accounting']['journal']}){return <>{journal.map(j=><article className="rf-sub" key={j.eventId}><strong>{j.commandId}</strong><small className="rf-line">Simulation second {j.simTimeS} · {j.eventId}</small>{j.postings.map((p,i)=><Pair key={i} label={p.accountId}>{p.debitMinor!=='0'?'Dr '+money(p.debitMinor):'Cr '+money(p.creditMinor)}</Pair>)}</article>)}</>;}
-export function RailwayFinanceScreen({store,runner,runSerialized,revision,onExit,initialSection='summary'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;revision?:number;onExit?:()=>void;initialSection?:'summary'|'ledger'|'energy'|'bank'|'company'|'staff'}){
+export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revision,onExit,initialSection='summary'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;localClock?:ClockReview;revision?:number;onExit?:()=>void;initialSection?:'summary'|'ledger'|'energy'|'bank'|'company'|'staff'}){
  const [data,setData]=useState<Data>(),[tab,setTab]=useState<'summary'|'ledger'|'energy'|'bank'|'company'|'staff'>(initialSection),[unit,setUnit]=useState(''),[qty,setQty]=useState(''),[contract,setContract]=useState(''),[expiry,setExpiry]=useState(''),[loan,setLoan]=useState(''),[repay,setRepay]=useState(''),[rescue,setRescue]=useState(''),[account,setAccount]=useState('all'),[search,setSearch]=useState(''),[limit,setLimit]=useState(30),[preview,setPreview]=useState<Preview>(),[retry,setRetry]=useState<Preview>(),[error,setError]=useState(''),[feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false);
  const [offer,setOffer]=useState(''),[recoveryOffer,setRecoveryOffer]=useState(''),[arrearsPay,setArrearsPay]=useState(''),[principal,setPrincipal]=useState(''),[role,setRole]=useState(''),[employee,setEmployee]=useState('');
  const [ipoBuyer,setIpoBuyer]=useState(''),[ipoSeller,setIpoSeller]=useState(''),[ipoShares,setIpoShares]=useState('100');
@@ -52,7 +52,7 @@ export function RailwayFinanceScreen({store,runner,runSerialized,revision,onExit
     v.lot?.originalCostMinor,v.contract?.totalPriceMinor,v.governance.stage,v.governance.currentReasons,
     v.journal.map(j=>j.postings)];
   return JSON.stringify(terms(before))===JSON.stringify(terms(after));
- });
+ },localClock??runner?.canRefreshReview);
   if(r.kind==='review'){setRetry(undefined);setPreview({...p,cursor:r.cursor,result:r.result});setFeedback('Saved terms changed. Review the updated preview before confirming.');return;}
   setRetry(undefined);setFeedback((r.receipt.replayed?'Already committed: ':'Committed: ')+p.cmd.input.action.type);await refresh();}catch(e){setError(errorText(e)+' — refresh and check durable receipt before retry.');try{await refresh();}catch{/* retain error */}}});
  const btn=(label:string,action:Action,reason='')=><div className="rf-action"><button type="button" disabled={busy||!!blocked||!!reason} onClick={()=>inspect(action)}>{label}</button>{reason&&<small>{reason}</small>}</div>;

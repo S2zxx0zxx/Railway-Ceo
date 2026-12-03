@@ -1,4 +1,4 @@
-import {confirmReviewed,type RunSerialized} from '../src/ui/railway/confirm-reviewed';
+import {confirmReviewed,type ClockReview,type RunSerialized} from '../src/ui/railway/confirm-reviewed';
 import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
 import {Fuel, Zap} from 'lucide-react';
 import type {GuestSession} from '../src/rail/guest';
@@ -91,7 +91,7 @@ function PriceHistory({history,unit}:{history:History;unit:Unit}){
   </>;
 }
 
-export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSerialized}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;runSerialized?:RunSerialized}){
+export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSerialized,localClock}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;runSerialized?:RunSerialized;localClock?:ClockReview}){
   const [unit,setUnit]=useState<Unit>(initialUnit),[data,setData]=useState<Data>(),[qty,setQty]=useState('0'),[preview,setPreview]=useState<Preview>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const lock=useRef(false),live=useRef(false),generation=useRef(0),review=useRef<HTMLElement>(null);
   async function refresh(){
@@ -154,7 +154,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
       const latest=await refresh();
       const result=await confirmReviewed(store,p.command,p,latest.view,(a,b)=>
         JSON.stringify([a.cashBeforeMinor,a.cashAfterMinor,a.availableAfterMinor,a.lot?.lot.id,a.lot?.lot.energy,a.lot?.source,a.lot?.originalCostMinor])===
-        JSON.stringify([b.cashBeforeMinor,b.cashAfterMinor,b.availableAfterMinor,b.lot?.lot.id,b.lot?.lot.energy,b.lot?.source,b.lot?.originalCostMinor]));
+        JSON.stringify([b.cashBeforeMinor,b.cashAfterMinor,b.availableAfterMinor,b.lot?.lot.id,b.lot?.lot.energy,b.lot?.source,b.lot?.originalCostMinor]),localClock);
       if(result.kind==='review'){setPreview({...p,cursor:result.cursor,result:result.result});setNotice('Market terms changed. Review the updated amounts before confirming.');return;}
       finish(result.receipt.replayed);
     }catch(e){

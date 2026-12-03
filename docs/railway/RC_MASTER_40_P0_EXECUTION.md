@@ -70,3 +70,8 @@ Executable candidate originally built locally at `5f9a915c7a1fc8a026a9ddef1bd5d7
 | `tests/railway-r35.test.ts` | 115–129 |
 | `tools/private-play/verify_p0.mjs` | 1–149 |
 | `tools/private-play/verify_ui.mjs` | 479, 487–491 |
+
+## P0 cross-tab QA correction
+At PR #22's first head `6ef9e6c9dd4842a5b748fcdf4a2d7e563357434f`, [R43](https://github.com/S2zxx0zxx/Railway-Ceo-/actions/runs/47092830460) and [R44](https://github.com/S2zxx0zxx/Railway-Ceo-/actions/runs/47092831055) each timed out at the expected stale-revision alert after a second tab changed the saved head. The prior UI compared terms on any newer revision, which was too permissive even when the terms matched. The correction only allows a re-preview after an unbroken chain of this live runner's own authenticated clock or no-economic-change journal checkpoint commits. Missing proof, a second-tab win, restart, unknown/duplicate commit ambiguity or outside CAS change fails closed; changed economic terms still require explicit new consent. No persistence format or market/economy rules changed.
+
+Evidence: both existing workflow-equivalent local Chromium scripts (`tools/qa/r43/browser.mjs`, `tools/qa/r44/browser.mjs`) completed their stale-CAS assertions and printed browser acceptance PASS. The focused P0 clock/review and R39/R40 tests passed 34/34; private and full TypeScript passed. This is a correction to P0, not broader RC-MASTER-40 acceptance.

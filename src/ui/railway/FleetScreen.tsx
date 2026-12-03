@@ -1,4 +1,4 @@
-import {confirmReviewed,type RunSerialized} from './confirm-reviewed';
+import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
 import {useEffect,useRef,useState,type ReactNode} from 'react';
 import {TrainFront,Route,Warehouse,Wrench,ClipboardList,RefreshCw,ShieldCheck} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
@@ -102,7 +102,7 @@ function TerminalCard({t}:{t:M['trips'][number]}){
  {t.postings.length>0&&<details open><summary>Actual accounting postings</summary>{t.postings.map((p,i)=><Pair key={i} label={p.accountId}>{p.debitMinor!=='0'?'Dr '+money(p.debitMinor):'Cr '+money(p.creditMinor)}</Pair>)}</details>}
  </article>;
 }
-export function RailwayFleetScreen({store,runner,runSerialized,revision,onExit,initialSection='fleet'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;revision?:number;onExit?:()=>void;initialSection?:'fleet'|'routes'|'yard'|'receipts'|'catalog'}){
+export function RailwayFleetScreen({store,runner,runSerialized,localClock,revision,onExit,initialSection='fleet'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;localClock?:ClockReview;revision?:number;onExit?:()=>void;initialSection?:'fleet'|'routes'|'yard'|'receipts'|'catalog'}){
  const [data,setData]=useState<Data>(),[tab,setTab]=useState<'fleet'|'routes'|'yard'|'receipts'|'catalog'>(initialSection),[train,setTrain]=useState(''),[template,setTemplate]=useState(''),[yard,setYard]=useState(''),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[checked,setChecked]=useState<Checked>(),[retry,setRetry]=useState<Checked>(),[feedback,setFeedback]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [routeNameInput,setRouteNameInput]=useState(''),[routeColor,setRouteColor]=useState('#295e99');
  const [fareBaseMinor,setFareBaseMinor]=useState('2500'),[fareRateMinorPerKm,setFareRateMinorPerKm]=useState('130'),[fareDiscountBps,setFareDiscountBps]=useState('0'),[fareCapMinor,setFareCapMinor]=useState('240000');
@@ -130,7 +130,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,revision,onExit,i
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
  const preview=(label:string,cmd:Command)=>void run(async()=>{if(!data)return;setChecked(undefined);const e=cursor(await refresh()),result=await store.checkManagement(cmd,e);if(!result.ok){setError(result.reason);await refresh();return;}setChecked({label,command:cmd,cursor:e,result:result.result});setFeedback('Validation passed against saved revision '+e.revision+'. Confirm to commit.');});
  const commit=(p:Checked)=>void run(async()=>{setChecked(undefined);setRetry(p);
-  try{const latest=await refresh(),review=await confirmReviewed(store,p.command,p,cursor(latest),(a,b)=>JSON.stringify(reviewedFleetTerms(p.command.kind,a))===JSON.stringify(reviewedFleetTerms(p.command.kind,b)));
+  try{const latest=await refresh(),review=await confirmReviewed(store,p.command,p,cursor(latest),(a,b)=>JSON.stringify(reviewedFleetTerms(p.command.kind,a))===JSON.stringify(reviewedFleetTerms(p.command.kind,b)),localClock??runner?.canRefreshReview);
    if(review.kind==='review'){setRetry(undefined);setChecked({...p,cursor:review.cursor,result:review.result});setFeedback('Saved terms changed. Review the updated preview before confirming.');return;}
    const result=review.receipt;setRetry(undefined);const bulk=p.command.kind==='bulk'?(result.result as {results:{commandId:string;ok:boolean;reason?:string}[]}).results:null;
    setFeedback(bulk?bulk.map(x=>x.commandId+': '+(x.ok?'Dispatched':x.reason)).join('\n'):(result.replayed?'Already committed (replay): ':'Committed: ')+p.label);setSelected([]);await refresh();
