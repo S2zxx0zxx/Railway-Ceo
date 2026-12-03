@@ -6,7 +6,9 @@ import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 
-assert.equal(process.argv.length,3,'Usage: verify_rc11_20_production.mjs <sealed private bundle>');
+assert.ok([3,4].includes(process.argv.length),'Usage: verify_rc11_20_production.mjs <sealed private bundle> [expected new-company fare revision]');
+const expectedFare=process.argv[3]??'contribution-fares-v4';
+assert.match(expectedFare,/^contribution-fares-v[234]$/);
 const candidate=await realpath(process.argv[2]);
 const build=JSON.parse(await readFile(resolve(candidate,'build-id.json'),'utf8'));
 const profile=await mkdtemp(resolve(tmpdir(),'rcep0-playwright-'));
@@ -86,7 +88,7 @@ try{
  assert.equal(before.receipts.length,0);
  const creation=JSON.parse(before.choice);
  assert.equal(creation.tractionRevision,'calibrated-traction-v1');
- assert.equal(creation.farePolicyRevision,'contribution-fares-v2');
+ assert.equal(creation.farePolicyRevision,expectedFare);
  assert.equal(creation.marketPolicy,'regional-market-v2');
  assert.equal(creation.freightReturnRevision,'container-returns-v1');
  assert.equal(creation.passengerDemandRevision,'passenger-gravity-v1');
