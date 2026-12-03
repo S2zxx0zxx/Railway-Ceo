@@ -29,14 +29,24 @@ if adb shell pidof "$pkg" | grep -q '[0-9]'; then echo 'force-stop did not stop 
 adb shell am start -n "$pkg/.MainActivity"
 wait_file r40-final
 wait_file r40-lifecycle
+# Launcher cold-start can take longer than a fixed sleep. Do not bring the
+# app forward until its own native callback has actually recorded suspension.
+wait_lifecycle() {
+ local phase="$1"
+ for i in $(seq 1 60); do
+   adb shell run-as "$pkg" cat files/r40-lifecycle.json >r40-evidence/r40-lifecycle.json 2>/dev/null || true
+   if python -c 'import json,sys; d=json.load(open("r40-evidence/r40-lifecycle.json")); events=d["events"]; paused=False in events; assert paused and (sys.argv[1]=="paused" or (True in events[events.index(False)+1:] and d["progress"]>=2))' "$phase" 2>/dev/null; then
+     return
+   fi
+   sleep 1
+ done
+ adb logcat -d >r40-evidence/logcat.txt
+ echo "native lifecycle did not record $phase"; exit 1
+}
 adb shell input keyevent KEYCODE_HOME
-sleep 3
+wait_lifecycle paused
 adb shell am start -n "$pkg/.MainActivity"
-for i in $(seq 1 60); do
- adb shell run-as "$pkg" cat files/r40-lifecycle.json >r40-evidence/r40-lifecycle.json 2>/dev/null || true
- if python -c 'import json; d=json.load(open("r40-evidence/r40-lifecycle.json")); assert False in d["events"] and True in d["events"] and d["progress"]>=2' 2>/dev/null; then break; fi
- sleep 1
-done
+wait_lifecycle resumed
 adb logcat -d >r40-evidence/logcat.txt
 if adb shell run-as "$pkg" cat files/r40-error.json >r40-evidence/error.json 2>/dev/null; then cat r40-evidence/error.json; exit 1; fi
 python - <<'PY'
@@ -50,6 +60,6 @@ assert p['creditedWallMs']==f['creditedWallMs']==120000
 assert f['simTimeS']==120 and f['closures']==1
 assert f['configurationSha256']==w['final']['configurationSha256']
 assert f['checksum']==f['directChecksum']==w['final']['checksum']==w['final']['directChecksum']
-assert l['native'] and False in l['events'] and True in l['events'] and l['progress']>=2
+assert l['native'] and False in l['events'] and True in l['events'][l['events'].index(False)+1:] and l['progress']>=2
 print('R40_ANDROID_EMULATOR_PARITY PASS',f['checksum'])
 PY

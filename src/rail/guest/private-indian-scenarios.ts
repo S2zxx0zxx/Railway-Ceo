@@ -1,4 +1,5 @@
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
+import {preparePrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION} from './private-freight-load-policy';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
@@ -37,6 +38,8 @@ export interface IndianScenarioChoice {
   seed?: number;
   /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
   economyStart?: 'starter-v2';
+  /** Missing on existing choices to preserve their original dispatch recipe. */
+  freightLoadRevision?: typeof PRIVATE_FREIGHT_LOAD_REVISION;
 }
 
 const DAY_S = 86400;
@@ -122,6 +125,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const demandBuckets: Array<Record<string, unknown>> = [];
   const usedBuckets = new Set<string>();
   const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
+  const freightLoads=choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
 
   const ensureBucket = (origin: string, dest: string, kind: 'passenger' | 'freight') => {
     const id = `od-${kind[0]}-${origin.slice(2)}-${dest.slice(2)}`;
@@ -229,6 +233,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         claims,
         energyFactors,
         ...routeEconomy.commercialQuote(found.route.distanceM),
+        ...(freightLoads&&entry.model.cargoCapacityKg>0?{freightLoad:freightLoads(modelId,spec.id,spec.freight===true)}:{}),
         risks: [],
       });
 

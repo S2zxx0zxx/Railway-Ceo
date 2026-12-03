@@ -8,6 +8,7 @@ import {
   createIndianPlayableScenario, INDIAN_HUB_CHOICES, INDIAN_STARTER_CHOICES,
   type IndianDifficulty, type IndianHubId, type IndianStarterModelId,
 } from '../src/rail/guest/private-indian-scenarios';
+import { PRIVATE_FREIGHT_LOAD_REVISION } from '../src/rail/guest/private-freight-load-policy';
 import { PrivateArtManifestContext } from '../src/ui/railway/ModelArtwork';
 import { CompanySetupScreen, type CompanyDraft, type CompanySetup } from './CompanySetupScreen';
 import { SUPPORTED_COUNTRY, startupEntry } from './company-setup-model.mjs';
@@ -20,7 +21,7 @@ const DB_NAME = 'railway-private-india-v1';
 const CHOICE_KEY = 'railway_private_choice_v1';
 interface SavedChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
-  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2';
+  starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: typeof PRIVATE_FREIGHT_LOAD_REVISION;
 }
 type StartupStage = 'session' | 'save-check';
 interface PrivateStartupProps {
@@ -41,8 +42,9 @@ function loadChoice(): SavedChoice | null {
       !INDIAN_HUB_CHOICES.some(h=>h.id===p.baseStationId) ||
       !INDIAN_STARTER_CHOICES.some(s=>s.modelId===p.starterModelId) ||
       (p.seed!==undefined && !Number.isSafeInteger(p.seed)) ||
-      (p.economyStart!==undefined && p.economyStart!=='starter-v2')) return null;
-    return {companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart};
+      (p.economyStart!==undefined && p.economyStart!=='starter-v2') ||
+      (p.freightLoadRevision!==undefined && p.freightLoadRevision!==PRIVATE_FREIGHT_LOAD_REVISION)) return null;
+    return {companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision};
   } catch { return null; }
 }
 const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
@@ -126,7 +128,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       let choiceWritten=false;
       let oldRaw:string|null=null;
       try {
-        const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2'};
+        const choice:SavedChoice={...setup,starterModelId:starter,seed:20261130,economyStart:'starter-v2',freightLoadRevision:PRIVATE_FREIGHT_LOAD_REVISION};
         sc=await build(choice);
         if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
         // Keep the configuration available before durable initialization, as required by legacy saves.
