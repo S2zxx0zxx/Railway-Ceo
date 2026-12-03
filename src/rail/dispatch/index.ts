@@ -13,6 +13,7 @@ import type { prepareMovement, MovementBook } from '../movement';
 import { createScheduler, type EventTransition, type SchedulerSnapshot } from '../scheduler';
 import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, type DemandBook } from '../economy/demand';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
+import { decodeFreightLoad, freightPayloadLimitKg } from '../economy/freight-payload';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, type EnergyBook } from '../economy/energy';
 import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
@@ -45,7 +46,10 @@ const pricing=(v:unknown,p='pricing')=>record(v,p).kind==='passenger'?passengerP
 const claim=object({bucketId:id,boardIndex:integer,alightIndex:integer,requested:positive,outsideWeight:positive,services:distinct(list(weight,1,10000),x=>x.serviceId),pricing});
 const energyFactor=object({loadFactorBps:factor,gradeFactorBps:factor,idleQuantityPerHour:energyQuantity,auxQuantityPerHour:energyQuantity,requestedRegenWh:energyQuantity,maxRegenBps:basisPoints});
 const risk=object({id,reason:text(240)});
-const template=object({id,movementPlanId:id,serviceId:id,request:raw,route:raw,claims:distinct(list(claim,0,128),x=>x.bucketId),energyFactors:list(energyFactor,1,100000),expectedCostMinor:minor,reserveMinor:minor,quoteTtlS:positive,delayRateMinorPerSecond:minor,delayCapMinor:minor,risks:distinct(list(risk,0,128),x=>x.id)});
+const templateShape={id,movementPlanId:id,serviceId:id,request:raw,route:raw,claims:distinct(list(claim,0,128),x=>x.bucketId),energyFactors:list(energyFactor,1,100000),expectedCostMinor:minor,reserveMinor:minor,quoteTtlS:positive,delayRateMinorPerSecond:minor,delayCapMinor:minor,risks:distinct(list(risk,0,128),x=>x.id)};
+const massTemplate=object(templateShape),volumeTemplate=object({...templateShape,freightLoad:decodeFreightLoad});
+type DispatchTemplate=ReturnType<typeof massTemplate>&Partial<Pick<ReturnType<typeof volumeTemplate>,'freightLoad'>>;
+const template:Decoder<DispatchTemplate>=(v,p='dispatch template')=>Object.hasOwn(record(v,p),'freightLoad')?volumeTemplate(v,p):massTemplate(v,p);
 const config=object({schemaVersion:version1,governance:decodeGovernancePolicy,templates:distinct(list(template,1,10000),x=>x.id),maxPending:(v,p)=>integer(v,p,1,100000),maxQuotes:limit,maxReceipts:limit,maxBulk:limit});
 const commerceServiceDefaults=object({intervalS:positive,repairThresholdBps:basisPoints,restoreToBps:basisPoints,scheduledCostMinor:minor,repairMinorPerBps:minor,scheduledDurationS:positive,repairBaseDurationS:positive,repairSecondsPerBps:integer,usefulLifeS:positive});
 const commercePolicyDecoder=object({allowBuyTrain:enumeration(['yes','no']),allowSellTrain:enumeration(['yes','no']),allowExpandYard:enumeration(['yes','no']),yardExpandCostMinor:minor,yardStepCapacity:positive,maxYardCapacity:positive,resaleRecoveryBps:basisPoints,serviceDefaults:commerceServiceDefaults});
@@ -448,8 +452,10 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     });
     if(idle||step!==r.steps.length)fail('incomplete energy path');
     const requirements=estimateEnergy(catalog,ref,energyInputs).energy;
+    if(t.freightLoad&&!t.claims.some(c=>c.pricing.kind==='freight'))fail('freight load requires configured freight claims');
+    const cargoCapacityKg=t.freightLoad?freightPayloadLimitKg(model.cargoCapacityKg,t.freightLoad):model.cargoCapacityKg;
     const {request:_,route:__,...settings}=t;
-    return {settings,request:q,route:r,movement:m,reference:ref,capacitySeats:model.capacitySeats,cargoCapacityKg:model.cargoCapacityKg,segments,requirements,energyInputs};
+    return {settings,request:q,route:r,movement:m,reference:ref,capacitySeats:model.capacitySeats,cargoCapacityKg,segments,requirements,energyInputs};
   }));
   plans.sort((a,b)=>cmp(a.settings.id,b.settings.id));freeze(plans);
   const planMap=new Map(plans.map(p=>[p.settings.id,p]));
@@ -1161,6 +1167,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     if(bound){const reserved=findEnergyReserveEvent(b.energy,r.tripId);if(!reserved||reserved.type!=='reserve'||reserved.planSha256!==bound.sha256)fail('bound trip reservation mismatch');if(closure)await bound.verifySettlement(b.energy,energyEvidence(p,(closure.arrivalSimS??closure.atSimS)-r.atSimS,closure.outcome));}
     if(b.operations.policy.workforce){const duty=findOperatingDuty(catalog,b.operations,r.tripId);if(!duty||duty.trainId!==r.trainId||duty.status!==(closure?(closure.distanceM?'settled':'cancelled'):'assigned'))fail('trip duty history mismatch');}
     if(!d||!rev||!er||!cash)return fail('missing dispatch source history');
+    if(p.settings.freightLoad&&d.cargoCapacityKg!==p.cargoCapacityKg)fail('dispatch freight capacity mismatch');
     if(r.atSimS>s.simTimeS||r.tripId!==await tripId(r.quoteId)||r.accountingCommandId!==await accountingId(r.commandId)||(!closure||(!fleet&&closure.outcome==='settled'))&&(!m||m.trainId!==r.trainId||m.planId!==p.movement.id||m.departureSimS!==r.atSimS)||d.dispatchSimS!==r.atSimS||rev.terms.policySha256!==configurationSha256||r.quote.quote.id!==r.quoteId||r.quote.quote.stateVersion>=b.revision||cash.amountMinor!==r.quote.quote.reserveMinor||await digest(allocationKey(d.claims))!==r.allocationSha256)fail('dispatch receipt binding mismatch');
     await validateTripQuote(graph,p.request,r.quote,{quoteSha256:r.quoteSha256,trainId:r.trainId,stateVersion:r.quote.quote.stateVersion,simTimeS:r.atSimS,configurationSha256});
     const tx=findAccountingTransaction(b.accounting,r.accountingCommandId);

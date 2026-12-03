@@ -117,3 +117,31 @@ describe('C25 actual station-delivery and energy lifecycle',()=>{
  it('partial closure with no reached claims stays released and never earns phantom revenue',async()=>{const {authority:a,catalog}=await fixture({multi:true,actual:true}),id=await start(a);await advance(a,120);await cancel(a,id);expect(a.snapshot().state.demand.trips[0].status).toBe('released');expect((await financial(a,catalog)).revenueMinor).toBe('0');});
  it('bound predeparture cancellation releases reservation with no consumption',async()=>{const {authority:a}=await fixture({actual:true,bound:true}),id=await start(a);await cancel(a,id);expect(inspectEnergyBook(a.snapshot().state.energy).reservations[0].closed?.outcome).toBe('released');});
 });
+
+describe('RC19 volume-constrained freight through authoritative dispatch',()=>{
+ const load={schemaVersion:1,commodityId:'synthetic-light-cargo',usableVolumeL:49,bulkDensityGPerM3:100000,evidence:{classification:'CALIBRATED_GAME',sourceSha256:'7'.repeat(64)}};
+ it('reserves and settles only the volume-limited kg without altering passenger allocation',async()=>{
+  const baseline=await fixture(),capped=await fixture({template:{freightLoad:load}}),a=capped.authority;
+  expect(capped.runtime.configurationSha256).not.toBe(baseline.runtime.configurationSha256);
+  expect((await quote(baseline.authority)).quote.quote.expectedRevenueMinor).toBe('3000');
+  expect((await quote(a)).quote.quote.expectedRevenueMinor).toBe('2400');
+  const depart=await dispatch(a),id=depart.receipt.tripId;
+  expect(depart.snapshot.state.demand.trips[0]).toMatchObject({capacitySeats:20,cargoCapacityKg:4});
+  expect(depart.snapshot.state.demand.trips[0].claims.map(c=>[c.bucketId,c.allocated])).toEqual([['f',4],['p',20]]);
+  expect(depart.snapshot.state.revenue.records[0].terms.cargo[0]).toMatchObject({massKg:4});
+  await expect(baseline.runtime.open(copy(depart.snapshot))).rejects.toThrow();
+  const workerSide=await prepareDispatch(capped.g,capped.catalog,capped.movement,copy(capped.runtime.workerRecipe.config),copy(capped.runtime.workerRecipe.lifecycle));
+  expect(workerSide.configurationSha256).toBe(capped.runtime.configurationSha256);
+  const resumed=await workerSide.open(copy(depart.snapshot));
+  await advance(resumed,capped.movement.plans[0].durationS);
+  const closed=await settle(resumed,id);
+  expect(closed.snapshot.state.demand.buckets.find(b=>b.bucket.id==='f')?.bucket).toMatchObject({total:100,available:96,reserved:0,served:4});
+  expect(closed.snapshot.state.revenue.records[0].closed?.totals).toMatchObject({passengerGrossMinor:'2000',cargoGrossMinor:'400'});
+  expect((await financial(resumed,capped.catalog)).revenueMinor).toBe('2400');
+  expect((await settle(resumed,id)).replayed).toBe(true);
+ });
+ it('rejects opt-in cargo evidence with no freight claim or invalid density',async()=>{
+  await expect(fixture({template:{freightLoad:load,claims:[claim('p','passenger')]}})).rejects.toThrow('freight claims');
+  await expect(fixture({template:{freightLoad:{...load,bulkDensityGPerM3:0}}})).rejects.toThrow('bulkDensityGPerM3');
+ });
+});
