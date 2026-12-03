@@ -79,3 +79,41 @@ def test_same_way_sequence_cannot_implicitly_authorize_direct_return():
     reviewed={"incoming":"e:1:0:fwd","outgoing":"e:1:1:fwd","permitted":True,"penaltyS":120,"reversal":True}
     explicit,_=run(nodes,ways,[station],[reviewed])
     assert reviewed in explicit["turnRules"]
+
+
+@pytest.mark.parametrize(("first","last","expected"), [
+    ([0,0],[1,0],111319),       # WGS84 equatorial arc: a × π / 180.
+    ([179.5,0],[-179.5,0],111319),  # Same one-degree arc across the seam.
+])
+def test_reviewed_geometry_measured_on_wgs84_and_reused_for_both_directions(first,last,expected):
+    nodes=[{"id":1,"lon":first[0],"lat":first[1]},{"id":2,"lon":last[0],"lat":last[1]}]
+    ways=[{"id":1,"node_refs":[1,2],"tags":{"railway":"rail"}}]
+    station={"id":"osm:node/1","name":"Alpha","anchorNodeId":"node/1","anchorPoint":first}
+    graph,counts=run(nodes,ways,[station])
+    assert [e["lengthM"] for e in graph["edges"]]==[expected,expected]
+    assert all("wgs84_geodesic_nearest_m_v1" in e["provenance"]["qualityFlags"] for e in graph["edges"])
+    assert counts["physicalSegments"]==1 and counts["physicalLengthM"]==expected
+
+
+@pytest.mark.parametrize(("first","last"), [([180,0],[-180,0]),([0,90],[100,90]),([0,0],[0.000001,0])])
+def test_reject_geometry_that_would_manufacture_one_metre(first,last):
+    nodes=[{"id":1,"lon":first[0],"lat":first[1]},{"id":2,"lon":last[0],"lat":last[1]}]
+    ways=[{"id":1,"node_refs":[1,2],"tags":{"railway":"rail"}}]
+    station={"id":"osm:node/1","name":"Alpha","anchorNodeId":"node/1","anchorPoint":first}
+    with pytest.raises(ValueError,match="nonpositive canonical track length"):
+        run(nodes,ways,[station])
+
+
+@pytest.mark.parametrize(("tags","expected"), [
+    ({"maxspeed":"60 mph"},[96,96]),
+    ({"maxspeed":"90","maxspeed:forward":"61.9 km/h","maxspeed:backward":"95"},[61,90]),
+    ({"maxspeed":"90","maxspeed:forward":"signals"},[None,90]),
+    ({"maxspeed":"90","maxspeed:forward:conditional":"20 @ (wet)"},[None,90]),
+    ({"maxspeed":"90","maxspeed:conditional":"20 @ (wet)"},[None,None]),
+    ({"maxspeed":"90","maxspeed:forward":"9"*19},[None,90]),
+])
+def test_conservative_directional_speed_fields(tags,expected):
+    nodes,ways,stations=fixture()
+    ways[0]["tags"].update(tags)
+    graph,_=run(nodes,ways,stations)
+    assert [e["maxSpeedKmh"] for e in graph["edges"] if e["id"].startswith("e:1:0:")]==expected
