@@ -1,3 +1,4 @@
+import {PRIVATE_WEAR_LINER} from '../economy/reliability-refit';
 import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
 import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateFreightTariffV2, privateFreightOutsideWeightV2, PRIVATE_TARIFF_FARE_POLICY_REVISION, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
@@ -56,6 +57,7 @@ export interface IndianScenarioChoice {
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
+  wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id;
   passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
 }
 
@@ -802,7 +804,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifecycle = {
     schemaVersion: 1,
     templates: lifeTemplates,
-    ...(preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined||choice.loadWearRevision===BOOKING_LOAD_WEAR?{actualSettlement:{partialDelivery:'reached-stations',...(choice.loadWearRevision===BOOKING_LOAD_WEAR?{wearLoad:BOOKING_LOAD_WEAR}:{}),...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
+    ...(preciseEnergy.size||choice.passengerRefundRevision===LOCKED_PAID_REFUNDS||crewRestS!==undefined||choice.loadWearRevision===BOOKING_LOAD_WEAR||choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{actualSettlement:{partialDelivery:'reached-stations',...(choice.wearLinerRevision===PRIVATE_WEAR_LINER.id?{wearLiner:PRIVATE_WEAR_LINER.id}:{}),...(choice.loadWearRevision===BOOKING_LOAD_WEAR?{wearLoad:BOOKING_LOAD_WEAR}:{}),...(crewRestS===undefined?{}:{crewRestS}),...(choice.passengerRefundRevision===LOCKED_PAID_REFUNDS?{passengerRefunds:LOCKED_PAID_REFUNDS}:{}),energyPlans:[...preciseEnergy].map(([id,p])=>privateEnergyEnvelope(id,p.route.steps,movement.plans.find(m=>m.id===p.planId)!.phases,p.policy))}}:{}),
     crew: [{ trainId: starterTrainId, employeeIds: ['crew-pilot-1'] }],
   };
 

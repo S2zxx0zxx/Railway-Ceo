@@ -1,3 +1,4 @@
+import {PRIVATE_WEAR_LINER,canFitWearLiner} from '../economy/reliability-refit';
 import {beginRailwayProfile} from '../profiling';
 import { isTrustedFrozen, trustAndFreeze, freezeTrustedArray } from '../authenticated-state';
 import { immutableReplayCache } from '../immutable-replay';
@@ -18,7 +19,7 @@ import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, cal
 import { bookingLoadWearBps } from '../economy/booking-load-wear';
 import { decodeFreightLoad, freightPayloadLimitKg } from '../economy/freight-payload';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, decodeDieselBsfcPolicy, prepareBoundDieselModel, boundDieselRequirements, decodeContinuousElectricPolicy, prepareBoundElectricModel, boundElectricRequirements, type EnergyBook } from '../economy/energy';
-import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, selectRestedOperatingCrew, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
+import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, selectRestedOperatingCrew, findTrainWearLiner, findOperatingOverheadReceipt, findOperatingTripEvent, findOperatingTripReceipt, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
 import { decodeIncentiveBook, projectInspection, applyIncentiveEvent, type IncentiveBook } from '../economy/incentives';
 import { decodeAccountingBook, inspectAccountingBook, accountingSnapshotHash, reportAccountingPeriod, findAccountingTransaction, hasAccountingAsset, type AccountingBook } from '../economy/accounting';
 import { decodeGovernancePolicy, evaluateSolvency, applyGovernedAccountingCommand, applyRecoveryCommand } from '../economy/governance';
@@ -86,6 +87,7 @@ const financeFire=object({type:enumeration(['fire-staff']),employeeId:id});
 const financeReward=object({type:enumeration(['claim-reward']),milestoneId:id});
 const financeStock=object({type:enumeration(['liquidate-stock'])});
 const financeBuyTrain=object({type:enumeration(['buy-train']),trainId:id,modelId:id,yardId:id});
+const financeFitLiner=object({type:enumeration(['fit-wear-liner']),trainId:id});
 const financeSellTrain=object({type:enumeration(['sell-train']),trainId:id});
 const financeExpandYard=object({type:enumeration(['expand-yard']),yardId:id});
 const financeIpoIssue=object({type:enumeration(['ipo-issue']),buyerId:id,shares:positive});
@@ -97,7 +99,7 @@ const financeAction=(v:unknown,p='finance action')=>{
     case 'repay':return financeRepay(v,p);case 'repay-full':return financeRepayFull(v,p);case 'pay-payroll-arrears':return financePayrollPayment(v,p);
     case 'rescue':return Object.hasOwn(record(v,p),'offerId')?financeRescueOffer(v,p):financeRescue(v,p);
     case 'refinance':return Object.hasOwn(record(v,p),'offerId')?financeRefinanceOffer(v,p):financeRefinance(v,p);
-    case 'buy-train':return financeBuyTrain(v,p);case 'sell-train':return financeSellTrain(v,p);case 'expand-yard':return financeExpandYard(v,p);
+    case 'buy-train':return financeBuyTrain(v,p);case 'sell-train':return financeSellTrain(v,p);case 'fit-wear-liner':return financeFitLiner(v,p);case 'expand-yard':return financeExpandYard(v,p);
     case 'ipo-issue':return financeIpoIssue(v,p);case 'ipo-trade':return financeIpoTrade(v,p);
     default:return fail('unsupported finance action');
   }
@@ -135,13 +137,14 @@ const legacyActualSettlement=object(actualSettlementShape);
 export const LOCKED_PAID_REFUNDS='locked-paid-refunds-v1' as const;
 export const BOOKING_LOAD_WEAR='booking-load-wear-v1' as const;
 const actualSettlement=(v:unknown,p='actual settlement'):ReturnType<typeof legacyActualSettlement>&{
-  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;
+  passengerRefunds?:typeof LOCKED_PAID_REFUNDS;crewRestS?:number;wearLoad?:typeof BOOKING_LOAD_WEAR;wearLiner?:typeof PRIVATE_WEAR_LINER.id;
 }=>{
- const {passengerRefunds,crewRestS,wearLoad,...base}=record(v,p);
+ const {passengerRefunds,crewRestS,wearLoad,wearLiner,...base}=record(v,p);
  // Exact decode rejects any other keys; absent policy bytes are unchanged.
  return {...legacyActualSettlement(base,p),...(passengerRefunds===undefined?{}:{passengerRefunds:enumeration([LOCKED_PAID_REFUNDS])(passengerRefunds,p+'.passengerRefunds')}),
    ...(crewRestS===undefined?{}:{crewRestS:positive(crewRestS,p+'.crewRestS')}),
-   ...(wearLoad===undefined?{}:{wearLoad:enumeration([BOOKING_LOAD_WEAR])(wearLoad,p+'.wearLoad')})};
+   ...(wearLoad===undefined?{}:{wearLoad:enumeration([BOOKING_LOAD_WEAR])(wearLoad,p+'.wearLoad')}),
+   ...(wearLiner===undefined?{}:{wearLiner:enumeration([PRIVATE_WEAR_LINER.id])(wearLiner,p+'.wearLiner')})};
 };
 const legacyLifecycle=object(lifecycleShape),extendedLifecycle=object({...lifecycleShape,actualSettlement});
 type Life=ReturnType<typeof legacyLifecycle>&{actualSettlement?:ReturnType<typeof actualSettlement>};
@@ -1062,6 +1065,16 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       }
       next={...next,operations,extraTrains};
       next={...next,accounting:await post(next,{type:'acquire-asset',atSimS:at,trainId:action.trainId},aid)};
+    }else if(action.type==='fit-wear-liner'){
+      if(!life?.actualSettlement?.wearLiner||g.stage!=='HEALTHY')fail('wear liner unavailable in this company');
+      const row=fleetRow(s,action.trainId);
+      if(row.state!=='PARKED'||!row.yardId||row.tripId||row.jobId||fleet!.yard(row.yardId).base.companyId!==cfg.governance.companyId)
+        fail('park in an owned yard before fitting the wear liner');
+      if(BigInt(a.liquidityView.availableCashMinor)<BigInt(PRIVATE_WEAR_LINER.expenseMinor))fail('insufficient available cash for wear liner');
+      const operations=applyOperatingEvent(catalog,s.operations,{expectedRevision:s.operations.revision,
+        event:{type:'fit-wear-liner',trainId:action.trainId,installId:aid,atSimS:at}});
+      next={...next,operations};
+      next={...next,accounting:await post(next,{type:'fit-wear-liner',trainId:action.trainId,installId:aid,atSimS:at},aid)};
     }else if(action.type==='sell-train'){
       const cm=commerce;
       if(!cm||cm.allowSellTrain!=='yes')return fail('train sale disabled');
@@ -1767,7 +1780,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const maintenance=opMaintMap.get(r.trainId)??fail('missing maintenance');
         const trip=r.tripId?movement.findTrip(s.movement,r.tripId):undefined;
         const plan=trip?movementPlanMap.get(trip.planId):undefined;
-        return {...r,model,condition,maintenance:{...maintenance,availability:inspectMaintenanceAvailability(catalog,s.operations,r.trainId,current.simTimeS)},location:r.nodeId===null?null:graph.stationsAt(r.nodeId).map(t=>({id:t.id,name:t.name})),trip:trip&&plan?{departureSimS:trip.departureSimS,expectedArrivalSimS:checkedAdd(trip.departureSimS,plan.durationS),phaseIndex:trip.phaseIndex,distanceM:plan.distanceM,motion:motionTripMap.get(trip.tripId)??null}:null};
+        return {...r,model,condition,refit:life?.actualSettlement?.wearLiner&&canFitWearLiner(model.model.id)?{policy:PRIVATE_WEAR_LINER,installed:findTrainWearLiner(catalog,s.operations,r.trainId)}:null,maintenance:{...maintenance,availability:inspectMaintenanceAvailability(catalog,s.operations,r.trainId,current.simTimeS)},location:r.nodeId===null?null:graph.stationsAt(r.nodeId).map(t=>({id:t.id,name:t.name})),trip:trip&&plan?{departureSimS:trip.departureSimS,expectedArrivalSimS:checkedAdd(trip.departureSimS,plan.durationS),phaseIndex:trip.phaseIndex,distanceM:plan.distanceM,motion:motionTripMap.get(trip.tripId)??null}:null};
       });
       const templates=plans.map(p=>({id:p.settings.id,serviceId:p.settings.serviceId,modelId:p.reference.modelId,origin:p.movement.origin,destination:p.movement.destination,route:p.route.route,stations:p.route.route.stopIds.map(id=>({id,name:graph.station(id).name})),durationS:p.movement.durationS,relocationYardId:fleet?.destination(p.settings.id)??null,claims:p.settings.claims,requirements:p.requirements,risks:p.settings.risks,inferences:p.route.inferences,inspection:life?terminalPolicy(p.settings.id):null,...(p.settings.timetable?{timetable:projectDispatchTimetable(p.settings.timetable,current.simTimeS)}:{})}));
       // Live unreserved passenger demand for each exact configured service;
