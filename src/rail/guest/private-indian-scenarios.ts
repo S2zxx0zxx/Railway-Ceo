@@ -1,3 +1,4 @@
+import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
@@ -119,23 +120,22 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const lifeTemplates: Array<Record<string, unknown>> = [];
   const demandBuckets: Array<Record<string, unknown>> = [];
   const usedBuckets = new Set<string>();
+  const routeEconomy=privateRouteEconomyPolicyV1(choice.difficulty);
 
   const ensureBucket = (origin: string, dest: string, kind: 'passenger' | 'freight') => {
     const id = `od-${kind[0]}-${origin.slice(2)}-${dest.slice(2)}`;
     if (!usedBuckets.has(id)) {
       usedBuckets.add(id);
-      const total = kind === 'passenger' ? (isEasy ? 240000 : 140000) : (isEasy ? 18000000 : 10000000);
+      const total = kind === 'passenger' ? routeEconomy.demand.passengerSeats : routeEconomy.demand.freightKg;
       demandBuckets.push({
         kind,
-        bucket: { id, origin, destination: dest, intervalStartS: 0, intervalEndS: 120 * DAY_S, total, available: total, reserved: 0, served: 0 },
+        bucket: { id, origin, destination: dest, intervalStartS: 0, intervalEndS: routeEconomy.demand.windowS, total, available: total, reserved: 0, served: 0 },
       });
     }
     return id;
   };
 
-  const passFareStd = isEasy
-    ? { baseMinor: '2500', rateMinorPerKm: '130', discountBps: 0, capMinor: '240000' }
-    : { baseMinor: '1800', rateMinorPerKm: '98', discountBps: 0, capMinor: '185000' };
+  const passFareStd = routeEconomy.passengerFare;
 
   const infraNodes = INDIAN_CORRIDOR_STATIONS.map(s => ({ nodeId: s.nodeId, resourceId: 'res-' + s.nodeId }));
   const infraEdges = graph.snapshot().edges.map(e => ({ edgeId: e.id, resourceId: 'res-track-' + e.id.replace(/-(fwd|rev)$/, '') }));
@@ -201,8 +201,8 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
           boardIndex: oIdx,
           alightIndex: dIdx,
           requested: entry.model.capacitySeats,
-          outsideWeight: isEasy ? 120 : 280,
-          services: [{ serviceId, weight: 880 }],
+          outsideWeight: routeEconomy.demand.passengerOutside,
+          services: [{ serviceId, weight: routeEconomy.demand.passengerService }],
           pricing: { kind: 'passenger', classId: 'std', policy: passFareStd },
         });
       }
@@ -213,15 +213,12 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
           boardIndex: oIdx,
           alightIndex: dIdx,
           requested: Math.floor(entry.model.cargoCapacityKg),
-          outsideWeight: isEasy ? 150000 : 350000,
-          services: [{ serviceId, weight: 950 }],
-          pricing: { kind: 'freight', rateMinorPerTonneKm: isEasy ? '24000' : '18500', serviceFactorBps: 10000 },
+          outsideWeight: routeEconomy.demand.freightOutside,
+          services: [{ serviceId, weight: routeEconomy.demand.freightService }],
+          pricing: { kind: 'freight', ...routeEconomy.freightFare },
         });
       }
 
-      const distKm = BigInt(Math.max(1, Math.round(found.route.distanceM / 1000)));
-      const expCost = String(distKm * (isEasy ? 14000n : 20000n) + 800000n);
-      const reserve = String(distKm * 35000n + 3000000n);
       configTemplates.push({
         id: tid,
         movementPlanId: planId,
@@ -230,11 +227,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         route: found,
         claims,
         energyFactors,
-        expectedCostMinor: expCost,
-        reserveMinor: reserve,
-        quoteTtlS: 3600,
-        delayRateMinorPerSecond: isEasy ? '15' : '45',
-        delayCapMinor: isEasy ? '120000' : '350000',
+        ...routeEconomy.commercialQuote(found.route.distanceM),
         risks: [],
       });
 
@@ -290,8 +283,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   if (relocFound.ok) {
     const planId = `plan-${relocId}`;
     rawPlans.push({ id: planId, catalogReference: starterRef, request: relocReq, route: relocFound, dynamics: { accelerationS: 45, brakingS: 45, dwellS: [] } });
-      const relocKm = BigInt(Math.max(1, Math.round(relocFound.route.distanceM / 1000)));
-      configTemplates.push({
+    configTemplates.push({
       id: relocId,
       movementPlanId: planId,
       serviceId: `r36:relocation:${relocId}`,
@@ -299,11 +291,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       route: relocFound,
       claims: [],
       energyFactors: relocFound.steps.map(() => ({ loadFactorBps: 10000, gradeFactorBps: 10000, idleQuantityPerHour: '2000', auxQuantityPerHour: '2000', requestedRegenWh: '0', maxRegenBps: 0 })),
-      expectedCostMinor: String(relocKm * 15000n + 200000n),
-      reserveMinor: String(relocKm * 32000n + 500000n),
-      quoteTtlS: 3600,
-      delayRateMinorPerSecond: '0',
-      delayCapMinor: '0',
+      ...routeEconomy.relocationQuote(relocFound.route.distanceM),
       risks: [],
     });
     lifeTemplates.push({
@@ -528,14 +516,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     graphSha256: graph.graphSha256,
     catalogSha256: catalog.sha256,
     compatibilitySha256: compatPolHash,
-    createBaseMinor: isEasy ? '2500000' : '5000000',
-    editBaseMinor: isEasy ? '1000000' : '2000000',
-    rateMinorPerKm: isEasy ? '5000' : '9000',
-    quoteTtlS: 3600,
-    minDepartureGapS: 300,
-    maxRoutes: 200,
-    maxHistory: 5000,
-    maxRepeatCount: 200,
+    ...routeEconomy.licence,
   };
   let routes = createLicensedRouteBook(routePolicy);
 

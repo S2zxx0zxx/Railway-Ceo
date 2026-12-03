@@ -7,6 +7,12 @@ on:
       - 'tests/railway-c40-scale.test.ts'
       - '.github/workflows/railway-c40-scale.yml'
   workflow_dispatch:
+    inputs:
+      include_10000:
+        description: Also run the isolated 10,000-train research tier
+        type: boolean
+        required: false
+        default: false
 permissions:
   contents: read
 jobs:
@@ -14,7 +20,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        trains: [100, 1000, 10000]
+        # Normal PR verification keeps both existing 100 and 1000 tiers.
+        trains: ${{ fromJSON(github.event_name == 'workflow_dispatch' && inputs.include_10000 && '[100,1000,10000]' || '[100,1000]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     steps:

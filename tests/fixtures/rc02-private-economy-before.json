@@ -1,0 +1,270 @@
+{
+  "baselineCommit": "b23d35a62112b9146b7262931b45d5170fd1a094",
+  "seed": 20261130,
+  "rows": [
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "easy",
+      "starterV2": false,
+      "configuration": "7e4defa55f44891d0467d8d7beffde6525366e68335e4e13ec75fa1d5a7b08ef",
+      "workerRecipe": "40257d1f959a41129f19601147bf5ef03ec4ca876ad5889d7b214c99862a96df",
+      "opening": "1f093b4577c82f5a44a3ab2220b40a2d6a01c803a26a59c2063a0ce00f809f81",
+      "snapshot": "d3099d3eac02db561eab1bae21bbe8b65fbf42ac6023576966e3ee5df1e5b1ff",
+      "cashMinor": "4987170000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "easy",
+      "starterV2": true,
+      "configuration": "37a01bd708eb408d3e2e75f95a5134a9bec01c212a4d0f4a341d18b0808e6643",
+      "workerRecipe": "38c5cc423a921a92ebe84d92836f43e1e1599ae357a71d9a1907e5897fcf5328",
+      "opening": "ef40a211ac9c185e9d50f53b6a4ed14ac2c0ed38653e23cfad84340343cda7d9",
+      "snapshot": "4d653538dc94e60a4c2d918e9a50970f5a76ba4fb896f75543b1573a09699ef5",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "realism",
+      "starterV2": false,
+      "configuration": "0f32c549a6817a899c74101fe80f70baca04f74701aff224e79b2e2ff6420410",
+      "workerRecipe": "7a50321690c658cf6d29017fac9d456f3e7f137dda8b59f5fe0e3dddb20de247",
+      "opening": "85295643f33cf717bf60cf69ae9e5aa9e8af6de7db4d0e2231d7c7ab57e6eea7",
+      "snapshot": "ba17753801659541b67161200e589c95b038f7d300eaf00b3406b21be51e0892",
+      "cashMinor": "2175906000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "realism",
+      "starterV2": true,
+      "configuration": "78baaa6ea08cf17bea7950efa0b5feae1da3c4153a7580eec39b25d42edad8e2",
+      "workerRecipe": "cf993fc512f0880658bea4968847f46ee4b89598100502e97ed4e9e7e6a33063",
+      "opening": "a586dcd53e8b17b66b7eb063d209d561e1e3d4bb18e900092ea7ce8c78ba43ba",
+      "snapshot": "ba4b0e13b7182d125761520bd418f197f010afb3c153795f4bfbcd4a5493a26f",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "easy",
+      "starterV2": false,
+      "configuration": "fc25ca5ca8ac0cb3709276bb63c8cdfbb1991ce934bc19b6523062fbc1f49d24",
+      "workerRecipe": "a8a32ae240993f95856c4b83b9ed182e6c0cd7471558d4280d88787826793c5b",
+      "opening": "991dd169c9e7da5ab1c667eb814ac6d445c58725fdb4ff2e60508da474a1092f",
+      "snapshot": "1547be8a01f9c94fa690bed3f2ce8c7d7191801afc4afc45ec31623c534ff2a3",
+      "cashMinor": "4987080000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "easy",
+      "starterV2": true,
+      "configuration": "67eb7b1aee1e1e969da449fe9b19ca0e3f9997506194327ac80ecfa5bc48b805",
+      "workerRecipe": "019af6021e5296ab9a8b2d0c0d040737feafdbad8f46c9a334ec739afb2875d3",
+      "opening": "a4da25dfe587ca39875ff34bdf9c5ac807327245801e956ea5d0bd418e72d067",
+      "snapshot": "edc538978633603126f1ff0853d89eedd8457bd4758885e1c3eb181562b32e65",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "realism",
+      "starterV2": false,
+      "configuration": "5f5ebdc8f571d2eaafa2c73d210ef9027bca1b44da203e534e5aaf843f6b58d5",
+      "workerRecipe": "9cda82067979a82c2559378b9d4006fb070ab7589f2a66de6023f7161f7f45d2",
+      "opening": "32a2211e9b7490e2c663635f21dfef5949dc17df5314a257d2bade41ee15cfc0",
+      "snapshot": "f9daf41377f61e18f72e8f2213a8358ccb3dcacb47544bfda7ae1e42896f9d43",
+      "cashMinor": "2175744000"
+    },
+    {
+      "baseStationId": "s-ndls",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "realism",
+      "starterV2": true,
+      "configuration": "f42cc5ee9af4ee1a778c9f814ea29aff110756c425f8155bc3227529e2db7536",
+      "workerRecipe": "ddef98885e88d23088a735de2d606b148e546e1a50e283f88c44c0d87f8ed976",
+      "opening": "58034de51c9ff5aa21ea9c6425c65ad0117f2ea2a010b6b2bc8743fdc9e1e203",
+      "snapshot": "a267ec7eb46173c4ccde0d49059b1c1b8cab38a41ba74543ff65a2fd83acecea",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "easy",
+      "starterV2": false,
+      "configuration": "ab66aec157509ed8bf212c243ef0f5b276a7a24c6ac714f19d0e21500b67f32e",
+      "workerRecipe": "7744faf9a829f5c8f99aa68db7c5d1a64083e795d18271ae2d93bb8841f70f55",
+      "opening": "e16162313b53c2edc3657e1d3e9dbbca1ce090617b4bc5d529f8fb736d2bc300",
+      "snapshot": "9a96eee4489a72630240c6d4de0712251be6837cb809fb5d8d2e684e38b2d761",
+      "cashMinor": "4988260000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "easy",
+      "starterV2": true,
+      "configuration": "7e93c0e9dc1fa1f5938135712c699ca0c9cc7c446b648830ef9613cd1d67b022",
+      "workerRecipe": "796332f278a8151368285cf9f13cd686dfec84ab8c344b698a90cc4c12b323de",
+      "opening": "f6fa0fd847289b2d30e68a52a591302b0a00985afcdf3f8cf259f483cf87f88d",
+      "snapshot": "098582698e6012075ce20299d66f47df407fd7b8658eb909df95adabc7c8664e",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "realism",
+      "starterV2": false,
+      "configuration": "459c3e9db4dc92b48dd60cfcd7b12380289d6052869d34ae584bec8cf2919d4c",
+      "workerRecipe": "b55d4d1108bbdad6c342dbd0479db5909dd17dfced2f8dd1ca94d80af40a0bfe",
+      "opening": "c8e557fc159c611d085c812ca4ca5be89eacd477e76bd468c053e10252186bc3",
+      "snapshot": "abb029e6ecb5129cd8f8e047784762e4c26bb6daa2343312187f0af95b1f3384",
+      "cashMinor": "2177868000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "realism",
+      "starterV2": true,
+      "configuration": "fae793eec7da58d67bf6b718e6cc5ebae5f95fe7344e015c4af54d0a1c109370",
+      "workerRecipe": "a662833fd1f8a032d420d34fe875321fca2d7ef8baec3e8845832dc002553d5d",
+      "opening": "71272d31efdfcf560223bde79fbf27eec177e91f5476c56dc8f6eae07e788d9d",
+      "snapshot": "e578b56f1de1d30b90a408cd02cc119454dc92191572ca45a1dd6d113d4aff29",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "easy",
+      "starterV2": false,
+      "configuration": "9bd973c2f0f1bd0bc12df9d48a7169f563c2ea32c0d45028c93b3f825c4f75f3",
+      "workerRecipe": "138c55e8367c7d787b01e16625f00c1ea5aeb745ab99ef7db649577dd13f5705",
+      "opening": "cfc211f794e543c7d90ca816174998094a5ae45b172b3094b39923c36394cf94",
+      "snapshot": "b08e9dc98d923502f4d795681c956180405c17efde2cb7a93a39211ad8e2cb4b",
+      "cashMinor": "4988260000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "easy",
+      "starterV2": true,
+      "configuration": "2dac161977dc9b4deb77ba9f13ddd7f959d549ddb46c0acb0b5a273938d4dead",
+      "workerRecipe": "cb2c9640256ee1b31ffa7efef770529838e46edd143c7d879a67880969767b5d",
+      "opening": "9ddeff4043bf30ad9b9b56339d3279012b923a7d6b2c58f193ec92e13212b564",
+      "snapshot": "cd50e4ed5abb45523fcd92653713844071cec754ff99c3ea921c953c658e81b0",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "realism",
+      "starterV2": false,
+      "configuration": "c8d5a12e9ba9f7377de1cfcc6396e8f1ed516382963457529865d75303308d29",
+      "workerRecipe": "47cec071cdfe340d2d0130823d65d5bae006da2e5d09971648cf3aeeb4283ba7",
+      "opening": "88f5f051db774be69efe8ef2288be89dd4c38c403fb4934db6a67baa79e0c7fa",
+      "snapshot": "99140aadff023884fddd7873e78c00b23d0c9a25c4afa087bda4bfb79cccbe64",
+      "cashMinor": "2177868000"
+    },
+    {
+      "baseStationId": "s-hwh",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "realism",
+      "starterV2": true,
+      "configuration": "7944928b312d499b28fb3a3f6c87f5e2cbfdcfdf277f320dd93dd2f7b2cc16db",
+      "workerRecipe": "c159beaf55aa044b29abf7bc22045a1c07cecc1d3637c912846538a65e18545a",
+      "opening": "deae23dae2dc8da2a91a470bba573bb2b9d10eea204e5da260de803caaa2ec93",
+      "snapshot": "069b82632ad44d806a20f9cc3b66926c13ecc438405238a64c8ad0612586b582",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "easy",
+      "starterV2": false,
+      "configuration": "e6d9f8c4ea1cf4a2fd73e49f4254382d9566e943ca63422b41a6b889e768a6e4",
+      "workerRecipe": "ba91ee875edfc8b5630fb50006b5ca60de41ae260e4c084b1f9986c13bc4c8d7",
+      "opening": "0d7ce38f1d542dce93d525c007749e7e73ba6e9880acbe04d5da8d67da9d94dc",
+      "snapshot": "e3c08aeb9868f547209d7ce82bc285131f94714f76d395a92214696d3b0196a9",
+      "cashMinor": "4993080000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "easy",
+      "starterV2": true,
+      "configuration": "fa5c7716198d65fc0dab831cf2e69731792a50ff06b7840999616cfdbb2cb21f",
+      "workerRecipe": "25174470e2e6efd1b49772b1d5ec3d369986820afa06b49e1a4cde6b97e3c22f",
+      "opening": "9afc73e7d7641119dbe7df5658cece00d568d656eb509c0a12c2822b35bdd998",
+      "snapshot": "25c94f6d3efa9627cbbb2d63fc398fe27016707fe3b465775a50201a6f9a7f27",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "realism",
+      "starterV2": false,
+      "configuration": "c54e379177f5a930c879d12f2e5c24f32f61147f4ec4075275042ddaa7a12f24",
+      "workerRecipe": "9a4ea8ac48d3c36a783ccf474c4f0cc10b19515328cd4225f3a8f637c4d629e7",
+      "opening": "3916814ac11c161601deca4e2ad9ab96f2eef11269a29ee7e020b8198d6e5051",
+      "snapshot": "b3aa7c71289bf1c0537884d97f341be91a23512f53ff725c4609b16fd3dff80d",
+      "cashMinor": "2186544000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-dp-01",
+      "difficulty": "realism",
+      "starterV2": true,
+      "configuration": "5f18da23a39e7ba6586cce2ee4f76efdc088ebddd84161f47e7c9bfa9a95d461",
+      "workerRecipe": "43706d626b50b9bba6fd707767b7fcc1a90ca674de2a8dc104fb394f18e7039a",
+      "opening": "e412d36d888f32086d3ade07406ac2a397b404792dc10081bfab376102c3c4d9",
+      "snapshot": "8f90f6930b18672584efd1199a53b47a3e1ac18c8fa82a8e744a471c5b452cca",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "easy",
+      "starterV2": false,
+      "configuration": "a4a2f53324b2283d69a62317e8a6d2700c5d07c61fb12c345f41743131cdb25d",
+      "workerRecipe": "7cbc6904914cf9197afecea84daff0ea546fd1b788135b799f01406bec5da7f0",
+      "opening": "18269bf0de4778716e6e911588f8f7715b74554de2e3e1cb3b62589f4ab48cb3",
+      "snapshot": "12b531eb868a442b6d11ccd5ed618e0c06b12df4f4a317322431ce51f8323966",
+      "cashMinor": "4993080000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "easy",
+      "starterV2": true,
+      "configuration": "14d5c01abd3de09ebeba1863a5caeec98bf2adb85747fb35f2ea346e064c6e23",
+      "workerRecipe": "7cb1a51d35e6bcb1fdc53ed633faa118bd767995517296b4d035e25c8bbb570f",
+      "opening": "bcb44fd99a911446680841e202e82772c6deb95c496e5e52c818c394f3345402",
+      "snapshot": "18a717879f60e1283c257df450bbda32ed217f4cd09add26dd4d3160dc5630d7",
+      "cashMinor": "100000000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "realism",
+      "starterV2": false,
+      "configuration": "05e42a279c5606a3f8af5bf84718cf4973f199fa526442c59dddeafc0aa49d96",
+      "workerRecipe": "caaa02864195c743ee7b8b8a02ba0e95dda600f65a2656f9b0f21b4728971f02",
+      "opening": "f1da8e152b85c1d09e369d662b50194633447a12dd085cb543ef262ebfaf817d",
+      "snapshot": "c613f0044b0d15d898e9bdef28b4bb6b5201021a3899cfbc1f3c8d971162b4b6",
+      "cashMinor": "2186544000"
+    },
+    {
+      "baseStationId": "s-csmt",
+      "starterModelId": "rc-ep-01",
+      "difficulty": "realism",
+      "starterV2": true,
+      "configuration": "81a6dd9ac8773b8f133154e874e8de675ae688282be2a0df69c41f66ca2ee691",
+      "workerRecipe": "2347012ae3971137e5a8297ad13dd0003fad942f30a2caca1f50a621353d9398",
+      "opening": "dd809a864619eaa164731bdc7eb87bf5b6492a840b81aaa1bf84857eb04d8550",
+      "snapshot": "f826c50de0953c4a7555ef987df10a152d4ede3c12430d67352892085c5e7fbf",
+      "cashMinor": "100000000"
+    }
+  ]
+}
