@@ -1,0 +1,15 @@
+import {integer,checkedAdd} from '../../domain/units';
+import {distinct,enumeration,id,list,nullable,object,text} from '../../domain/validation';
+
+const bound=(v:unknown,p?:string)=>integer(v,p,1,120);
+const requestFields={seriesId:id,trainId:id,outboundTemplateId:id,inboundTemplateId:id,
+ firstDepartureSimS:integer,intervalS:integer,count:bound};
+export const seriesRequest=object(requestFields);
+export const seriesTick=object({seriesId:id,index:integer});
+const attempt=object({departureSimS:integer,tripId:nullable(id),reason:nullable(text(240))});
+export const seriesBook=distinct(list(object({...requestFields,leadS:integer,registeredAtSimS:integer,
+ status:enumeration(['running','completed','cancelled']),attempts:list(attempt,0,120)}),0,64),x=>x.seriesId);
+export type CommercialSeries=ReturnType<typeof seriesBook>[number];
+export function seriesDeparture(s:Pick<CommercialSeries,'firstDepartureSimS'|'intervalS'>,index:number){
+ return checkedAdd(s.firstDepartureSimS,integer(s.intervalS*index,'repeat offset seconds'));
+}

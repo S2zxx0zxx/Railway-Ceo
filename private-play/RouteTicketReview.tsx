@@ -45,16 +45,18 @@ function energyUnit(unit:string,quantity:string){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,suggestedName,remainingDemand,availableCashMinor}:{
+export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,series,suggestedName,remainingDemand,availableCashMinor}:{
   template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
-  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;
+  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;onRegisterSeries?:(hours:number,count:number)=>void;onCancelSeries?:()=>void;
+  series?:{status:string;count:number;attempts:readonly {tripId:string|null;reason:string|null}[]};
   suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
 }){
   const configured=new Map(template.claims.flatMap(c=>c.pricing.kind==='passenger'?[[c.pricing.classId,c.pricing.policy] as const]:[]));
   const baseFares=registered?new Map(registered.settings.fares.map(f=>[f.classId,f.policy] as const)):configured;
   const [name,setName]=useState(suggestedName??template.stations.map(x=>x.name).join(' – ').slice(0,80));
   const [color,setColor]=useState('#9835a2');
+  const [repeatHours,setRepeatHours]=useState('12'),[repeatCount,setRepeatCount]=useState('4');
   const [fareInputs,setFareInputs]=useState(()=>Object.fromEntries([...baseFares].map(([id,p])=>[id,toInputs(p)])));
   const isPrepared=feeMinor!==undefined, quote=offer?.quote.quote;
   const hold=quote&&availableCashMinor!==undefined?previewRouteHold(availableCashMinor,quote.reserveMinor):null;
@@ -116,7 +118,19 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
         {hold&&<p>{hold.kind==='available'?'Cash left after the hold: '+money(hold.remainingMinor):'Cash shortfall for this hold: '+money(hold.shortfallMinor)}. The estimate is not a settlement or profit figure.</p>}
         {offer.quote.risks.length>0&&<ul>{offer.quote.risks.map(r=><li key={r.id}>{r.reason}</li>)}</ul>}
       </section>}
-      {busy&&<p className="rc-ticket-loading" role="status">Checking saved route and ticket terms…</p>}
+      {onRegisterSeries&&!quote&&!isPrepared&&<details className="rc-ticket-box">
+        <summary>Recurring service</summary>
+        <p>Requires a licensed return route. Runs only when the train and resources are ready.</p>
+        {series&&<p>{series.attempts.filter(x=>x.tripId).length} reserved · {series.attempts.filter(x=>x.reason).length} skipped · {series.status}
+          {series.attempts.at(-1)?.reason?' · '+series.attempts.at(-1)?.reason:''}</p>}
+        {series?.status==='running'?<button type="button" disabled={busy||blocked} onClick={onCancelSeries}>STOP FUTURE REPEATS</button>:<>
+          <label>Hours between departures<input min="1" max="168" step="1" type="number" value={repeatHours} onChange={e=>setRepeatHours(e.currentTarget.value)}/></label>
+          <label>Number of departures<input min="2" max="120" step="1" type="number" value={repeatCount} onChange={e=>setRepeatCount(e.currentTarget.value)}/></label>
+          <button type="button" disabled={busy||blocked||!Number.isInteger(Number(repeatHours))||Number(repeatHours)<1||Number(repeatHours)>168||!Number.isInteger(Number(repeatCount))||Number(repeatCount)<2||Number(repeatCount)>120}
+           onClick={()=>onRegisterSeries(Number(repeatHours),Number(repeatCount))}>START RECURRING SERVICE</button>
+        </>}
+      </details>}
+      {busy&&<p className="rc-ticket-loading"  role="status">Checking saved route and ticket terms…</p>}
     </div>
     <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
   </section>;
