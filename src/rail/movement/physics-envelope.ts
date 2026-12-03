@@ -127,3 +127,47 @@ export function physicsSpeedEnvelope(input: unknown, rotatingMassKgInput: unknow
     serviceStoppingDistanceCeilM: ceilDiv(velocityNum * velocityNum * effectiveMass, 648n * brakingForceLowerN),
   });
 }
+
+/** Fixed-point upper stopping-distance budget. The delay interval uses the
+ * caller's explicitly bounded worst free acceleration (e.g. downgrade),
+ * with no braking credited before full build-up. The supplied guaranteed
+ * braking deceleration must hold through the resulting higher brake-entry
+ * speed. This is a game input bound, not signalling certification. */
+export function stoppingBudget(input: {
+  approachMmPerS: number; reactionMs: number; buildUpMs: number;
+  accelerationUpperMmPerS2: number; brakeLowerMmPerS2: number; marginMm: number;
+}) {
+  const v = BigInt(integer(input.approachMmPerS, 'approach mm/s'));
+  const r = BigInt(integer(input.reactionMs, 'reaction ms'));
+  const t = r + BigInt(integer(input.buildUpMs, 'build-up ms'));
+  const a = BigInt(integer(input.accelerationUpperMmPerS2, 'upper acceleration mm/s²'));
+  const b = BigInt(integer(input.brakeLowerMmPerS2, 'lower deceleration mm/s²', 1));
+  const extra = BigInt(integer(input.marginMm, 'fixed margin mm'));
+  const entryNumerator = v * 1000n + a * t;
+  // All three distances expressed using common denominator 2 × 10^6 × b.
+  const budgetNumerator = (2000n * v * t + a * t * t) * b +
+    entryNumerator * entryNumerator + 2000000n * extra * b;
+  return Object.freeze({
+    stoppingDistanceCeilMm: ceilDiv(budgetNumerator, 2000000n * b),
+    stoppingTimeCeilMs: t + ceilDiv(entryNumerator, b),
+    brakeEntrySpeedCeilMmPerS: ceilDiv(entryNumerator, 1000n),
+  });
+}
+
+/** Upper speed from a directed curve and a supplied effective cant ratio.
+ * Uses v²/R ≤ permitted imbalance + g × tan(theta), without assigning
+ * tolerances or inferring any railway geometry. Null radius is deliberately
+ * not accepted. Cant sign is relative to inward curve normal. */
+export function curveSpeedLimit(input: {
+  radiusMm: number; cantRiseMm: number; cantRunMm: number;
+  allowedUnbalancedMicromPerS2: number;
+}) {
+  const radius = BigInt(integer(input.radiusMm, 'curve radius mm', 1));
+  const rise = BigInt(integer(input.cantRiseMm, 'directed cant rise mm', -MAX_INTEGER));
+  const run = BigInt(integer(input.cantRunMm, 'effective cant run mm', 1));
+  const allowed = BigInt(integer(input.allowedUnbalancedMicromPerS2, 'allowance μm/s²'));
+  const budget = allowed * run + rise * G_NUM * (1000000n / G_DEN);
+  if (budget <= 0n) fail('cant and imbalance admit no positive speed');
+  const maximumMmPerS = intSqrt(radius * budget / (run * 1000n));
+  return safePositive(maximumMmPerS, 'curve speed mm/s');
+}

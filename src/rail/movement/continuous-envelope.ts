@@ -1,11 +1,13 @@
 import { integer } from '../../domain/units';
-import { physicsSpeedEnvelope, type PhysicsSpeedEnvelopeInput } from './physics-envelope';
+import { curveSpeedLimit, physicsSpeedEnvelope, type PhysicsSpeedEnvelopeInput } from './physics-envelope';
 
 export interface ContinuousEdge {
   readonly distanceM: number;
   readonly physics: PhysicsSpeedEnvelopeInput;
   /** Adds inertia, not axle load or weight. */
   readonly rotatingMassKg?: number;
+  /** Supply known, directed curve geometry; omission does not certify a straight edge. */
+  readonly curve?: Parameters<typeof curveSpeedLimit>[0];
   /** Even when dwell is zero, a declared operational stop requires zero speed. */
   readonly stopAfter?: boolean;
 }
@@ -40,7 +42,8 @@ export function continuousSpeedEnvelope(edges: readonly ContinuousEdge[]) {
     const distance = BigInt(integer(edge.distanceM, 'edge metres', 1));
     const force = physicsSpeedEnvelope(edge.physics, edge.rotatingMassKg);
     const mass = BigInt(edge.physics.consistMassKg) + BigInt(edge.rotatingMassKg ?? 0);
-    const cap = BigInt(force.speedLimitKmh) * 2500n / 9n;
+    const mechanicalCap = BigInt(force.speedLimitKmh) * 2500n / 9n;
+    const cap = edge.curve === undefined ? mechanicalCap : min(mechanicalCap, BigInt(curveSpeedLimit(edge.curve)));
     // Delta(v_mm/s²) = 2 F/m × distance_m × 10^6.
     return { distance, mass, cap, accel: force.acceleratingForceLowerN, brake: force.brakingForceLowerN };
   });
