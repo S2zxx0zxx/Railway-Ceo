@@ -1,4 +1,5 @@
 import type {PrivateRuntimeDifficulty} from './private-runtime-policy';
+import {PROVISIONAL_IN_REGION_ID} from './private-indian-network';
 
 type Unit='paise'|'paise/km'|'paise/tonne-km'|'paise/s'|'kg'|'seats'|'basis-points'|'relative-weight'|'simulation-s'|'count';
 type Quantity=number|string;
@@ -68,4 +69,15 @@ export function privateRouteEconomyPolicyV1(difficulty:PrivateRuntimeDifficulty)
    quoteTtlS:p.quoteTtl.value,delayRateMinorPerSecond:p.relocation.delayRate.value,delayCapMinor:p.relocation.delayCap.value,
   }),
  });
+}
+
+/** V6 compatibility: recognize only the established authenticated opening
+ * passenger windows from the provisional private game. Keep the first window
+ * and the configured game-balanced count unchanged. Synthetic fixtures with
+ * arbitrary horizons, freight, and unrelated regional scenarios are excluded. */
+export function isPrivateRecurringPassengerAnchor(regionId:string,kind:string,b:{id:string;origin:string;destination:string;intervalStartS:number;intervalEndS:number;total:number}){
+ const p=PRIVATE_ROUTE_ECONOMY_POLICY_V1.demand;
+ return regionId===PROVISIONAL_IN_REGION_ID&&kind==='passenger'&&b.origin.startsWith('s-')&&b.destination.startsWith('s-')&&
+   b.id===`od-p-${b.origin.slice(2)}-${b.destination.slice(2)}`&&b.intervalStartS===0&&b.intervalEndS===p.window.value&&
+   (b.total===p.passengerSeats.easy.value||b.total===p.passengerSeats.realism.value);
 }

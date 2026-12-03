@@ -11,7 +11,7 @@ import { canonicalRequest, digest, freezeResult } from '../routing';
 import { validateRouteSnapshot, createTripQuote, validateTripQuote, type QuoteEnvelope } from '../quotes';
 import type { prepareMovement, MovementBook } from '../movement';
 import { createScheduler, type EventTransition, type SchedulerSnapshot } from '../scheduler';
-import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, isDemandWindowOpen, type DemandBook } from '../economy/demand';
+import { decodeDemandBook, reserveDemand, closeDemand, closeDemandPartial, deliveredDemandQuantity, isRelocationService, findDemandTrip, findDemandBucket, isDemandWindowOpen, recurringPassengerCohort, materializePassengerCohorts, type DemandBook } from '../economy/demand';
 import { decodeRevenueBook, issueRevenueTerms, settleRevenue, calculateFare, calculateCargoRevenue, findRevenueRecord, type RevenueBook } from '../economy/revenue';
 import { decodeEnergyBook, estimateEnergy, applyEnergyEvent, inspectEnergyBook, findEnergyReserveEvent, findEnergyReservation, energyActiveReservationCount, TripEnergyPlan, type EnergyBook } from '../economy/energy';
 import { decodeOperatingBook, inspectOperatingBook, inspectMaintenanceAvailability, applyOperatingEvent, appendDynamicTrain, findOperatingOpening, findOperatingTrain, findOperatingMaintenance, findOperatingDuty, findOperatingOverheadReceipt, findOperatingTripEvent, hasOperatingShiftOverlap, operatingOverheadPeriods, type OperatingBook } from '../economy/operations';
@@ -27,6 +27,7 @@ import {decodeEventWindows,projectEventWindows,decodeRivalPolicy,projectRivalRan
 import {decodeLicensedRouteBook,inspectLicensedRoutes,verifyLicensedRoutes,type LicensedRouteBook} from './route-book';
 import {prepareRouteLicenceQuote,prepareRouteLicencePurchase,prepareRouteMutation} from './route-management';
 import {prepareFleet,fleetCommand,fleetCompletion,fleetRecord,type FleetRecord,type FleetProjectionRow} from '../fleet';
+import {isPrivateRecurringPassengerAnchor} from '../guest/private-route-economy-policy';
 
 type Movement=Awaited<ReturnType<typeof prepareMovement>>;
 const fail=(s:string):never=>{throw new Error('R34: '+s);};
@@ -705,6 +706,12 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const crew=crewOf(s,trainId)??fail('missing dynamic crew assignment');
     return applyOperatingEvent(catalog,s.operations,{expectedRevision:s.operations.revision,event:{type:'assign-duty',tripId,trainId,atSimS:at,startSimS:at,endSimS:checkedAdd(at,p.movement.durationS),members:crew.employeeIds.map((employeeId,i)=>({employeeId,shiftId:tripId+':crew:'+i}))}});
   }
+  function passengerCohort(source:DemandBook,bucketId:string,at:number){
+    const row=findDemandBucket(source,bucketId);
+    if(!row)return null;
+    return allowDynamicFares&&isPrivateRecurringPassengerAnchor(graph.regionId,row.kind,row.bucket)
+      ?recurringPassengerCohort(source,row,at):{row,existing:true as const};
+  }
   async function preview(s:DispatchState,at:number,trainId:string,templateId:string,quoteId:string){
     const p=plan(templateId),t=p.settings;await ready(s,at,trainId,p);
     let overrideFares:Map<string,ReturnType<typeof fare>>|null=null;
@@ -720,11 +727,20 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       if(s.receipts.some(x=>plan(x.templateId).route.route.id===r.routeId&&at-x.atSimS<s.routes!.policy.minDepartureGapS))fail('minimum departure gap');
     }
     const tid=await tripId(quoteId),energyPlan=await boundEnergy(p,tid,trainId),operations=dutyCandidate(s,p,tid,trainId,at);
-    const demand=reserveDemand(s.demand,{expectedRevision:s.demand.revision,trip:{tripId:tid,serviceId:t.serviceId,dispatchSimS:at,stopIds:p.route.route.stopIds,capacitySeats:p.capacitySeats,cargoCapacityKg:p.cargoCapacityKg,claims:t.claims.map(({pricing:_,...c})=>c)}});
+    const missing:DemandBook['buckets'][number][]=[];
+    const claims=t.claims.map(c=>{
+      if(c.pricing.kind!=='passenger')return c;
+      const found=passengerCohort(s.demand,c.bucketId,at);
+      if(!found)return c;
+      if(!found.existing)missing.push(found.row);
+      return found.row.bucket.id===c.bucketId?c:{...c,bucketId:found.row.bucket.id};
+    });
+    const source=materializePassengerCohorts(s.demand,missing);
+    const demand=reserveDemand(source,{expectedRevision:source.revision,trip:{tripId:tid,serviceId:t.serviceId,dispatchSimS:at,stopIds:p.route.route.stopIds,capacitySeats:p.capacitySeats,cargoCapacityKg:p.cargoCapacityKg,claims:claims.map(({pricing:_,...c})=>c)}});
     const allocated=findDemandTrip(demand,tid)??fail('missing candidate OD trip');
     const passengers:unknown[]=[],cargo:unknown[]=[];let expected=0n;
     for(const c of allocated.claims){
-      const rule=t.claims.find(x=>x.bucketId===c.bucketId)??fail('unknown claim policy');
+      const rule=claims.find(x=>x.bucketId===c.bucketId)??fail('unknown claim policy');
       const kind=findDemandBucket(demand,c.bucketId)?.kind;
       if(kind!==rule.pricing.kind)fail('OD pricing kind mismatch');
       if(!c.allocated)continue;
@@ -739,7 +755,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       }
     }
     const revenue=issueRevenueTerms(s.revenue,demand,{expectedRevision:s.revenue.revision,expectedDemandRevision:demand.revision,terms:{tripId:tid,policySha256:configurationSha256,segmentDistancesM:p.segments,promisedDurationS:p.movement.durationS,delayRateMinorPerSecond:t.delayRateMinorPerSecond,delayCapMinor:t.delayCapMinor,passengers,cargo}});
-    const terms={expectedRevenueMinor:minor(String(expected)),expectedCostMinor:t.expectedCostMinor,reserveMinor:t.reserveMinor,energy:energyPlan?.snapshot.requirements??p.requirements,demandBucketIds:t.claims.map(c=>c.bucketId),risks:t.risks};
+    const terms={expectedRevenueMinor:minor(String(expected)),expectedCostMinor:t.expectedCostMinor,reserveMinor:t.reserveMinor,energy:energyPlan?.snapshot.requirements??p.requirements,demandBucketIds:claims.map(c=>c.bucketId),risks:t.risks};
     return {p,tid,demand,revenue,terms,energyPlan,operations,allocationSha256:await digest(allocationKey(allocated.claims))};
   }
   async function makeOffer(s:DispatchState,at:number,q:ReturnType<typeof quoteInput>):Promise<Offer>{
@@ -1518,7 +1534,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         if(!claimIds.length)return [];
         let available=0;
         for(const id of claimIds){
-          const row=findDemandBucket(s.demand,id);
+          const row=passengerCohort(s.demand,id,current.simTimeS)?.row;
           if(!row||row.kind!=='passenger')return [];
           if(isDemandWindowOpen(row.bucket,current.simTimeS))available=checkedAdd(available,row.bucket.available);
         }
