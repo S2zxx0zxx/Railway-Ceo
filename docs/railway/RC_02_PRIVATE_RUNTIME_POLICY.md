@@ -1,0 +1,14 @@
+# RC-02: private runtime policy registry, v1
+
+This increment centralizes the **existing private-scenario** clock compression, bounded offline catch-up policy, payroll timeline, wear-age cadence, and scheduled service/useful-life timelines. It does not add or retune a mechanic. The values are tagged `CALIBRATED_GAME` with explicit units and pinned source provenance; they are not engineering or financial observations. Event/batch caps are existing simulation-safety budgets, not physical limits.
+
+## Identity, units, and wire contract
+
+- Registry ID `railway.private-runtime.v1` is immutable at runtime, with an explicit version and provenance baseline at `6ef9e6c9dd4842a5b748fcdf4a2d7e563357434f`. Registry IDs, labels, units, and provenance are not injected into saved clock JSON, dispatcher configuration, or the worker recipe.
+- The projected offline policy retains schema 1 and the prior field order: `schemaVersion`, `maxWallDeltaMs`, `simSecondsPerWallSecond`, `maxBacklogSimS`, `maxBatchSimS`, `maxBatchEvents`, `maxBatchesPerWake`, `autoSettleArrivals`. Rates remain 300× Easy and 180× Realism; time/duration are expressed in simulation seconds except the wall delta in integer milliseconds.
+- Payroll remains anchored at sim second 0 with a 604,800-second period. Age wear ticks every 2,592,000 simulated seconds, 120/240 basis points for Easy/Realism. Service interval remains 1,209,600/604,800 simulation seconds and useful life remains 155,520,000 simulation seconds. No integer rounding, dimensional conversions at command boundaries, or serialized order changed.
+- Cross-check with `tests/railway-rc02-private-runtime-policy.test.ts`: both modes and both legacy/starter-v2 scenarios compare exact pre-refactor configuration SHA-256, raw JSON worker-recipe and operations-policy SHA-256, and verified initialized snapshot checksum. The test also asserts the exact serialized clock-policy shape at the session creation boundary and exercises old clock round-trip, validation, and credit.
+
+A disposable 390×844 Chromium check separately used the original scenario module to create and advance actual IndexedDB saves, then reopened each with the refactor. The original sealed revision and tag matched, the policy JSON was identical before/reopen/after, and real worker catch-up advanced the save from revision 2 to 3 with exactly 1,500/900 simulated seconds for a 5-second sample. All four difficulty/genesis pairs passed. This was a web harness, not physical Android certification.
+
+This is one bounded slice of RC-02, not full RC-MASTER-40 or RC-02 final acceptance. Economy, physics, geography, formula research/calibration, release, and device validation remain separate. A later parameter change must use a new policy definition and an explicit authenticated-save compatibility decision, not modify the v1 values in place.

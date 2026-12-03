@@ -1,4 +1,5 @@
 import { RailGraph } from '../graph';
+import { privateRuntimePolicyV1 } from './private-runtime-policy';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { findRoute, profileHash, policyHash } from '../routing';
 import { prepareMovement } from '../movement';
@@ -101,6 +102,7 @@ const CORRIDOR_SPECS: readonly CorridorTemplateSpec[] = [
 export async function createIndianPlayableScenario(choice: IndianScenarioChoice, options: { qaDatabaseName?: string; privatePlayDatabaseName?: string; allowPrivateMap?: boolean } = {}) {
   const seed = choice.seed ?? 20261130;
   const isEasy = choice.difficulty === 'easy';
+  const { offlinePolicy, operationsTiming } = privateRuntimePolicyV1(isEasy ? 'easy' : 'realism');
   const companyId = 'in-' + choice.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'railway-ceo';
   const { catalog } = await prepareFictionalIndianCatalog();
   const graphPack = buildIndianCorridorGraphPack();
@@ -393,15 +395,15 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     .map(e => ({
       modelId: e.model.id,
       maintenanceIntervalM: 12000000,
-      agePeriodS: 30 * DAY_S,
-      ageIncrementBps: isEasy ? 120 : 240,
+      agePeriodS: operationsTiming.agePeriodS,
+      ageIncrementBps: operationsTiming.ageIncrementBps,
       maxAgeFactorBps: 18000,
       maxLoadFactorBps: 12000,
       maxWornFactorBps: 16000,
     }));
 
   const serviceDefaults = {
-    intervalS: isEasy ? 14 * DAY_S : 7 * DAY_S,
+    intervalS: operationsTiming.serviceIntervalS,
     repairThresholdBps: 3500,
     restoreToBps: 9500,
     scheduledCostMinor: isEasy ? '4500000' : '7500000',
@@ -409,7 +411,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     scheduledDurationS: 1800,
     repairBaseDurationS: 900,
     repairSecondsPerBps: 2,
-    usefulLifeS: 1800 * DAY_S,
+    usefulLifeS: operationsTiming.serviceUsefulLifeS,
   };
 
   let operations = createOperatingBook(
@@ -427,8 +429,8 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       crewRates: [{ roleId: 'loco-pilot', minorPerHour: isEasy ? '48000' : '72000' }],
       crew: [],
       staff: [],
-      payrollOriginSimS: 0,
-      payrollPeriodS: 7 * DAY_S,
+      payrollOriginSimS: operationsTiming.payrollOriginSimS,
+      payrollPeriodS: operationsTiming.payrollPeriodS,
       wearRules,
       workforce: {
         roles: [
@@ -724,18 +726,6 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
 
   const runtime = await prepareDispatch(graph, catalog, movement, dispatchConfig, lifecycle, fleetConfig);
   const opening = { demand, revenue, energy, operations, incentives, accounting, market, routes, equity, stock };
-
-  const simRate = isEasy ? 300 : 180;
-  const offlinePolicy = {
-    schemaVersion: 1,
-    maxWallDeltaMs: 7 * DAY_S * 1000,
-    simSecondsPerWallSecond: simRate,
-    maxBacklogSimS: 7 * DAY_S,
-    maxBatchSimS: 6 * 3600,
-    maxBatchEvents: 500,
-    maxBatchesPerWake: 12,
-    autoSettleArrivals: true,
-  };
 
   const session = createGuestSession({
     runtime,
