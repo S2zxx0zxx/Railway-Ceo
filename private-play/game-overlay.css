@@ -1,0 +1,18 @@
+dialog.rc-game-overlay{position:fixed;inset:max(10.6dvh,calc(env(safe-area-inset-top) + 48px)) 0 auto;box-sizing:border-box;width:min(calc(100% - 19px),570px);max-width:none;max-height:none;height:auto;overflow:visible;margin:0 auto;padding:0;border:0;background:none;color:#222832;font:400 14px/1.38 system-ui,sans-serif;--overlay-navy:#151b4f;--overlay-band:#334d8a;--overlay-accent:#ffce00}
+.rc-game-overlay::backdrop{background:#080b1a87;animation:rc-overlay-fade 160ms ease-out}
+.rc-overlay-shell{position:relative;display:flex;flex-direction:column;max-height:calc(100dvh - max(10.6dvh,calc(env(safe-area-inset-top) + 48px)) - max(12px,env(safe-area-inset-bottom)));border:clamp(6px,1.85vw,11px) solid var(--overlay-navy);border-radius:11px;outline:3px solid #d4d7ddaa;background:var(--overlay-navy);animation:rc-overlay-slide 210ms cubic-bezier(.2,.76,.27,1) both}
+.rc-overlay-title{display:grid;place-content:center;flex:none;min-height:clamp(32px,8.7vw,48px);color:var(--overlay-accent);margin:0 0 2px}
+.rc-overlay-title h2{margin:0;font-size:clamp(18px,5.5vw,31px);font-weight:790;letter-spacing:.035em;text-align:center}
+.rc-overlay-close{position:absolute;top:-9px;right:-10px;display:grid;place-items:center;width:clamp(27px,6.9vw,39px);height:clamp(27px,6.9vw,39px);border:2px solid white;border-radius:7px;background:#c31141;color:white;padding:0;z-index:2;transform:rotate(12deg)}
+.rc-overlay-close svg{width:68%;transform:rotate(-12deg);stroke-width:3}.rc-overlay-close:focus-visible{outline:3px solid #ffce00}
+.rc-overlay-tabs{display:flex;border-top:3px solid #384e88;flex:none;min-width:0}
+.rc-overlay-tabs button{flex:1;min-width:0;min-height:31px;padding:4px 2px;background:#141c52;color:white;border:2px solid #304575;font-size:clamp(10px,3.25vw,17px);font-weight:650;letter-spacing:.03em;line-height:1.1;text-transform:uppercase;overflow-wrap:normal}
+.rc-overlay-tabs button[aria-pressed=true]{color:#0c1025;background:var(--overlay-accent);border-color:#f1b900;box-shadow:inset 0 2px 0 #fff6a3}
+.rc-overlay-scroll{background:#f7f8fa;overflow:auto;min-height:0;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:#8795b2 #edf0f5;outline-offset:-3px}
+.rc-overlay-band{margin:0;padding:6px 4px;background:var(--overlay-band);color:white;text-align:center;font-size:clamp(15px,4.25vw,23px);line-height:1.15;font-weight:650;text-transform:uppercase}
+.rc-game-overlay button,.rc-game-overlay select,.rc-game-overlay summary{font-family:inherit;cursor:pointer}
+.rc-game-overlay button:disabled{cursor:not-allowed;opacity:.58}
+@keyframes rc-overlay-slide{from{transform:translateY(-10px) scale(.99);opacity:0}to{transform:none;opacity:1}}
+@keyframes rc-overlay-fade{from{opacity:0}}
+@media(max-height:500px) and (orientation:landscape){dialog.rc-game-overlay{top:48px}.rc-overlay-shell{max-height:calc(100dvh - 58px)}}
+@media(prefers-reduced-motion:reduce){.rc-overlay-shell,.rc-game-overlay::backdrop{animation:none}}

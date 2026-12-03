@@ -2,17 +2,23 @@
 // without a validated service cannot be offered as a dispatch destination.
 export function trainBucket(state){
  if(state==='RUNNING'||state==='DWELL')return 'enroute';
- if(state==='ARRIVED'||state==='SETTLED')return 'station';
- if(['IDLE','ASSIGNED','PARKED','SERVICE','BLOCKED','OUT_OF_SERVICE'].includes(state))return 'yarded';
+ if(['ARRIVED','SETTLED','IDLE','ASSIGNED'].includes(state))return 'station';
+ if(['PARKED','SERVICE','BLOCKED','OUT_OF_SERVICE'].includes(state))return 'yarded';
  return 'pending';
 }
-export function fleetBucket(row,lastTrip){
+export function fleetBucket(row){
  if(row.state==='RUNNING'||row.state==='DWELL')return 'enroute';
+ // A committed reservation is pending until the movement engine starts it.
+ // An inbound yard reservation is never evidence of current yard parking.
+ if(row.state==='RESERVED')return 'pending';
  if(row.state==='PARKED'||row.yardId||row.state==='SERVICE'||row.state==='BLOCKED'||row.state==='OUT_OF_SERVICE'||row.condition.conditionBps===0)return 'yarded';
- // Settling a trip can return the fleet state to IDLE; retain the actual
- // completed arrival until the train moves from that location or is parked.
- if(lastTrip?.closure?.outcome==='settled'&&lastTrip.closure.nodeId===row.nodeId&&['IDLE','ASSIGNED','ARRIVED','SETTLED'].includes(row.state))return 'station';
+ // Idle/assigned locomotives at a station aren't parked inventory. Their
+ // last-arrival receipt controls the timestamp, not this status grouping.
+ if(['IDLE','ASSIGNED'].includes(row.state)&&!row.nodeId)return 'pending';
  return trainBucket(row.state);
+}
+export function inServiceAtStation(row){
+ return ['IDLE','ASSIGNED','ARRIVED','SETTLED'].includes(row.state)&&!!row.nodeId&&!row.yardId&&!row.tripId&&!row.jobId&&row.condition.conditionBps>0&&row.maintenance.availability==='AVAILABLE';
 }
 export function serviceDestinations(row,templates,kind){
  if(!row||!row.nodeId||!['IDLE','ASSIGNED'].includes(row.state)||row.yardId||row.jobId||row.tripId||row.condition?.conditionBps===0||(row.maintenance&&row.maintenance.availability!=='AVAILABLE'))return [];

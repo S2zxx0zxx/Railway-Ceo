@@ -1,0 +1,10 @@
+export type Camera={x:number;y:number;zoom:number};
+export type MapViewport={w:number;h:number};
+export type CameraBounds={x:number;y:number;width:number;height:number};
+export const INDIA_FRAME:Readonly<CameraBounds>;
+export const MIN_ZOOM:number;
+export const MAX_ZOOM:number;
+export function zoomAround(camera:Camera,factor:number,anchor:{x:number;y:number},viewport:MapViewport):Camera;
+export function panCamera(camera:Camera,dx:number,dy:number):Camera;
+export function fitBounds(bounds:CameraBounds,viewport:MapViewport,padding?:{left?:number;right?:number;top?:number;bottom?:number}):Camera;
+export function frameIndia(viewport:MapViewport):Camera;
