@@ -4,6 +4,7 @@ on:
   pull_request:
     paths:
       - 'src/rail/offline/private-save-profile.ts'
+      - 'src/rail/offline/batch.ts'
       - 'tests/railway-rc38-lifetime-workload.test.ts'
       - '.github/workflows/railway-rc40-lifetime.yml'
 permissions:
