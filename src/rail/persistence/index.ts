@@ -296,19 +296,30 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   async function financeView(){const l=await load(await read());return {view:l.view,finance:await l.controller.inspectFinance()};}
   /** Resolve an ambiguous caller outcome only from an authenticated committed
    * receipt. Absence is not permission to retry or mint a new request identity. */
-  async function reconcileRequest(input:unknown){
-    const q=request(input),payload=fingerprint(q.input),l=await load(await read());
-    if(l.view.recoveryRequired)fail('recover save first');
+  function checkedFingerprint(input:unknown){
+    const payload=fingerprint(input);
+    if(payload.length>1000000)fail('command payload limit');
+    return payload;
+  }
+  function findIdentity(l:Loaded,q:Request,payload:string){
     const old=l.lookup(q.requestId);
+    if(old&&(old.kind!==q.kind||old.payload!==payload))fail('durable command ID conflict');
+    return old;
+  }
+  async function reconcileRequest(input:unknown){
+    const q=request(input),payload=checkedFingerprint(q.input),l=await load(await read());
+    if(l.view.recoveryRequired)fail('recover save first');
+    const old=findIdentity(l,q,payload);
     if(!old)return null;
-    if(old.kind!==q.kind||old.payload!==payload)fail('durable command ID conflict');
     return {view:l.view,result:old.result,committedRevision:old.committedRevision,replayed:true};
   }
   async function checkManagement(input:unknown,expected:unknown){
-    const q=request(input),captured:unknown=JSON.parse(fingerprint(q.input)),e=cursor(expected);
+    const q=request(input),payload=checkedFingerprint(q.input),captured:unknown=JSON.parse(payload),e=cursor(expected);
     const l=await load(await read());checkExpected(l.view,e);
     try{
       if(l.view.recoveryRequired||l.body.schemaVersion===1)fail('recover or migrate save first');
+      const old=findIdentity(l,q,payload);
+      if(old)return {ok:false as const,reason:'Request already committed; reconcile the saved receipt.'};
       if(l.body.journal.length>=limits.maxJournalEntries)fail('journal limit; export and reconciled checkpoint required');
       if(l.history.length>=MAX_HISTORY_ROWS)fail('archive history limit; preserve existing history');
       const c=l.controller,checksum=c.snapshot().checksum,clock=clockOf(l.body);
@@ -339,12 +350,11 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
   async function execute(input:unknown,expected:unknown){
     const finishProfile=beginRailwayProfile('persistence.execute');
     try {
-    const q:Request=request(input),payload=fingerprint(q.input),captured:unknown=JSON.parse(payload),expectedCursor=cursor(expected);
-    if(payload.length>1000000)fail('command payload limit');
+    const q:Request=request(input),payload=checkedFingerprint(q.input),captured:unknown=JSON.parse(payload),expectedCursor=cursor(expected);
     const l=await load(await read());
     if(l.view.recoveryRequired||l.body.schemaVersion===1)fail('recover or migrate save first');
-    const old=l.lookup(q.requestId);
-    if(old){if(old.kind!==q.kind||old.payload!==payload)fail('durable command ID conflict');return {view:l.view,result:old.result,committedRevision:old.committedRevision,replayed:true};}
+    const old=findIdentity(l,q,payload);
+    if(old)return {view:l.view,result:old.result,committedRevision:old.committedRevision,replayed:true};
     checkExpected(l.view,expectedCursor);
     if(l.body.journal.length>=limits.maxJournalEntries)fail('journal limit; export and reconciled checkpoint required');
     if(l.history.length>=MAX_HISTORY_ROWS)fail('archive history limit; preserve existing history');
