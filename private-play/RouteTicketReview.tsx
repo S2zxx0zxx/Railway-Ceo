@@ -1,3 +1,4 @@
+import {previewRouteHold,projectBaseTripSettlement} from '../src/ui/railway/route-financial-view';
 import {useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowLeft, X} from 'lucide-react';
 import {calculateFare} from '../src/rail/economy/revenue';
@@ -44,11 +45,11 @@ function energyUnit(unit:string,quantity:string){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,suggestedName,remainingDemand}:{
+export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,suggestedName,remainingDemand,availableCashMinor}:{
   template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;
-  suggestedName?:string;remainingDemand?:number;
+  suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
 }){
   const configured=new Map(template.claims.flatMap(c=>c.pricing.kind==='passenger'?[[c.pricing.classId,c.pricing.policy] as const]:[]));
   const baseFares=registered?new Map(registered.settings.fares.map(f=>[f.classId,f.policy] as const)):configured;
@@ -56,6 +57,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
   const [color,setColor]=useState('#9835a2');
   const [fareInputs,setFareInputs]=useState(()=>Object.fromEntries([...baseFares].map(([id,p])=>[id,toInputs(p)])));
   const isPrepared=feeMinor!==undefined, quote=offer?.quote.quote;
+  const hold=quote&&availableCashMinor!==undefined?previewRouteHold(availableCashMinor,quote.reserveMinor):null;
   const editable=!registered&&!isPrepared&&!offer&&!busy;
   const fareEditable=editable&&allowDynamicFares;
   const fareList=[...baseFares].map(([classId,defaults])=>{
@@ -109,7 +111,8 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
       </section>
       {quote&&<section className="rc-ticket-box" aria-label="Issued departure quote">
         <h3>DEPARTURE QUOTE</h3>
-        {rows([['Estimated revenue',money(quote.expectedRevenueMinor)],['Estimated operating cost',money(quote.expectedCostMinor)],['Reserve required',money(quote.reserveMinor)],...quote.energy.map(e=>['Required '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
+        {rows([['Projected gross sales',money(quote.expectedRevenueMinor)],['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Required '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
+        {hold&&<p>{hold.kind==='available'?'Cash left after the hold: '+money(hold.remainingMinor):'Cash shortfall for this hold: '+money(hold.shortfallMinor)}. The estimate is not a settlement or profit figure.</p>}
         {offer.quote.risks.length>0&&<ul>{offer.quote.risks.map(r=><li key={r.id}>{r.reason}</li>)}</ul>}
       </section>}
       {busy&&<p className="rc-ticket-loading" role="status">Checking saved route and ticket terms…</p>}
@@ -122,6 +125,7 @@ export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void
   const {receipt,closure,revenue,energy}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
+  const actual=closure?projectBaseTripSettlement(trip.postings):null;
   return <section className="rc-ticket-review" aria-label="Departure summary">
     <header className="rc-ticket-header"><button type="button" aria-label="Close departure summary" onClick={onClose}><X size={21}/></button><h2>{settled?'ARRIVAL SUMMARY':closure?.outcome==='cancelled'?'TRIP CANCELLED':'DEPARTURE SUMMARY'}</h2></header>
     <div className="rc-ticket-scroll">
@@ -129,10 +133,13 @@ export function DepartureReceiptPanel({trip,onClose}:{trip:Trip;onClose:()=>void
         {rows([['Train',receipt.trainId.replace(/^trn-0*/,'TRAIN-')],['Departed','1'],['Status',settled?'Arrived and settled':closure?.outcome==='cancelled'?'Cancelled':'En route'],['Track length',distance(quote.route.distanceM)]])}
       </section>
       <section className="rc-ticket-box"><h3>{revenue?'ACTUAL SALES':'ESTIMATED SALES'}</h3>
-        {revenue?rows([['Passenger sales',money(revenue.passengerGrossMinor)],['Passenger refunds',money(revenue.passengerRefundMinor)],['Unpaid fare value',money(revenue.unpaidFaceValueMinor)],['Cargo sales',money(revenue.cargoGrossMinor)],['Delay penalties',money(revenue.delayPenaltyMinor)],['Net revenue',money(revenue.netRevenueMinor)]]):rows([['Expected revenue',money(quote.expectedRevenueMinor)],['Actual revenue',closure?.outcome==='cancelled'?'No settled revenue record':'Pending settlement']])}
+        {revenue?rows([['Passenger sales',money(revenue.passengerGrossMinor)],['Passenger refunds',money(revenue.passengerRefundMinor)],['Unpaid fare value',money(revenue.unpaidFaceValueMinor)],['Cargo sales',money(revenue.cargoGrossMinor)],['Delay penalties',money(revenue.delayPenaltyMinor)],['Net ticket and cargo revenue',money(revenue.netRevenueMinor)]]):rows([['Projected gross sales',money(quote.expectedRevenueMinor)],['Actual revenue',closure?.outcome==='cancelled'?'No settled revenue record':'Pending settlement']])}
       </section>
       <section className="rc-ticket-box"><h3>{energy?.closed?'ACTUAL ENERGY':'ESTIMATED EXPENSES'}</h3>
-        {energy?.closed?rows([['Energy cost',money(energy.closed.totalCostMinor)]]):rows([['Expected operating cost',money(quote.expectedCostMinor)],['Reserve',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
+        {energy?.closed?rows([['Energy used from inventory',money(energy.closed.totalCostMinor)],...(actual?[
+          ['Base settlement cash received',money(actual.cashReceivedMinor)],
+          ['Base settlement cash paid',money(actual.cashPaidMinor)],
+        ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
       </section>
     </div>
   </section>;

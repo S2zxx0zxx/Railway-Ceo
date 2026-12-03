@@ -55,8 +55,8 @@ function Disabled({label,reason}:{label:string;reason:string}){return <div class
 function QuoteCard({offer}:{offer:Offer}){
  const q=offer.quote.quote;
  return <section className="rf-card rf-quote"><h3>Locked departure quote</h3>
-  <Pair label="Train">{q.trainId}</Pair><Pair label="Expected revenue">{money(q.expectedRevenueMinor)}</Pair>
-  <Pair label="Expected cost">{money(q.expectedCostMinor)}</Pair><Pair label="Expected margin">{money(String(BigInt(q.expectedRevenueMinor)-BigInt(q.expectedCostMinor)))}</Pair>
+  <Pair label="Train">{q.trainId}</Pair><Pair label="Projected gross sales">{money(q.expectedRevenueMinor)}</Pair>
+  <Pair label="Configured cost estimate">{money(q.expectedCostMinor)}</Pair><Pair label="Quote scope">Not an actual profit figure</Pair>
   <Pair label="Cash reserve (not expense)">{money(q.reserveMinor)}</Pair><Pair label="Distance">{q.route.distanceM.toLocaleString()} m</Pair>
   <Pair label="Expires at simulation second">{q.expiresAtSimS}</Pair>
   <h4>Required energy</h4>{q.energy.length?q.energy.map(e=><Pair key={e.unit} label={e.unit}>{e.quantity}</Pair>):<p>No energy reservation in this quote.</p>}
