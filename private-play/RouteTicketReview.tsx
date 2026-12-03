@@ -137,7 +137,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
 }
 
 export function DepartureReceiptPanel({trip,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
-  const {receipt,closure,revenue,energy,contribution}=trip;
+  const {receipt,closure,revenue,energy,contribution,wagons}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
   const waiting=!closure&&receipt.quote.plannedDepartureSimS!==undefined&&atSimS!==undefined&&atSimS<receipt.quote.plannedDepartureSimS;
@@ -157,9 +157,14 @@ export function DepartureReceiptPanel({trip,onClose,atSimS,onCancelReservation,b
           ['Base settlement cash paid',money(actual.cashPaidMinor)],
         ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
       </section>
+      {wagons&&<section className="rc-ticket-box" aria-label="Wagon load">
+        <h3>BOOKED WAGON LOAD</h3>
+        {rows(wagons.groups.map(g=>[g.wagonModelId+' × '+count(g.wagons),count(g.bookedKg)+' kg booked · '+count(g.maxLoadedAxleKg)+' kg per peak axle'] as const))}
+        <p>Game-calibrated wagon checks for this shipment.</p>
+      </section>}
       {contribution&&<section className="rc-ticket-box"><h3>TRIP CONTRIBUTION</h3>
         {rows([['Track access charges',money(contribution.trackMinor)],['Terminal charges',money(contribution.terminalMinor)],
-          ['Crew wages',money(contribution.crewMinor)],['Contract subsidy',money(contribution.subsidyMinor)],
+          ['Crew wages',money(contribution.crewMinor)],...(contribution.gridExportMinor==='0'?[]:[['Feeder export credit',money(contribution.gridExportMinor)]] as const),['Contract subsidy',money(contribution.subsidyMinor)],
           ['Inspection fines received',money(contribution.fineMinor)],['Total variable expense',money(contribution.variableExpenseMinor)],
           ['Settled contribution',money(contribution.contributionMinor)],['Actual cost less quote',money(contribution.actualVsQuotedCostMinor)]])}
         <p>Trip contribution includes used energy inventory. It excludes company overhead, financing and depreciation.</p>

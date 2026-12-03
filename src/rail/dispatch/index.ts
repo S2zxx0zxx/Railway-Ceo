@@ -1,3 +1,4 @@
+import {planWagonLoad} from '../economy/freight-wagon-loading';
 import {decodeFeederStorage,feederPolicy,findFeederSettlement,recordFeederSettlement,type FeederStorage} from '../economy/feeder-storage';
 import {seriesBook,seriesDeparture,seriesRequest,seriesTick,type CommercialSeries} from './commercial-series';
 import {PRIVATE_FLEET_PROGRESS,fleetProgress} from '../progression/fleet-progress';
@@ -560,6 +561,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     const requirements=electric?boundElectricRequirements(electric,energyPolicy!.segments.map(s=>s.maxIdleS)):diesel?boundDieselRequirements(diesel,energyPolicy!.segments.map(s=>s.maxIdleS)):estimateEnergy(catalog,ref,energyInputs).energy;
     if(t.freightLoad&&!t.claims.some(c=>c.pricing.kind==='freight'))fail('freight load requires configured freight claims');
     const cargoCapacityKg=t.freightLoad?freightPayloadLimitKg(model.cargoCapacityKg,t.freightLoad):model.cargoCapacityKg;
+    if(t.freightLoad?.wagons&&t.freightLoad.wagons.consistTareKg!==model.massKg)fail('wagon payload tare differs from the traction model');
     if(m.payloadCapacityKg!==undefined&&(!(diesel||electric)||m.payloadCapacityKg!==85*model.capacitySeats+cargoCapacityKg||t.claims.some(c=>c.boardIndex!==0||c.alightIndex!==segments.length)))
       fail('loaded dispatch requires precise energy and exact whole-route booking capacity');
     const {request:_,route:__,...settings}=t;
@@ -589,10 +591,14 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
   function actualBookedPayload(p:ReturnType<typeof plan>,book:DemandBook,tripId:string){
     if(p.movement.payloadCapacityKg===undefined)return undefined;
     const booked=findDemandTrip(book,tripId)??fail('missing movement payload booking');
-    return integer(Number(booked.claims.reduce((kg,c)=>{
+    let cargo=0n,passenger=0n;
+    for(const c of booked.claims){
       const row=findDemandBucket(book,c.bucketId)??fail('missing movement demand bucket');
-      return kg+BigInt(c.allocated)*(row.kind==='passenger'?85n:1n);
-    },0n)),'booked total kg',0,p.movement.payloadCapacityKg);
+      if(row.kind==='passenger')passenger+=85n*BigInt(c.allocated);else cargo+=BigInt(c.allocated);
+    }
+    const load=p.settings.freightLoad;
+    if(load?.wagons)planWagonLoad(load.wagons,load.bulkDensityGPerM3,integer(Number(cargo),'booked cargo kg',0,p.cargoCapacityKg));
+    return integer(Number(cargo+passenger),'booked total kg',0,p.movement.payloadCapacityKg);
   }
   function actualPlan(p:ReturnType<typeof plan>,kg:number|undefined){
     return kg===undefined?p:{...p,movement:effectiveMovement(p,kg)};
@@ -2153,12 +2159,16 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       }
       const trips=s.receipts.map(r=>{
         const closure=idx.closureByTrip.get(r.tripId)??null;
-        const revenue=findRevenueRecord(s.revenue,r.tripId)?.closed?.totals??null;
+        const terms=findRevenueRecord(s.revenue,r.tripId);
+        const revenue=terms?.closed?.totals??null;
+        const freight=plan(r.templateId).settings.freightLoad;
+        const wagons=freight?.wagons?planWagonLoad(freight.wagons,freight.bulkDensityGPerM3,
+          (terms?.terms.cargo??[]).reduce((n,c)=>checkedAdd(n,c.massKg),0)):null;
         const energy=erResMap.get(r.tripId)??null;
         const postings=closure?(journalByCmd.get(closure.accountingCommandId)??[]):[];
         const contribution=closure?projectTripContribution({base:postings,incentives:incentivesByTrip.get(r.tripId)??[],
           quotedCostMinor:r.quote.quote.expectedCostMinor,quotedSalesMinor:r.quote.quote.expectedRevenueMinor}):null;
-        return {receipt:r,closure,revenue,energy,postings,contribution};
+        return {receipt:r,closure,revenue,energy,postings,contribution,wagons};
       });
       const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
       return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,fleetProgress:configuredFleetProgress(governance),liquidity:accounting.liquidityView,inventory:energyView.inventory,capexIndexByYard:life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?Object.fromEntries(yards.map(y=>[y.id,regionalCapitalIndex(y.base.stationId,current.simTimeS)])):null,commerce,allowDynamicFares,futureReservationMaxS:futureReservationMaxS??null,commercialSeries:s.commercialSeries??[]});

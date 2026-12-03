@@ -8,7 +8,7 @@ import {PRIVATE_WEAR_LINER} from '../economy/reliability-refit';
 import {PRIVATE_PASSENGER_DEMAND_REVISION, PRIVATE_PASSENGER_PERIOD_S, privateWeeklyPassengerDemand} from './private-passenger-gravity';
 import {createPrivateFarePolicy, isPrivateFarePolicyRevision, privateCampaignFreightTariff, privateFreightOutsideWeightV2, privateCampaignPassengerFare, usesPrivateCalibratedTariff, type PrivateFarePolicyRevision} from './private-fare-policy';
 import { assertPrivateOpeningAccounting, PRIVATE_STARTER_CASH_MINOR } from './private-opening-accounting';
-import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
+import {preparePrivateFreightLoads,prepareSharedPrivateFreightLoads,PRIVATE_FREIGHT_LOAD_REVISION,PRIVATE_SHARED_FREIGHT_LOAD_REVISION,PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_WAGON_LOADING_REVISION,type PrivateFreightLoadRevision} from './private-freight-load-policy';
 import {buildPrivateTraction, privateEnergyEnvelope, PRIVATE_LOADED_TRACTION_REVISION, isPrivateTractionRevision, type PrivateTractionRevision} from './private-traction-policy';
 import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
@@ -62,6 +62,7 @@ export interface IndianScenarioChoice {
   farePolicyRevision?: PrivateFarePolicyRevision;
   commercialReservationRevision?: typeof PRIVATE_FUTURE_RESERVATION;
   feederRevision?:typeof PRIVATE_FEEDER_STORAGE;
+  wagonLoadingRevision?:typeof PRIVATE_WAGON_LOADING_REVISION;
   passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS;
   crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION;
   loadWearRevision?: typeof BOOKING_LOAD_WEAR;
@@ -182,7 +183,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const freightLoads=choice.freightLoadRevision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION
     ?await prepareSharedPrivateFreightLoads(corridorSpecs.filter(s=>s.freight).map(s=>({
       id:s.id,origin:s.stops[0],destination:s.stops[s.stops.length-1],
-    })))
+    })),choice.wagonLoadingRevision===PRIVATE_WAGON_LOADING_REVISION?catalog:undefined)
     :choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
 
   const ensureBucket = (origin: string, dest: string, kind: 'passenger' | 'freight') => {
