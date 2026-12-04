@@ -334,9 +334,26 @@ try {
   const dots=game.locator('svg g[aria-label^="Destination "]');
   assert.ok(await dots.count()>0,'At least one authenticated destination dot is required');
   await page.screenshot({path:`${outDir}/02_route_picker_390.png`});
-  if(cli['tap-destination'])await dots.first().press('Enter');
-  else await picker.getByRole('button',{name:'SUGGEST ROUTE'}).click();
   const review=game.getByRole('region',{name:'Route and ticket review'});
+  const showVariants=game.getByRole('region',{name:'Services to selected destination'});
+  if(cli['check-route-variants']){
+    const tata=game.locator('[data-destination-station="s-tata"]');
+    await tata.press('Enter');
+    await showVariants.waitFor();
+    const routes=showVariants.locator('[data-route-template]');
+    assert.equal(await routes.count(),2,'The terminal must expose exactly its two eligible services');
+    assert.equal(await review.count(),0,'Station selection must not silently select a service');
+    await page.screenshot({path:`${outDir}/02_route_variants_390.png`});
+    await showVariants.getByRole('button',{name:'Show all destinations'}).click();
+    await showVariants.waitFor({state:'detached'});
+    await tata.press('Enter');
+    await routes.filter({hasText:'Passengers: Howrah Junction to Kharagpur Junction'}).click();
+  }else{
+    if(cli['tap-destination'])await dots.first().press('Enter');
+    else await picker.getByRole('button',{name:'SUGGEST ROUTE'}).click();
+    const next=await Promise.race([review.waitFor().then(()=> 'review'),showVariants.waitFor().then(()=> 'variants')]);
+    if(next==='variants')await showVariants.locator('[data-route-template]').first().click();
+  }
   await review.waitFor();
   await review.getByRole('heading',{name:'TICKETING',exact:true}).waitFor();
   assert.equal(await review.getByRole('button',{name:'DEPART',exact:true}).count(),0);
