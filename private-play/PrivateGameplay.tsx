@@ -16,6 +16,9 @@ import {VerifiedTrainTween} from './VerifiedTrainTween';
 import {EnergyMarketPanel} from './EnergyMarketPanel';
 import {FinancePreview,SettingsOverlay} from './GameplayMenus';
 import {MapControls} from './MapControls';
+import {AtlasBackdrop,AtlasSearch,findAtlasRoute,useReferenceAtlas} from './ReferenceAtlas';
+import {atlasProject} from '../src/rail/map/reference-atlas';
+import type {GraphStation} from '../src/rail/graph';
 import {fitBounds,frameIndia,panCamera,zoomAround} from './camera-model.mjs';
 import './gameplay.css';
 
@@ -42,6 +45,11 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const [picking,setPicking]=useState(false),[target,setTarget]=useState(''),[prepared,setPrepared]=useState<Prepared|null>(null),[quoteId,setQuoteId]=useState(''),[receiptId,setReceiptId]=useState(''),[mail,setMail]=useState(false),[settings,setSettings]=useState(false),[showTracks,setShowTracks]=useState(true),[showLabels,setShowLabels]=useState(true);
  const [energyUnit,setEnergyUnit]=useState<'mL'|'Wh'>('mL');
  const [showTrains,setShowTrains]=useState(true);
+ const mapStatus=useReferenceAtlas(),atlas=mapStatus.kind==='ready'?mapStatus.atlas:null;
+ const [showCities,setShowCities]=useState(true),[showAdmin,setShowAdmin]=useState(true),[mapSearch,setMapSearch]=useState(false);
+ const [atlasStart,setAtlasStart]=useState(''),[atlasEnd,setAtlasEnd]=useState('');
+ const selectedAtlasStations=useMemo(()=>[atlasStart,atlasEnd].filter(Boolean),[atlasStart,atlasEnd]);
+ const atlasRoute=useMemo(()=>atlas&&atlasStart&&atlasEnd?findAtlasRoute(atlas.graph,atlasStart,atlasEnd):null,[atlas,atlasStart,atlasEnd]);
  const [battery,setBattery]=useState(()=>{try{return localStorage.getItem('rc-map-battery')==='on';}catch{return false;}});
  const setBatterySaver=(value:boolean)=>{setBattery(value);try{localStorage.setItem('rc-map-battery',value?'on':'off');}catch{/* keep in session */}};
  const indiaFramed=useRef(false),zoomAnimation=useRef(0);
@@ -107,6 +115,22 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   zoomAnimation.current=requestAnimationFrame(animate);
  };
  const fitIndia=()=>{stopZoom();indiaFramed.current=true;setCamera(frameIndia(size));};
+ const centerAtlas=(at:readonly[number,number])=>{stopZoom();indiaFramed.current=false;setCamera(c=>({x:at[0],y:at[1],zoom:Math.max(c.zoom,1.25)}));};
+ const pickAtlas=(s:GraphStation)=>{
+   centerAtlas(atlasProject(s.coordinates));
+   if(!atlas){setMapSearch(false);return;}
+   if(!atlasStart||atlasEnd||atlasStart===s.id){setAtlasStart(s.id);setAtlasEnd('');}else setAtlasEnd(s.id);
+ };
+ const clearAtlas=()=>{setAtlasStart('');setAtlasEnd('');};
+ useEffect(()=>{
+   if(!atlasRoute||atlasRoute.kind!=='route'||!atlasRoute.edges.length)return;
+   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
+   for(const edge of atlasRoute.edges)for(const point of edge.geometry){
+     const [x,y]=atlasProject(point);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
+   }
+   indiaFramed.current=false;
+   setCamera(fitBounds({x:minX,y:minY,width:maxX-minX,height:maxY-minY},size,{top:size.h*.26,bottom:92,left:18,right:size.w*.18}));
+ },[atlasRoute,size.w,size.h]);
  const fit=(routes:readonly Template[])=>{
   if(!source||!routes.length)return;
   const coords=routes.flatMap(t=>t.route.edgeIds.flatMap(id=>source.graph.edge(id).geometry.map(project)));
@@ -186,7 +210,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   const updated=next.management.rows.find(t=>t.trainId===train.trainId);
   if(updated){setFollowDispatchTab(false);setDrawer(fleetBucket(updated));}
  });
- const openSub=(s:Sub)=>{if(busy)return;cancel();closeDrawer();setSub(s);};
+ const openSub=(s:Sub)=>{if(busy)return;setMapSearch(false);cancel();closeDrawer();setSub(s);};
  const openEnergy=(unit:'mL'|'Wh')=>{if(busy)return;setEnergyUnit(unit);openSub('energy');};
  const reviewSelected=(id:string)=>{if(!canAct||!m)return;const train=rowsById.get(id),p=serviceDestinations(train,m.templates,'passenger'),f=serviceDestinations(train,m.templates,'freight');if(!p.length&&!f.length)return;setSelected(id);setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setServiceKind(p.length?'passenger':'freight');fit(p.length?p:f);};
  const closeSub=()=>{setSub(null);void load().catch(e=>setError(errorText(e)));void loadPoints();};
@@ -197,17 +221,18 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   if(!showLabels||!graph)return chosenLabels;
   const ordered=[...graph.stations].sort((a,b)=>Number(b.id===baseStationId)-Number(a.id===baseStationId)||Number(choices.has(b.id))-Number(choices.has(a.id)));
   for(const station of ordered){
+   if(camera.zoom<.2&&(showCities||showAdmin)&&!picking)continue;
    const [x,y]=project(station.coordinates),left=x*camera.zoom+8,top=y*camera.zoom-16;
    const right=left+Math.max(35,station.name.length*6.4)+5,bottom=top+16;
    if(camera.zoom<1.2&&boxes.some(box=>left<box[2]&&right>box[0]&&top<box[3]&&bottom>box[1]))continue;
    boxes.push([left,top,right,bottom]);chosenLabels.add(station.id);
   }
   return chosenLabels;
- },[showLabels,graph,baseStationId,choices,camera.zoom]);
+ },[showLabels,graph,baseStationId,choices,camera.zoom,showCities,showAdmin,picking]);
  const vb=[camera.x-size.w/2/camera.zoom,camera.y-size.h/2/camera.zoom,size.w/camera.zoom,size.h/camera.zoom].join(' ');
  const unit=1/camera.zoom;
  const parkYard=row&&m?.yards.find(y=>y.owned&&y.nodeId===row.nodeId&&y.occupied<y.capacity&&y.baseOccupied<y.base.capacity);
- const backdropBounds={x:camera.x-size.w/2/camera.zoom,y:camera.y-size.h/2/camera.zoom,width:size.w/camera.zoom,height:size.h/camera.zoom};
+ const backdropBounds=useMemo(()=>({x:camera.x-size.w/2/camera.zoom,y:camera.y-size.h/2/camera.zoom,width:size.w/camera.zoom,height:size.h/camera.zoom}),[camera,size]);
  const fuel=percentStock(m?.inventory.find(i=>i.unit==='mL')),electric=percentStock(m?.inventory.find(i=>i.unit==='Wh'));
  if(!data||openingError)return <main className="rc-create" aria-label="Opening railway map" aria-busy={!openingError}>
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
@@ -231,7 +256,10 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  }}
  onPointerUp={e=>pointers.current.delete(e.pointerId)} onPointerCancel={e=>pointers.current.delete(e.pointerId)} onLostPointerCapture={e=>pointers.current.delete(e.pointerId)}>
  <GeographicBackdrop bounds={backdropBounds} onStatus={setGeography}/>
- {showTracks&&graph?.edges.map(e=><path key={e.id} d={line(e.geometry)} stroke="#879b91" opacity=".55" strokeWidth={1.5*unit} fill="none"/>)}
+ <AtlasBackdrop atlas={atlas} bounds={backdropBounds} zoom={camera.zoom} showCities={showCities} showAdmin={showAdmin}
+   showTracks={showTracks} showStationLabels={showLabels&&!picking} route={picking?null:atlasRoute} selected={selectedAtlasStations}
+   onStation={picking?undefined:s=>{if(!drag.current){pickAtlas(s);setMapSearch(true);}}}/>
+ {showTracks&&graph?.edges.map(e=><path key={e.id} d={line(e.geometry)} stroke="#879b91" opacity={atlas?".38":".55"} strokeDasharray={atlas||camera.zoom<.65?`${3*unit} ${3*unit}`:undefined} strokeWidth={1.5*unit} fill="none"/>)}
  {showTracks&&displayedRoute.map(t=>{const path=m?.templates.find(x=>x.id===t.receipt.templateId);return path&&source?<g key={t.receipt.tripId}>{path.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke={m?.licensedRoutes?.routes.find(r=>r.routeId===path.route.id)?.settings.color??'#9636a3'} strokeWidth={4.5*unit} strokeLinecap="round" fill="none"/>)}{path.stations.map(s=>{const st=graph?.stations.find(x=>x.id===s.id);if(!st)return null;const [x,y]=project(st.coordinates);return <circle key={s.id} cx={x} cy={y} r={4*unit} fill="white" stroke="#9636a3" strokeWidth={2.5*unit}/>;})}</g>:null;})}
  {chosen&&source&&<g>{chosen.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke="#2575d8" strokeWidth={4*unit} fill="none"/>)}</g>}
  {graph?.stations.map(s=>{const [x,y]=project(s.coordinates),candidate=picking&&!chosen?choices.get(s.id):undefined,eligible=!!candidate;return <g key={s.id} role={eligible?'button':undefined} tabIndex={eligible?0:undefined} aria-label={eligible?'Destination '+s.name:undefined} onKeyDown={e=>{if(eligible&&(e.key==='Enter'||e.key===' ')){e.preventDefault();if(candidate)choose(candidate);}}} onClick={()=>{if(!drag.current&&eligible){if(candidate)choose(candidate);}}}>
@@ -244,11 +272,18 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  <button className="rc-ring" style={{borderColor:'#e6b52e',borderRightColor:electric===null||electric<75?'#8992ad':'#e6b52e',borderBottomColor:electric===null||electric<50?'#8992ad':'#e6b52e',borderLeftColor:electric===null||electric<25?'#8992ad':'#e6b52e'}} aria-label={'Electricity inventory '+(electric===null?'unavailable':electric+'%')} onClick={()=>openEnergy('Wh')}><Zap/></button>
  <button aria-label="Notifications" onClick={()=>setMail(v=>!v)}><Mail/></button><button aria-label="Game settings" onClick={()=>setSettings(v=>!v)}><Settings/></button></header>
  <div className="rc-company-strip"><Building2 size={16}/><span>{companyName.toUpperCase()}</span><span style={{marginLeft:'auto'}}>{m?.governance.stage??'—'}</span></div>
- <div className="rc-map-note">{geography==='ready'?'Made with Natural Earth · configured rail corridors':geography==='loading'?'Loading local geographic tiles…':'Provisional rail corridors · geographic tile unavailable'}</div>
+ <div className="rc-map-note">{geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
+ {atlas?<> · SoI boundaries · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a><br/>Solid: reference rail · Dashed: configured game links</>:<> · provisional game corridors{showTracks&&camera.zoom<.65&&<><br/>Thin lines: historical rail overview</>}</>}</div>
  {starterPrompt&&<div className="rc-coach rc-first-map-coach" role="status"><strong>Welcome to Railway CEO</strong><span>Tap your starter train on the map to begin.</span></div>}
  <nav className="rc-side-nav" aria-label="Game navigation">{NAV.map(([id,label,Icon])=><button key={id} className={id==='shop'?'rc-shop':undefined} disabled={busy} onClick={()=>id==='energy'?openEnergy('mL'):openSub(id)}><span className="rc-hex"><Icon/></span><span>{label}</span></button>)}</nav>
  {!drawer&&!picking&&<button className="rc-list-toggle" aria-label="Open train list" onClick={()=>{setStarterSeen(true);showBucket(row?bucketFor(row):'yarded');}}><List/></button>}
- {!drawer&&<MapControls zoom={camera.zoom} onZoom={zoomButton} onFrameIndia={fitIndia} tracksVisible={showTracks} onToggleTracks={()=>setShowTracks(v=>!v)} labelsVisible={showLabels} onToggleLabels={()=>setShowLabels(v=>!v)} trainsVisible={showTrains} onToggleTrains={()=>setShowTrains(v=>!v)}/>}
+ {!drawer&&<MapControls zoom={camera.zoom} onZoom={zoomButton} onFrameIndia={fitIndia} tracksVisible={showTracks} onToggleTracks={()=>setShowTracks(v=>!v)} labelsVisible={showLabels} onToggleLabels={()=>setShowLabels(v=>!v)} trainsVisible={showTrains} onToggleTrains={()=>setShowTrains(v=>!v)}
+   citiesVisible={showCities} onToggleCities={()=>setShowCities(v=>!v)}
+   adminVisible={showAdmin} adminLayerLabel={atlas?"States, UTs and capitals":"Capital markers"} onToggleAdmin={()=>setShowAdmin(v=>!v)}
+   onSearch={!picking?()=>setMapSearch(v=>!v):undefined}/>}
+ {mapSearch&&!drawer&&!picking&&graph&&<AtlasSearch status={mapStatus} gameStations={graph.stations} route={atlasRoute}
+   start={atlasStart} end={atlasEnd} onCenter={centerAtlas} onPick={pickAtlas}
+   onClose={()=>setMapSearch(false)} onClear={clearAtlas}/>}
  {drawer&&m&&<FleetTrainDrawer management={m} bucket={drawer} selectedId={selected} detail={showTrainDetail} busy={busy} bucketFor={bucketFor} onBucket={showBucket}
    onSelect={selectTrain} onReviewSelected={reviewSelected} canReviewSelected={train=>canAct&&(serviceDestinations(train,m.templates,'passenger').length>0||serviceDestinations(train,m.templates,'freight').length>0)} onBack={()=>setShowTrainDetail(false)} onClose={closeDrawer}
    onCreateRoute={canAct&&(passenger.length>0||freight.length>0)?startPicker:undefined}

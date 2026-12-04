@@ -17,6 +17,12 @@ if (privatePlay && qa) throw Error('Private play cannot combine with QA harness'
 const candidateIdentity = candidate ? await (await import('./scripts/railway-c43-identity.mjs')).preflight() : null;
 if (candidate && !process.env.RAILWAY_CANDIDATE_OUT) throw Error('C43 isolated output required');
 
+const atlasPath=process.env.RAILWAY_REVIEWED_ATLAS_DIR;
+const atlasPin=process.env.RAILWAY_REVIEWED_ATLAS_MANIFEST_SHA256;
+if((atlasPath||atlasPin)&&(!privatePlay||!atlasPath||!atlasPin||process.env.CI||
+    process.env.RAILWAY_ATLAS_CONFIRMED_PRIVATE_INDIA!=='1'||!/^[a-f0-9]{64}$/.test(atlasPin))){
+  throw Error('Reviewed real atlas requires an owner-private, non-CI India build and exact manifest pin');
+}
 const privateAssetsDir = resolve(process.env.RAILWAY_PRIVATE_ASSETS || 'private-play-assets');
 const out = resolve(
   candidate
@@ -88,6 +94,10 @@ function offline(): Plugin {
           await copyFile(resolve(brandSrc, f), resolve(brandDest, f));
         }
         await stagePrivateGeography(privateAssetsDir,out);
+        if(atlasPath&&atlasPin){
+          const {stageReviewedAtlas}=await import('./tools/private-play/stage-reviewed-atlas');
+          await stageReviewedAtlas(process.cwd(),out,atlasPath,atlasPin);
+        }
         await writeRailwayNotices(out);
         await writeFile(resolve(out, 'build-id.json'), JSON.stringify({ buildId, privatePlay: true, appId: 'com.railwayceo.v5.play', sourceCommit: privateSourceCommit }));
         await writeFile(
@@ -205,5 +215,6 @@ export default defineConfig({
   publicDir: false,
   base: './',
   plugins: [react(), offline()],
+  define: {__RAILWAY_ATLAS_SHA256__:JSON.stringify(atlasPin??null)},
   build: { outDir: out, emptyOutDir: true, target: 'esnext' },
 });

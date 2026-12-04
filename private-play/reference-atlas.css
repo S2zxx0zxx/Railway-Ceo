@@ -1,0 +1,16 @@
+.rc-map-plane text[data-atlas-label]{fill:#4a514e;stroke:#f4f2e6;paint-order:stroke;stroke-linejoin:round}
+.rc-map-plane text[data-atlas-label="unit"]{fill:#6d6756;text-transform:uppercase;letter-spacing:.08em;font-weight:700}
+.rc-map-plane text[data-atlas-label="capital"]{fill:#453c3a;font-weight:700}
+.rc-map-plane text[data-atlas-label="station"]{fill:#2e5463;font-weight:650}
+.rc-atlas-search{top:max(16vh,calc(env(safe-area-inset-top) + 65px));left:10px;right:10px;max-width:29rem;max-height:64dvh;margin:auto;text-align:left;padding:12px;background:#fbfcfa;color:#171c4b;border:1px solid #d0d6ca;z-index:9}
+.rc-atlas-search header{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.rc-atlas-search header h2{margin:0}.rc-atlas-search header button{display:grid;place-items:center;background:#e7eeea;color:#171c4b;border-radius:100%;width:36px;height:36px}
+.rc-atlas-search label{display:flex;align-items:center;gap:6px;font-size:12px;font-weight:650;margin:7px 0 5px}
+.rc-atlas-search input{display:block;width:100%;font:inherit;color:#171c4b;background:white;border:1px solid #b7c3be;border-radius:8px;padding:9px}
+.rc-atlas-filter{display:flex;gap:6px;margin:8px 0}.rc-atlas-filter button{background:#e8efec;color:#171c4b}.rc-atlas-filter button[aria-pressed="true"]{background:#171c4b;color:#fff}
+.rc-atlas-results{display:grid;gap:5px}.rc-atlas-results button{display:flex;align-items:center;gap:8px;text-align:left;background:#edf2ef;color:#17263b;padding:8px;min-height:43px}
+.rc-atlas-results svg{flex-shrink:0}.rc-atlas-results small{display:block;font-size:10px;color:#515e5a}
+.rc-atlas-search footer,.rc-atlas-hint{font-size:11px;color:#47554d}.rc-atlas-search footer{display:flex;align-items:center;gap:5px;margin-top:8px}
+.rc-atlas-route-summary{background:#e7f0f6;border:1px solid #a8bdcb;border-radius:8px;display:grid;gap:5px;padding:8px;margin:7px 0}.rc-atlas-route-summary>button{justify-self:start;background:#d4e4ef;color:#173748}
+.rc-game .rc-map-note a{color:inherit;text-decoration:underline;pointer-events:auto}
+@media(max-width:360px){.rc-atlas-search{max-height:60dvh}}
