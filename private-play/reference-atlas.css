@@ -14,3 +14,5 @@
 .rc-atlas-route-summary{background:#e7f0f6;border:1px solid #a8bdcb;border-radius:8px;display:grid;gap:5px;padding:8px;margin:7px 0}.rc-atlas-route-summary>button{justify-self:start;background:#d4e4ef;color:#173748}
 .rc-game .rc-map-note a{color:inherit;text-decoration:underline;pointer-events:auto}
 @media(max-width:360px){.rc-atlas-search{max-height:60dvh}}
+
+.rc-map-plane text[data-destination-label]{fill:#153e72;stroke:#f8fafc;paint-order:stroke;stroke-linejoin:round;font-weight:700}

@@ -72,9 +72,9 @@ function arrangeLabels(items:Label[],bounds:AtlasBounds,zoom:number){
  }
  return chosen;
 }
-export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks,showStationLabels,route,selected,onStation}:{
- atlas:Atlas|null;bounds:AtlasBounds;zoom:number;showCities:boolean;showAdmin:boolean;showTracks:boolean;showStationLabels:boolean;
- route:ReferenceRoute|null;selected:readonly string[];onStation?:(station:GraphStation)=>void;
+export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks,route,selected,showPreview}:{
+ atlas:Atlas|null;bounds:AtlasBounds;zoom:number;showCities:boolean;showAdmin:boolean;showTracks:boolean;showPreview:boolean;
+ route:ReferenceRoute|null;selected:readonly string[];
 }){
  const trackIndex=useMemo(()=>atlas?indexAtlasLines(referenceTrackLines(atlas.graph)):null,[atlas]);
  const adminIndex=useMemo(()=>atlas?indexAtlasLines(atlas.admin.flatMap(u=>u.lines.map((p,i)=>({id:u.id+':'+i,points:p.map(atlasProject)})))):null,[atlas]);
@@ -83,18 +83,6 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
  const rail=useMemo(()=>showTracks&&trackIndex?trackIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[bounds,showTracks,trackIndex]);
  const overview=useMemo(()=>!atlas&&showTracks&&zoom<.65?overviewIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[atlas,bounds,showTracks,zoom]);
  const borders=useMemo(()=>showAdmin&&adminIndex?adminIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[bounds,showAdmin,adminIndex]);
- const stations=atlas?.graph.snapshot().stations??[];
- const inFrame=useMemo(()=>stations.flatMap(s=>{const at=atlasProject(s.coordinates);return inBox(at,bounds)?[{s,at}]:[];}),[bounds,stations]);
- const markerRows=useMemo(()=>{
-  const used=new Set<string>();const rows:typeof inFrame=[];
-  const resolution=zoom<.26?17:zoom<.65?12:8;
-  for(const x of inFrame){
-   const k=Math.floor((x.at[0]-bounds.x)*zoom/resolution)+':'+Math.floor((x.at[1]-bounds.y)*zoom/resolution);
-   if(used.has(k)&&!selected.includes(x.s.id))continue;
-   used.add(k);rows.push(x);
-  }
-  return rows;
- },[inFrame,bounds,zoom,selected]);
  const labels=useMemo(()=>{
   const all:Label[]=[];
   if(showCities)for(const c of referenceCities){
@@ -106,29 +94,18 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
    if(zoom<.46)all.push({id:'unit-'+u.id,name:u.name,at:atlasProject(u.label),kind:'unit',priority:12});
    for(const c of u.capitals)all.push({id:'capital-'+u.id+'-'+c.name,name:c.name,at:atlasProject(c.coordinates),kind:'capital',priority:zoom<.18?19:8});
   }
-  if(showStationLabels)for(const {s,at} of markerRows){
-   if(zoom>=.25||selected.includes(s.id))all.push({id:'station-'+s.id,name:s.name,at,kind:'station',priority:selected.includes(s.id)?0:zoom>=.65?7:22});
-  }
   return arrangeLabels(all,bounds,zoom);
- },[atlas,bounds,markerRows,selected,showAdmin,showCities,showStationLabels,zoom]);
+ },[atlas,bounds,showAdmin,showCities,zoom]);
  const highlighted=route?.kind==='route'?route.edges.map(e=>atlasStroke(e.geometry.map(atlasProject))).join(''):'';
+ const previewStations=showPreview&&atlas?selected.map(id=>atlas.graph.station(id)).filter(s=>inBox(atlasProject(s.coordinates),bounds)):[];
  const unit=1/zoom;
  return <g data-reference-atlas={atlas?'ready':'places-only'}>
-  {overview&&<path data-atlas-overview-tracks="true" d={overview} fill="none" stroke="#76909a" strokeWidth={0.9*unit} opacity=".66" strokeLinecap="round" pointerEvents="none"/>}
+  {overview&&<path data-atlas-overview-tracks="true" d={overview} fill="none" stroke="#697784" strokeWidth={(zoom<.2?.95:1.15)*unit} opacity=".82" strokeLinecap="round" pointerEvents="none"/>}
   {borders&&<path data-atlas-admin="true" d={borders} fill="none" stroke="#8a8573" strokeWidth={0.8*unit} opacity=".8" pointerEvents="none"/>}
-  {rail&&<path data-atlas-rail="true" d={rail} fill="none" stroke="#627d89" strokeWidth={(zoom<.25?.75:1.15)*unit} opacity=".78" strokeLinecap="round" pointerEvents="none"/>}
+  {rail&&<path data-atlas-rail="true" d={rail} fill="none" stroke="#475869" strokeWidth={(zoom<.25?.85:1.3)*unit} opacity=".85" strokeLinecap="round" pointerEvents="none"/>}
   {highlighted&&<path data-atlas-route="true" d={highlighted} stroke="#2469ac" strokeWidth={3*unit} fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"/>}
-  {showTracks&&markerRows.map(({s,at:[x,y]})=>{
-   const pinned=selected.includes(s.id),interactive=!!onStation&&zoom>=.25;
-   return <g key={s.id} role={interactive?'button':undefined} tabIndex={interactive?0:undefined} aria-label={interactive?'Reference station '+s.name:undefined}
-    onClick={interactive?()=>onStation(s):undefined} onKeyDown={interactive?e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();onStation(s);}}:undefined}>
-    {interactive&&<circle cx={x} cy={y} r={13*unit} fill="transparent"/>}
-    <circle data-reference-station={s.id} cx={x} cy={y} r={(pinned?4:zoom<.25?1.6:2.8)*unit} fill={pinned?'#2469ac':'#fff'}
-      stroke="#44646f" strokeWidth={unit} pointerEvents="none"/>
-   </g>;
-  })}
-  {labels.filter(l=>l.kind==='capital').map(l=><rect key={l.id+'-pin'} x={l.at[0]-2*unit} y={l.at[1]-2*unit}
-    width={4*unit} height={4*unit} fill="#795f75" stroke="#fff" strokeWidth={.75*unit} pointerEvents="none"/>)}
+  {previewStations.map(s=>{const [x,y]=atlasProject(s.coordinates);return <text key={s.id} data-atlas-label="station" x={x+4*unit} y={y-4*unit}
+    fontSize={11*unit} strokeWidth={2.5*unit}>{s.name}</text>;})}
   {labels.map(l=><text data-atlas-label={l.kind} key={l.id} x={l.at[0]+l.dx*unit} y={l.at[1]+l.dy*unit} textAnchor={l.anchor}
     fontSize={(l.kind==='unit'?10:l.kind==='capital'?11.5:10.5)*unit} strokeWidth={2.5*unit}>{l.name}</text>)}
  </g>;

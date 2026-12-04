@@ -15,9 +15,9 @@ const launchOnly=cli['launch-only']==='1';
 const routeOnly=cli['route-only']==='1';
 const requireGeo=cli['require-geography']==='1';
 const hub=({
-  delhi:{button:'New Delhi',id:'s-ndls',label:'New Delhi'},
-  kolkata:{button:/Kolkata/,id:'s-hwh',label:'Howrah Junction'},
-  mumbai:{button:/Mumbai/,id:'s-csmt',label:'Mumbai CSMT'},
+  delhi:{button:'New Delhi',id:'s-ndls',label:'New Delhi',coordinates:[77.2197,28.6419]},
+  kolkata:{button:/Kolkata/,id:'s-hwh',label:'Howrah Junction',coordinates:[88.3426,22.5839]},
+  mumbai:{button:/Mumbai/,id:'s-csmt',label:'Mumbai CSMT',coordinates:[72.8347,18.9398]},
 })[cli.hub||'delhi'];
 const difficulty=cli.difficulty||'easy';
 const starter=cli.starter||'diesel';
@@ -217,7 +217,7 @@ try {
   await game.getByText('Welcome to Railway CEO',{exact:true}).waitFor();
   if(requireGeo){await game.locator('[data-geographic-backdrop=ready]').waitFor({state:'attached'});assert.ok(await game.locator('[data-geographic-tile]').count()>0);}
   assert.equal(await game.getByRole('complementary',{name:'Train list'}).count(),0);
-  await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).waitFor({state:'attached'});
+  assert.equal(await game.locator('[data-destination-station]').count(),0,'Idle map must not draw station dots');
   const savedRaw=await page.evaluate(key=>localStorage.getItem(key),applicationChoice);
   const saved=JSON.parse(savedRaw);
   assert.deepEqual([saved.companyName,saved.country,saved.baseStationId,saved.difficulty,saved.starterModelId],
@@ -227,9 +227,8 @@ try {
     assert.equal(await game.locator('.rc-hud-value strong').first().textContent(),'₹10,00,000.00');
   }
   const markerAtBase=await starterMarker.evaluate(el=>({x:Number(el.getAttribute('data-x')),y:Number(el.getAttribute('data-y'))}));
-  const baseAt=await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).evaluate(el=>{
-    const m=el.transform.baseVal.getItem(0).matrix;return {x:m.e,y:m.f};
-  });
+  const [lon,lat]=hub.coordinates;
+  const baseAt={x:(lon-80)*100,y:(24-lat)*100};
   assert.ok(Math.hypot(markerAtBase.x-baseAt.x,markerAtBase.y-baseAt.y)<0.001,'Starter marker must be at the persisted base');
   if(cli['gameplay-panels']){
     const field=game.locator('.rc-map-plane > svg');
