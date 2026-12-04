@@ -5,3 +5,8 @@
 .rf-finance .rf-confirm { border-width: 2px; }
 .rf-finance .rf-pair strong { font-variant-numeric: tabular-nums; }
 .rf-finance input { width: 100%; }
+.rf-finance .rf-discovery { display: grid; gap: 0.8rem; }
+.rf-finance .rf-discovery > div { display: grid; gap: 0.35rem; }
+.rf-finance .rf-discovery button { width: 100%; }
+.rf-finance .rf-confirm:focus { outline: 2px solid #f2c44c; outline-offset: 2px; }
+.rf-finance .rf-sub summary { cursor: pointer; }

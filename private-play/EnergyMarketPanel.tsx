@@ -94,7 +94,7 @@ function PriceHistory({history,unit}:{history:History;unit:Unit}){
 
 export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSerialized,localClock}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;runSerialized?:RunSerialized;localClock?:ClockReview}){
   const [unit,setUnit]=useState<Unit>(initialUnit),[data,setData]=useState<Data>(),[qty,setQty]=useState('0'),[preview,setPreview]=useState<Preview>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
-  const [supplier,setSupplier]=useState('');
+  const [supplier,setSupplier]=useState(''),[contractQty,setContractQty]=useState(''),[drawDrafts,setDrawDrafts]=useState<Record<string,string>>({});
   const lock=useRef(false),live=useRef(false),generation=useRef(0),review=useRef<HTMLElement>(null);
   async function refresh(){
     const n=++generation.current,d=await store.financeView();
@@ -138,11 +138,11 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
     &&(!prepaid||(!!f&&prepaidDuration>0&&Number.isSafeInteger(f.simTimeS+prepaidDuration)));
   const supplierRows=market?.suppliers?.filter(s=>s.offers.some(o=>o.unit===unit))??[];
   const selectedSupplier=supplierRows.find(s=>s.supplierId===supplier)??supplierRows[0];
-  const offer=selectedSupplier?.offers.find(x=>x.unit===unit);
+  const offer=selectedSupplier?.offers.find(x=>x.unit===unit),contractAmount=parseEnergyAmount(contractQty);
   const regionalContracts=market?.contracts.filter(c=>c.supplierId&&c.unit===unit&&c.status==='active')??[];
   const labelSupplier=(name:string)=>name.replace(/-supply$/,'').replace(/^./,c=>c.toUpperCase());
   const fill=energyFillState(BigInt(stock?.capacity??0),BigInt(stock?.onHand??0),picked,limit);
-  const clear=(newUnit:Unit)=>{setUnit(newUnit);setQty('0');setPreview(undefined);setError('');setNotice('');};
+  const clear=(newUnit:Unit)=>{setUnit(newUnit);setQty('0');setContractQty('');setDrawDrafts({});setPreview(undefined);setError('');setNotice('');};
   function check(action:Action,label:string){void run(async()=>{
     if(!data||blocked)return;
     setPreview(undefined);
@@ -196,10 +196,11 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
        </dl>
        <p>Export credits settle separately. The import bill is not reduced a second time.</p>
       </section>}
-      {f&&offer&&selectedSupplier&&<details className="rc-energy-box">
-       <summary>Regional contracts</summary>
+      {market&&!offer&&<p className="rc-energy-notice">This saved company has no regional supplier for {unitLabel(unit)}.</p>}
+      {f&&offer&&selectedSupplier&&<section className="rc-energy-box rc-regional-live" aria-label="Regional contracts">
+       <h3>REGIONAL CONTRACTS</h3>
        <p>Lock a landed price, then draw into inventory after the logistics lead time. No stock or payment is recorded until a draw.</p>
-       <label>Supply region<select value={selectedSupplier.supplierId} onChange={e=>setSupplier(e.currentTarget.value)}>
+       <label>Supply region<select value={selectedSupplier.supplierId} disabled={busy} onChange={e=>{setSupplier(e.currentTarget.value);setPreview(undefined);}}>
         {supplierRows.map(s=><option key={s.supplierId} value={s.supplierId}>{labelSupplier(s.supplierId)}</option>)}
        </select></label>
        <dl className="rc-energy-split">
@@ -207,18 +208,24 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
         <Pair label="Logistics lead">{displayTime(selectedSupplier.leadTimeS)} simulation time</Pair>
         <Pair label="Available this period">{amount(offer.availableThisTick,unit)}</Pair>
        </dl>
-       <button type="button" disabled={busy||blocked||picked===null||picked<=0n||prepaidDuration<=selectedSupplier.leadTimeS}
-        onClick={()=>{if(picked!==null)check({type:'contract',supplierId:selectedSupplier.supplierId,unit,quantity:String(picked),expiresAtSimS:f.simTimeS+prepaidDuration-60},'Lock regional price for '+amount(picked,unit));}}>REVIEW REGIONAL CONTRACT</button>
+       {BigInt(offer.availableThisTick)===0n&&<p role="status">No dispatchable supply in this market period. Existing prices stay locked.</p>}
+       <label>Regional contract quantity ({unitLabel(unit)})<input inputMode="decimal" value={contractQty} disabled={busy} onChange={e=>{setContractQty(e.currentTarget.value);setPreview(undefined);}}/></label>
+       <button type="button" disabled={busy||blocked||contractAmount===null||contractAmount<=0n||prepaidDuration<=selectedSupplier.leadTimeS+60}
+        onClick={()=>{if(contractAmount!==null)check({type:'contract',supplierId:selectedSupplier.supplierId,unit,quantity:String(contractAmount),expiresAtSimS:f.simTimeS+prepaidDuration-60},'Lock regional price for '+amount(contractAmount,unit));}}>REVIEW REGIONAL CONTRACT</button>
        {regionalContracts.map(c=>{
         const max=BigInt(c.drawableQuantity)<free?BigInt(c.drawableQuantity):free;
+        const draw=parseEnergyAmount(drawDrafts[c.id]??'');
         return <div key={c.id} className="rc-energy-notice">
          <p>{labelSupplier(c.supplierId!)} · {amount(c.remainingQuantity,unit)} remaining · {
           c.readyAtSimS!==undefined&&c.readyAtSimS>f.simTimeS?'Available in '+displayTime(c.readyAtSimS-f.simTimeS)+' sim time':amount(c.drawableQuantity,unit)+' drawable'}</p>
-         <button type="button" disabled={busy||blocked||max<=0n}
-          onClick={()=>check({type:'purchase',unit,contractId:c.id,quantity:String(max)},'Draw '+amount(max,unit)+' from '+labelSupplier(c.supplierId!))}>REVIEW CONTRACT DRAW</button>
+         <p>Locked price for full contract: {money(c.totalPriceMinor)} · Available to draw into storage now: {amount(max,unit)}</p>
+         <label>Draw quantity from {labelSupplier(c.supplierId!)} ({unitLabel(unit)})<input inputMode="decimal" value={drawDrafts[c.id]??''}
+          disabled={busy||max<=0n} onChange={e=>{const value=e.currentTarget.value;setDrawDrafts(old=>({...old,[c.id]:value}));setPreview(undefined);}}/></label>
+         <button type="button" disabled={busy||blocked||draw===null||draw<=0n||draw>max}
+          onClick={()=>{if(draw!==null)check({type:'purchase',unit,contractId:c.id,quantity:String(draw)},'Draw '+amount(draw,unit)+' from '+labelSupplier(c.supplierId!));}}>REVIEW CONTRACT DRAW</button>
         </div>;
        })}
-      </details>}
+      </section>}
       {stock&&price&&market&&f&&<>
         <section className="rc-energy-card" aria-label="Energy capacity">
           <OverlayBand>{unit==='mL'?'FUEL CAPACITY':'KWH CAPACITY'}</OverlayBand>
@@ -233,7 +240,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
              <div className="rc-energy-gauge-actual" aria-hidden="true"/>
              <span>{unit==='mL'?<Fuel/>:<Zap/>}</span>
             </div>
-            <dl><Pair label="Remaining capacity"><AmountLabel value={free} unit={unit}/></Pair><Pair label="Current holding"><AmountLabel value={stock.onHand} unit={unit}/></Pair><Pair label="After purchase (preview)">{fill.selection>0n?<AmountLabel value={fill.total} unit={unit}/>:<span className="rc-energy-amount">—</span>}</Pair></dl>
+            <dl><Pair label="Remaining capacity"><AmountLabel value={free} unit={unit}/></Pair><Pair label="Current holding"><AmountLabel value={stock.onHand} unit={unit}/></Pair><Pair label="Held for trips"><AmountLabel value={stock.reserved} unit={unit}/></Pair><Pair label="After purchase (preview)">{fill.selection>0n?<AmountLabel value={fill.total} unit={unit}/>:<span className="rc-energy-amount">—</span>}</Pair></dl>
           </div>
         </section>
         <section className="rc-energy-card" aria-label="Energy purchase">

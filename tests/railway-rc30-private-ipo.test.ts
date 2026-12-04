@@ -1,3 +1,6 @@
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {ShareActivity} from '../src/ui/railway/FinanceVisibility';
 import {privateOperatingMultiplier} from '../src/rail/economy/private-market-valuation';
 import {expect,it} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
@@ -94,7 +97,13 @@ it('rejects mutated game policy and issues only after actual qualifying commerci
   expect(BigInt(no.accounting.equityMinor)-BigInt(afterPay.accounting.equityMinor)).toBe(1001n);
   expect(afterPay.accounting.accountingProfitMinor).toBe(no.accounting.accountingProfitMinor);
   expect(afterPay.dividendEligibility?.capMinor).toBe('0');
-  expect((await (await runtime.open(JSON.parse(JSON.stringify(paid.snapshot)))).inspectFinance()).equity?.dividends).toEqual([receipt]);
+  const reopenedEquity=(await (await runtime.open(JSON.parse(JSON.stringify(paid.snapshot)))).inspectFinance()).equity!;
+  expect(reopenedEquity.dividends).toEqual([receipt]);
+  const activity=renderToStaticMarkup(createElement(ShareActivity,{equity:reopenedEquity}));
+  expect(activity).toContain('IPO issue');
+  expect(activity).toContain('NPC transfer');
+  expect(activity).toContain('Dividend paid');
+  expect(activity).toContain('₹10.01');
 
  }finally{s.session.close();}
 },30000);

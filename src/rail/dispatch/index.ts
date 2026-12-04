@@ -2309,7 +2309,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const postings=closure?(journalByCmd.get(closure.accountingCommandId)??[]):[];
         const contribution=closure?projectTripContribution({base:postings,incentives:incentivesByTrip.get(r.tripId)??[],
           quotedCostMinor:r.quote.quote.expectedCostMinor,quotedSalesMinor:r.quote.quote.expectedRevenueMinor}):null;
-        return {receipt:r,closure,revenue,energy,postings,contribution,wagons,...(commodityBanks?{commodityBanks}:{})};
+        const feederSettlement=closure&&s.feederStorage?findFeederSettlement(s.feederStorage,r.tripId):undefined;
+        return {receipt:r,closure,revenue,energy,postings,contribution,wagons,...(commodityBanks?{commodityBanks}:{}),...(feederSettlement?{feederSettlement}:{})};
       });
       const routesWithLiveFares=s.routes?inspectLicensedRoutes(s.routes):null;
       return freeze({companyId:cfg.governance.companyId,simTimeS:current.simTimeS,stateRevision:s.revision,licensedRoutes:routesWithLiveFares,maxBulk:cfg.maxBulk,maxQuotes:cfg.maxQuotes,rows,templates,passengerDemand,yards,trips,models:catalog.snapshot().entries,catalogIdentity:{catalogId:catalog.snapshot().id,catalogRevision:catalog.snapshot().revision,catalogSha256:catalog.sha256},quotes:[...issued.values()],governance,fleetProgress:configuredFleetProgress(governance),liquidity:accounting.liquidityView,inventory:energyView.inventory,capexIndexByYard:life?.actualSettlement?.capexIndex===PRIVATE_CAPEX_INDEX?Object.fromEntries(yards.map(y=>[y.id,regionalCapitalIndex(y.base.stationId,current.simTimeS)])):null,commerce,allowDynamicFares,futureReservationMaxS:futureReservationMaxS??null,commercialSeries:s.commercialSeries??[],industry:industry?inspectIndustry(s.industry!,industry,current.simTimeS):null});

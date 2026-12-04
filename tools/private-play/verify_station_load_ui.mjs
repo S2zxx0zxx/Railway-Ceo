@@ -1,12 +1,14 @@
 import assert from 'node:assert/strict';
-import {readFile,realpath,mkdtemp,rm} from 'node:fs/promises';
+import {readFile,realpath,mkdtemp,rm,mkdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {resolve,extname,sep} from 'node:path';
 import {createServer} from 'node:http';
 import {setTimeout as delay} from 'node:timers/promises';
 import {chromium} from 'playwright';
 
-assert.equal(process.argv.length,3,'Usage: verify_station_load_ui.mjs <sealed private bundle>');
+assert.ok([3,4].includes(process.argv.length),'Usage: verify_station_load_ui.mjs <sealed private bundle> [screenshots]');
+const screenshots=process.argv[3]?resolve(process.argv[3]):null;
+if(screenshots)await mkdir(screenshots,{recursive:true});
 const candidate=await realpath(process.argv[2]);
 const build=JSON.parse(await readFile(resolve(candidate,'build-id.json'),'utf8'));
 const profile=await mkdtemp(resolve(tmpdir(),'rcep0-playwright-'));
@@ -104,6 +106,19 @@ try{
  assert.ok(trip.payloadKg>0);
  assert.deepEqual(trip.payloadSlotsKg,[trip.payloadKg,0]);
  await byLeg.getByText(new RegExp(trip.payloadKg.toLocaleString('en-IN')+' kg')).waitFor();
+ if(screenshots){
+  await p.screenshot({path:resolve(screenshots,'14-paid-departure-booked-payload.png')});
+  await summary.getByRole('button',{name:'Close departure summary',exact:true}).click();
+  await game(p).getByRole('button',{name:/Open .+ train details/i}).click();
+  const operations=game(p).getByRole('region',{name:'Train operations',exact:true});
+  await operations.getByText('Current speed',{exact:true}).waitFor();
+  await operations.getByText('Expected ETA (sim)',{exact:true}).waitFor();
+  await operations.getByText('Diesel held',{exact:true}).waitFor();
+  await operations.scrollIntoViewIfNeeded();
+  await p.screenshot({path:resolve(screenshots,'15-live-speed-distance-eta-load.png')});
+  await operations.getByRole('button',{name:'OPEN TRIP RECEIPT',exact:true}).click();
+  await game(p).getByRole('region',{name:'Booked payload by leg',exact:true}).getByText('Empty',{exact:true}).waitFor();
+ }
  await context.close();context=null;
  p=await persistent();await game(p).waitFor();
  const after=await until(p,x=>x.receipts.length===1);

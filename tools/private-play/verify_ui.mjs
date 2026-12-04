@@ -422,23 +422,18 @@ try {
     await page.screenshot({path:`${outDir}/17_servicing.png`});
     await service.getByRole('button',{name:'MODIFICATIONS',exact:true}).tap();
     await service.getByText('Speed',{exact:true}).waitFor();
-    assert.equal(await service.getByRole('button',{name:'START MODIFICATION'}).isEnabled(),false);
+    await service.getByText(/Wear liner:|No refit is available/).waitFor();
     await page.screenshot({path:`${outDir}/17_modifications.png`});
     await service.getByRole('button',{name:'Close service'}).tap();
   }
   if(cli['gameplay-panels']){
     await game.getByRole('button',{name:'FINANCE',exact:true}).tap();
-    const marketing=page.getByRole('dialog',{name:'MARKETING'});
-    await marketing.getByText('General reputation campaign',{exact:true}).tap();
-    await marketing.locator('details[open]').getByText(/Starting a campaign is not enabled/).waitFor();
-    await page.screenshot({path:`${outDir}/15_marketing.png`});
-    await marketing.getByRole('button',{name:'Stock Exchange',exact:true}).tap();
-    const stock=page.getByRole('dialog',{name:'STOCK EXCHANGE'});
-    await stock.getByText('SCREEN PREVIEW · NO TRANSACTIONS',{exact:true}).waitFor();
-    await stock.getByRole('button',{name:'Finance',exact:true}).tap();
-    const finance=page.getByRole('dialog',{name:'FINANCE'});
-    await finance.getByText('Available cash',{exact:true}).waitFor();
-    await finance.getByRole('button',{name:'Close finance'}).tap();
+    await page.getByRole('heading',{name:'Company & finance',exact:true}).waitFor();
+    const tabs=page.getByRole('navigation',{name:'Financial sections'});
+    await tabs.getByRole('button',{name:'Bank',exact:true}).tap();
+    await page.getByRole('heading',{name:'Banking & liabilities',exact:true}).waitFor();
+    await page.screenshot({path:`${outDir}/15_bank_live.png`});
+    await page.getByRole('button',{name:'Back',exact:true}).tap();
   }
   await page.screenshot({path:`${outDir}/03_map_running_390.png`});
   if(!routeOnly){

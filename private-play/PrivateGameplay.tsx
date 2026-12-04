@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
-import {Fuel, Zap, Mail, Settings, Building2, ListChecks, Award, Warehouse, Landmark, Wrench, List, Shuffle} from 'lucide-react';
+import {Fuel, Zap, Mail, Settings, Building2, ListChecks, Award, Warehouse, Landmark, Wrench, List, Shuffle, CalendarClock} from 'lucide-react';
 import type {GuestSession} from '../src/rail/guest';
 import {bindRailwayLifecycle} from '../src/rail/offline/lifecycle';
 import {boundedResearchGraph,projectMapTrain,type Management} from '../src/rail/map/projection';
@@ -14,24 +14,26 @@ import {RouteTicketReview,DepartureReceiptPanel,type RouteTicketDraft} from './R
 import {GeographicBackdrop,type GeographicStatus} from './GeographicBackdrop';
 import {VerifiedTrainTween} from './VerifiedTrainTween';
 import {EnergyMarketPanel} from './EnergyMarketPanel';
-import {FinancePreview,SettingsOverlay} from './GameplayMenus';
+import {SettingsOverlay} from './GameplayMenus';
+import type {CompanyRulesControls} from './company-build-rules';
+import {SchedulingPanel} from './SchedulingPanel';
 import {MapControls} from './MapControls';
 import {fitBounds,frameIndia,panCamera,zoomAround} from './camera-model.mjs';
 import './gameplay.css';
 
 type Data=Awaited<ReturnType<GuestSession['store']['management']>>;
 type View=Data['view'];type Template=Management['templates'][number];
-type Sub='checklist'|'shop'|'company'|'yard'|'energy'|'finance'|'service';
+type Sub='checklist'|'shop'|'company'|'yard'|'energy'|'finance'|'service'|'schedule';
 type Command={requestId:string;kind:string;input:unknown};
 type Prepared={command:Command;cursor:{revision:number;tag:string};fee:string};
 const cursor=(v:View)=>({revision:v.revision,tag:v.tag});
 const key=()=> 'ui05:'+crypto.randomUUID();
 const cash=(v:string)=>{const n=BigInt(v),abs=n<0n?-n:n;return (n<0n?'-':'')+'₹'+(abs/100n).toLocaleString('en-IN')+'.'+String(abs%100n).padStart(2,'0');};
 const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
-const NAV=[['checklist','CHECKLIST',ListChecks],['shop','SHOP',Award],['company','COMPANY',Building2],['yard','YARD',Warehouse],['energy','FUEL/SPOT',Fuel],['finance','FINANCE',Landmark],['service','SERVICE',Wrench]] as const;
+const NAV=[['checklist','CHECKLIST',ListChecks],['shop','SHOP',Award],['company','COMPANY',Building2],['yard','YARD',Warehouse],['energy','FUEL/SPOT',Fuel],['finance','FINANCE',Landmark],['service','SERVICE',Wrench],['schedule','TIMETABLE',CalendarClock]] as const;
 const displayTrain=(id:string)=>id.replace(/^trn-0*/,'TRAIN-');
 
-export function PrivateGameplay({session,companyName,baseStationId,onReady,onError,onRecovery,onLogout}:{session:GuestSession;companyName:string;baseStationId?:string;onReady:()=>void;onError:(e:unknown)=>void;onRecovery:(required:boolean)=>void;onLogout:()=>void}){
+export function PrivateGameplay({session,companyName,baseStationId,onReady,onError,onRecovery,onLogout,companyRules}:{session:GuestSession;companyName:string;baseStationId?:string;onReady:()=>void;onError:(e:unknown)=>void;onRecovery:(required:boolean)=>void;onLogout:()=>void;companyRules?:CompanyRulesControls}){
  const [data,setData]=useState<Data>(),[points,setPoints]=useState<number|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[drawer,setDrawer]=useState<TrainBucket|null>(null),[selected,setSelected]=useState(''),[sub,setSub]=useState<Sub|null>(null);
  const [starterSeen,setStarterSeen]=useState(false);
  const [showTrainDetail,setShowTrainDetail]=useState(false);
@@ -85,7 +87,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    return()=>cancelAnimationFrame(frame);
  },[data,source,graph,onReady,onError]);
  useEffect(()=>{let disposed=false,stop:(()=>Promise<void>)|undefined;void bindRailwayLifecycle(session.runner,{closeRunnerOnDispose:false,foregroundHeartbeatMs:5000,onProgress:v=>{if(disposed)return;if(v.recoveryRequired){onRecovery(true);return;}
-   if(activePanel.current==='company'||activePanel.current==='shop'||activePanel.current==='yard'){setPanelRevision(v.revision);return;}
+   if(activePanel.current==='company'||activePanel.current==='finance'||activePanel.current==='shop'||activePanel.current==='yard'){setPanelRevision(v.revision);return;}
    void load().catch(e=>{if(!disposed)setError(errorText(e));});
  },onError:e=>{if(!disposed)setError(errorText(e));}}).then(b=>{if(disposed)void b.dispose();else{stop=b.dispose;wake.current=b.wake;}}).catch(e=>setError(errorText(e)));return()=>{disposed=true;wake.current=()=>{};void stop?.();};},[session]);
  useEffect(()=>{if(!plane.current)return;const el=plane.current;const measure=()=>{const viewport={w:el.clientWidth||390,h:el.clientHeight||844};setSize(viewport);if(indiaFramed.current)setCamera(frameIndia(viewport));};const observer=new ResizeObserver(measure);observer.observe(el);measure();return()=>observer.disconnect();},[sub,!!data]);
@@ -213,7 +215,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
  </main>;
  if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
- if(sub==='company')return <RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection="company"/>;
+ if(sub==='company'||sub==='finance')return <RailwayFinanceScreen key={sub} store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='company'?'company':'summary'}/>;
  return <main className="rc-game" data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
  <div className="rc-map-plane" ref={plane}><svg role="img" aria-label={geography==='ready'?'Geographic map with configured railway corridors':'Provisional railway corridor diagram'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
  onPointerDown={e=>{if(e.button!==0&&e.pointerType==='mouse')return;if(!pointers.current.size){drag.current=false;stopZoom();}pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}}
@@ -254,7 +256,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    onCreateRoute={canAct&&(passenger.length>0||freight.length>0)?startPicker:undefined}
    onPark={canAct&&parkYard&&row&&!row.yardId&&['IDLE','ASSIGNED'].includes(row.state)?()=>changeParking('park'):undefined}
    onUnpark={canAct&&row?.state==='PARKED'&&row.maintenance.availability==='AVAILABLE'?()=>changeParking('unpark'):undefined}
-   tutorial={tutorial==='create'}/>}
+   onOpenTripReceipt={setReceiptId} catchupPending={data.view.catchupPending} tutorial={tutorial==='create'}/>}
  {tutorial==='create'&&drawer&&!showTrainDetail&&(passenger.length>0||freight.length>0)&&!picking&&<div className="rc-coach">Click to create new route</div>}
  {drawer&&showTrainDetail&&row&&m&&canAct&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
   <div className="rc-game-error rc-industry-return" key={t.id}><button type="button" onClick={()=>{setPicking(true);closeDrawer();choose(t);}}>REVIEW EMPTY RETURN TO {t.stations.at(-1)?.name}</button></div>)}
@@ -282,8 +284,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  {sub==='service'&&m&&<ServicePanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} management={m} onRefresh={load} onClose={closeSub}
    blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}
  {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={closeSub} initialUnit={energyUnit} revision={data.view.revision}/>}
- {sub==='finance'&&m&&<FinancePreview store={session.store} revision={data.view.revision} onClose={closeSub}/>}
- {settings&&<SettingsOverlay batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
+ {sub==='schedule'&&m&&<SchedulingPanel store={session.store} management={m} onClose={closeSub} onRefresh={load} runSerialized={runAction} localClock={session.runner.canRefreshReview} blocked={!canAct} onOpenTrip={tripId=>{setSub(null);setReceiptId(tripId);}}/>}
+ {settings&&<SettingsOverlay companyRules={companyRules} batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
  {data?.view.catchupPending&&<div className="rc-game-error">Offline catch-up pending. <button onClick={()=>wake.current()}>Continue</button></div>}
  {error&&<div className="rc-game-error" role="alert"><button aria-label="Dismiss error" onClick={()=>setError('')}>×</button>{error}</div>}
  </main>;
