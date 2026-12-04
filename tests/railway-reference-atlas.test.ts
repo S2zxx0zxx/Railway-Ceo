@@ -1,4 +1,5 @@
 import {createElement} from 'react';
+import {matchAtlasDispatch} from '../private-play/atlas-dispatch';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AtlasBackdrop,AtlasTrackLegend} from '../private-play/ReferenceAtlas';
 import {createHash} from 'node:crypto';
@@ -165,5 +166,32 @@ describe('bundled public orientation layers',()=>{
    expect(overview.every(line=>line.length>=2&&line.every(p=>p.length===2&&p.every(Number.isFinite)))).toBe(true);
    expect(()=>decodeReferenceGraph(overview)).toThrow();
    expect(()=>decodeOverviewTracks(['~'])).toThrow();
+ });
+});
+
+describe('atlas and runtime dispatch handoff',()=>{
+ const selected={id:'live-service',stations:[{id:'from'},{id:'to'}],route:{edgeIds:['curve','branch']}};
+ const none={passenger:[],freight:[]};
+ const identity={regionId,graphSha256:'f'.repeat(64)};
+ const check=(
+  passenger:typeof selected[],freight:typeof selected[]=[],runtime=identity,from='from',to='to',
+ )=>matchAtlasDispatch(identity,runtime,from,to,findAtlasRoute(build(),from,to),{passenger,freight});
+ it('returns the exact eligible runtime service and cannot grant a new one',()=>{
+   expect(check([selected])).toEqual({kind:'passenger',template:selected});
+   expect(check([], [selected])).toEqual({kind:'freight',template:selected});
+   expect(check([])).toBeNull();
+   expect(matchAtlasDispatch(null,identity,'from','to',findAtlasRoute(build(),'from','to'),none)).toBeNull();
+ });
+ it('fails closed for differing graph hashes, regions, station directions and edge order',()=>{
+   expect(check([selected],[],{...identity,graphSha256:'e'.repeat(64)})).toBeNull();
+   expect(check([selected],[],{...identity,regionId:'other'})).toBeNull();
+   expect(check([selected],[],identity,'to','from')).toBeNull();
+   expect(check([{...selected,route:{edgeIds:['branch','curve']}}])).toBeNull();
+   expect(check([{...selected,stations:[{id:'from'},{id:'via'}]}])).toBeNull();
+   expect(check([{...selected,route:{edgeIds:['short-denied','branch']}}])).toBeNull();
+ });
+ it('does not choose between services with identical geometry',()=>{
+   expect(check([selected,{...selected,id:'second'}])).toBeNull();
+   expect(check([selected],[{...selected,id:'freight'}])).toBeNull();
  });
 });

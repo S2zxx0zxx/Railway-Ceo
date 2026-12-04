@@ -153,9 +153,9 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
     fontSize={(l.kind==='unit'?10:l.kind==='capital'?11.5:10.5)*unit} strokeWidth={2.5*unit}>{l.name}</text>)}
  </g>;
 }
-export function AtlasSearch({status,gameStations,start,end,route,onClose,onCenter,onPick,onClear}:{
+export function AtlasSearch({status,gameStations,start,end,route,onClose,onCenter,onPick,onClear,onReviewService}:{
  status:Status;gameStations:readonly GraphStation[];start:string;end:string;route:ReferenceRoute|null;onClose:()=>void;
- onCenter:(at:readonly[number,number])=>void;onPick:(s:GraphStation)=>void;onClear:()=>void;
+ onCenter:(at:readonly[number,number])=>void;onPick:(s:GraphStation)=>void;onClear:()=>void;onReviewService?:()=>void;
 }){
  const [query,setQuery]=useState('');
  const [mode,setMode]=useState<'all'|'stations'|'places'>('all');
@@ -182,7 +182,8 @@ export function AtlasSearch({status,gameStations,start,end,route,onClose,onCente
    {route?.kind==='route'&&<strong>{route.edges.length?new Intl.NumberFormat('en-IN',{maximumFractionDigits:1}).format(route.distanceM/1000)+' km on mapped tracks':'Both stations share the same graph node.'}</strong>}
    {route?.kind==='disconnected'&&<strong>No verified connection between these stations.</strong>}
    {route?.kind==='budget'&&<strong>Connection check exceeded the map search limit.</strong>}
-   <div className="rc-atlas-preview-actions"><button type="button" onClick={onClose}>View on map</button><button type="button" onClick={onClear}>Clear route</button></div>
+   {route?.kind==='route'&&route.edges.length>0&&!onReviewService&&<small>Map preview only. No matching service is available for the selected train.</small>}
+   <div className="rc-atlas-preview-actions">{onReviewService&&<button type="button" onClick={onReviewService}>Review dispatch</button>}<button type="button" onClick={onClose}>View on map</button><button type="button" onClick={onClear}>Clear route</button></div>
   </div>}
   <div className="rc-atlas-results">
    {mode!=='places'&&stations.map(s=><button key={s.id} type="button" onClick={()=>onPick(s)}><MapPin size={15}/><span>{s.name}<small>{atlas?'Reference railway station':'Configured game station'}</small></span></button>)}
