@@ -345,16 +345,15 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  {tutorial==='create'&&drawer&&!showTrainDetail&&(passenger.length>0||freight.length>0)&&!picking&&<div className="rc-coach">Click to create new route</div>}
  {drawer&&showTrainDetail&&row&&m&&canAct&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
   <div className="rc-game-error rc-industry-return" key={t.id}><button type="button" onClick={()=>{setPicking(true);closeDrawer();choose(t);}}>REVIEW EMPTY RETURN TO {t.stations.at(-1)?.name}</button></div>)}
- {picking&&!chosen&&<section className="rc-panel rc-destination-panel" aria-label="Route selection"><h2>Select a destination on the map or suggest a route</h2>
-  <div className="rc-mode" aria-label="Available service modes">
+ {picking&&!chosen&&<section className="rc-panel rc-destination-panel" aria-label="Route selection"><h2>{activeVariants?activeVariants[0]!.template.stations.at(-1)?.name+': choose a service':'Select a destination on the map or suggest a route'}</h2>
+  {!activeVariants&&<><div className="rc-mode" aria-label="Available service modes">
    {passenger.length>0&&<button type="button" aria-pressed={serviceKind==='passenger'} onClick={()=>switchService('passenger')}>PAX</button>}
    {freight.length>0&&<button type="button" aria-pressed={serviceKind==='freight'} onClick={()=>switchService('freight')}>FREIGHT</button>}
   </div>
   <p>{choices.size} verified service destinations{listedChoices.length>choices.size?' · '+listedChoices.length+' service variants':''} · {row&&'rangeM' in row.model.model?(row.model.model.rangeM/1000)+' km train range':'No powered unit range'}</p>
   <div className="rc-panel-actions"><button className="rc-cancel" disabled={busy} onClick={cancelPicker}>CANCEL</button>
-   <button disabled={!canAct||!candidates.length} onClick={()=>pickDestination(candidates[0]!)}><Shuffle size={15}/> SUGGEST ROUTE</button></div>
+   <button disabled={!canAct||!candidates.length} onClick={()=>pickDestination(candidates[0]!)}><Shuffle size={15}/> SUGGEST ROUTE</button></div></>}
   {activeVariants?<div aria-label="Services to selected destination" role="region">
-   <h3>{activeVariants[0]!.template.stations.at(-1)?.name}: choose a service</h3>
    <div className="rc-destination-list">{activeVariants.map(({template,label,detail})=><button key={template.id} data-route-template={template.id} type="button" disabled={!canAct} onClick={()=>choose(template)}>{label}{detail&&<small>{detail}</small>}</button>)}</div>
    <button type="button" disabled={busy} onClick={()=>{setVariantStation('');fit(candidates);}}>Show all destinations</button>
   </div>:<details><summary>Choose a destination by name</summary><div className="rc-destination-list">
