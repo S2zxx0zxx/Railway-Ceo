@@ -5,12 +5,14 @@ Reviewed [demo tree](https://github.com/geohacker/railways/tree/ea1a51a2e19608b0
 | Upstream | Railway CEO use |
 | --- | --- |
 | `README.md` | Provenance only; supplies the separate DataMeet link. |
-| `index.html` | Not reused. Existing local search interface, no jQuery/CORS proxy. |
-| `reachability.html` | Idea adapted as an offline historical station-code comparison, computed from train ID membership. Does not assert direction, valid operating service, physical track, or allow dispatch. |
-| `longest.html` | The ordered geometry/animated marker pattern corresponds to existing runtime-verified movement rendering. Search now eases to an identified on-map station and honors reduced motion; active map inputs cancel it. No old timing or rail geometry replayed. |
+| `index.html` | Not reused. Existing local map and route picker; no jQuery/CORS proxy. |
+| `reachability.html` | Useful as offline historical station-code comparison, computed from train ID membership; not exposed to players. Does not assert direction, valid operating service, physical track, or allow dispatch. |
+| `longest.html` | The ordered geometry/animated marker pattern corresponds to existing runtime-verified movement rendering. Live trains are animated by the game runtime, and map zoom honors reduced motion. No old timing or rail geometry replayed. |
 | `station_time.js` | Single precomputed journey, not an authoritative graph or clock. Not imported. |
 | `zones.html` | Play/Stop and one-zone-at-a-time display reviewed. Zone geometry and current classification are not available from that source checkout. No imitation or 17 fake corridors; a zone tour needs source-backed region assignments. |
-| DataMeet `schedules.json` | Pinned SHA-256, compiled to a lazy-loaded non-geographic archive. Search by name/code, count distinct historical services, compare stations using exact historical train IDs. |
+| DataMeet `schedules.json` | Pinned SHA-256, available via standalone offline QA generator. No asset or search panel included in the game. |
 | DataMeet `stations.json`, `trains.json` | Reference inputs only, no geocoding, physical path, topology, fares, or current operation imported. |
 
 The search archive does not affect the simulation, saves, topology, bookings, or current service catalogue. Only three explicitly matched pilot codes can center on a station already installed in the game. A playable real network still needs independently accepted source tracks, confirmed station anchors, direction and connection QA, and device verification.
+
+Owner follow-up: live map navigation is train selection, Route/Suggest Route, then a destination dot. Removed the historical search UI and archive payload, including archive-to-map jumps and the scale overlay. Keep historic schedule tooling for offline source validation only.

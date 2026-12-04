@@ -1,5 +1,5 @@
 import {useEffect,useId,useRef,useState} from 'react';
-import {Globe2,Layers,Lightbulb,Lock,MapPin,MapPinned,Search,TrainFront,Waypoints,X,ZoomIn,ZoomOut} from 'lucide-react';
+import {Globe2,Layers,Lightbulb,Lock,MapPin,MapPinned,TrainFront,Waypoints,X,ZoomIn,ZoomOut} from 'lucide-react';
 import {MAX_ZOOM,MIN_ZOOM} from './camera-model.mjs';
 import './map-controls.css';
 
@@ -15,12 +15,11 @@ type Props={
  onToggleTrains?:()=>void;
  citiesVisible?:boolean; onToggleCities?:()=>void;
  adminVisible?:boolean; adminLayerLabel?:string; onToggleAdmin?:()=>void;
- onSearch?:()=>void;
 };
 
 export function MapControls({
  zoom,onZoom,onFrameIndia,tracksVisible,onToggleTracks,labelsVisible,onToggleLabels,trainsVisible,onToggleTrains,
- citiesVisible,onToggleCities,adminVisible,adminLayerLabel,onToggleAdmin,onSearch,
+ citiesVisible,onToggleCities,adminVisible,adminLayerLabel,onToggleAdmin,
 }:Props){
  const [popover,setPopover]=useState<'layers'|'hints'|null>(null);
  const layersId=useId();
@@ -79,7 +78,6 @@ export function MapControls({
    <div><button type="button" ref={layersButton} aria-label="Map layers" aria-controls={popover==='layers'?layersId:undefined} aria-expanded={popover==='layers'} onClick={()=>setPopover(old=>old==='layers'?null:'layers')}><Layers aria-hidden="true"/></button></div>
    <div><button type="button" aria-label="Zoom in" disabled={zoom>=MAX_ZOOM} onClick={()=>onZoom(1.35)}><ZoomIn aria-hidden="true"/></button><button type="button" aria-label="Zoom out" disabled={zoom<=MIN_ZOOM} onClick={()=>onZoom(1/1.35)}><ZoomOut aria-hidden="true"/></button></div>
    <div><button type="button" aria-label="Fit India" onClick={()=>{close();onFrameIndia();}}><Globe2 aria-hidden="true"/></button><button type="button" ref={hintsButton} aria-label="Map help" aria-controls={popover==='hints'?hintsId:undefined} aria-expanded={popover==='hints'} onClick={()=>setPopover(old=>old==='hints'?null:'hints')}><Lightbulb aria-hidden="true"/></button></div>
-   {onSearch&&<div><button type="button" aria-label="Find on map" onClick={()=>{close();onSearch();}}><Search aria-hidden="true"/></button></div>}
   </div>
  </div>;
 }

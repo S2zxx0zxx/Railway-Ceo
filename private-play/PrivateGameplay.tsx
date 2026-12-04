@@ -16,10 +16,7 @@ import {VerifiedTrainTween} from './VerifiedTrainTween';
 import {EnergyMarketPanel} from './EnergyMarketPanel';
 import {FinancePreview,SettingsOverlay} from './GameplayMenus';
 import {MapControls} from './MapControls';
-import {AtlasBackdrop,AtlasScale,AtlasSearch,AtlasTrackLegend,findAtlasRoute,useReferenceAtlas} from './ReferenceAtlas';
-import {atlasProject} from '../src/rail/map/reference-atlas';
-import {matchAtlasDispatch} from './atlas-dispatch';
-import type {GraphStation} from '../src/rail/graph';
+import {AtlasBackdrop,AtlasTrackLegend,useReferenceAtlas} from './ReferenceAtlas';
 import {fitBounds,frameIndia,panCamera,zoomAround} from './camera-model.mjs';
 import './gameplay.css';
 
@@ -49,10 +46,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  const [energyUnit,setEnergyUnit]=useState<'mL'|'Wh'>('mL');
  const [showTrains,setShowTrains]=useState(true);
  const mapStatus=useReferenceAtlas(),atlas=mapStatus.kind==='ready'?mapStatus.atlas:null;
- const [showCities,setShowCities]=useState(false),[showAdmin,setShowAdmin]=useState(true),[mapSearch,setMapSearch]=useState(false);
- const [atlasStart,setAtlasStart]=useState(''),[atlasEnd,setAtlasEnd]=useState('');
- const selectedAtlasStations=useMemo(()=>[atlasStart,atlasEnd].filter(Boolean),[atlasStart,atlasEnd]);
- const atlasRoute=useMemo(()=>atlas&&atlasStart&&atlasEnd?findAtlasRoute(atlas.graph,atlasStart,atlasEnd):null,[atlas,atlasStart,atlasEnd]);
+ const [showCities,setShowCities]=useState(false),[showAdmin,setShowAdmin]=useState(true);
  const [battery,setBattery]=useState(()=>{try{return localStorage.getItem('rc-map-battery')==='on';}catch{return false;}});
  const setBatterySaver=(value:boolean)=>{setBattery(value);try{localStorage.setItem('rc-map-battery',value?'on':'off');}catch{/* keep in session */}};
  const indiaFramed=useRef(false),zoomAnimation=useRef(0);
@@ -81,8 +75,6 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  const activeVariants=variants.length>1?variants:null;
  const registered=m?.licensedRoutes?.routes.find(r=>r.routeId===chosen?.route.id);
  const offer=m?.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.expiresAtSimS>m.simTimeS);
- const atlasDispatch=useMemo(()=>matchAtlasDispatch(atlas?.graph??null,source?.graph??null,atlasStart,atlasEnd,
-   atlasRoute,{passenger,freight}),[atlas,source,atlasStart,atlasEnd,atlasRoute,passenger,freight]);
  const bucketFor=(train:Management['rows'][number])=>fleetBucket(train);
  const receipt=m?.trips.find(t=>t.receipt.tripId===receiptId);
  const tutorial=m?tutorialStep(m.trips):null;
@@ -107,7 +99,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  const runAction=<T,>(fn:()=>Promise<T>)=>session.runner.runExclusive(fn,{synchronizeClock:true});
  const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await runAction(fn);}catch(e){setError(errorText(e)+' — saved state refreshed before any retry.');try{await load();}catch{}}finally{lock.current=false;setBusy(false);}};
  const cancel=()=>{if(busy)return;setPicking(false);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');};
- const selectTrain=(id:string,openDetail=true)=>{if(busy)return;const t=m?.rows.find(x=>x.trainId===id);if(!t)return;setStarterSeen(true);cancel();setFollowDispatchTab(false);setSelected(id);setDrawer(bucketFor(t));setTrainMapSelection(true);setMapSearch(false);setShowTrainDetail(openDetail);frameTrainChoices(t);};
+ const selectTrain=(id:string,openDetail=true)=>{if(busy)return;const t=m?.rows.find(x=>x.trainId===id);if(!t)return;setStarterSeen(true);cancel();setFollowDispatchTab(false);setSelected(id);setDrawer(bucketFor(t));setTrainMapSelection(true);setShowTrainDetail(openDetail);frameTrainChoices(t);};
  const closeDrawer=()=>{setTrainMapSelection(false);setDrawer(null);setFollowDispatchTab(false);setShowTrainDetail(false);};
  const showBucket=(bucket:TrainBucket)=>{setTrainMapSelection(false);setFollowDispatchTab(false);setDrawer(bucket);setShowTrainDetail(false);};
  const zoom=(f:number,anchor={x:size.w/2,y:size.h/2})=>{indiaFramed.current=false;setCamera(c=>zoomAround(c,f,anchor,size));};
@@ -122,33 +114,6 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
   zoomAnimation.current=requestAnimationFrame(animate);
  };
  const fitIndia=()=>{stopZoom();indiaFramed.current=true;setCamera(frameIndia(size));};
- const centerAtlas=(at:readonly[number,number])=>{
-   stopZoom();indiaFramed.current=false;
-   const start=camera,end={x:at[0],y:at[1],zoom:Math.max(camera.zoom,1.25)};
-   if(matchMedia('(prefers-reduced-motion: reduce)').matches){setCamera(end);return;}
-   const begin=performance.now();
-   const advance=(time:number)=>{
-    const f=Math.max(0,Math.min(1,(time-begin)/240)),g=1-(1-f)**3;
-    setCamera(f===1?end:{x:start.x+(end.x-start.x)*g,y:start.y+(end.y-start.y)*g,zoom:start.zoom*(end.zoom/start.zoom)**g});
-    if(f<1)zoomAnimation.current=requestAnimationFrame(advance);
-   };
-   zoomAnimation.current=requestAnimationFrame(advance);
- };
- const pickAtlas=(s:GraphStation)=>{
-   centerAtlas(atlasProject(s.coordinates));
-   if(!atlas){setMapSearch(false);return;}
-   if(!atlasStart||atlasEnd||atlasStart===s.id){setAtlasStart(s.id);setAtlasEnd('');}else setAtlasEnd(s.id);
- };
- const clearAtlas=()=>{setAtlasStart('');setAtlasEnd('');};
- useEffect(()=>{
-   if(!atlasRoute||atlasRoute.kind!=='route'||!atlasRoute.edges.length)return;
-   let minX=Infinity,maxX=-Infinity,minY=Infinity,maxY=-Infinity;
-   for(const edge of atlasRoute.edges)for(const point of edge.geometry){
-     const [x,y]=atlasProject(point);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
-   }
-   stopZoom();indiaFramed.current=false;
-   setCamera(fitBounds({x:minX,y:minY,width:maxX-minX,height:maxY-minY},size,{top:size.h*.26,bottom:92,left:18,right:size.w*.18}));
- },[atlasRoute,size.w,size.h]);
  const fit=(routes:readonly Template[])=>{
   if(!source||!routes.length)return;
   const coords=routes.flatMap(t=>t.route.edgeIds.flatMap(id=>source.graph.edge(id).geometry.map(project)));
@@ -183,10 +148,6 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  };
  const choose=(t:Template)=>{if(busy)return;setTarget(t.id);setPrepared(null);setQuoteId('');fit([t]);};
  const startPicker=()=>{if(!canAct||!row||(!passenger.length&&!freight.length))return;setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(passenger.length?'passenger':'freight');fit(passenger.length?passenger:freight);};
- const reviewAtlasService=()=>{
-   if(!canAct||!atlasDispatch||!row)return;
-   setMapSearch(false);startPicker();setServiceKind(atlasDispatch.kind);choose(atlasDispatch.template);
- };
  const switchService=(kind:ServiceKind)=>{if(busy)return;setServiceKind(kind);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');fit(kind==='freight'?freight:passenger);};
  const backToPicker=()=>{if(busy)return;setTarget('');setPrepared(null);setQuoteId('');fit(candidates);};
  const cancelPicker=()=>{cancel();if(row){selectTrain(row.trainId);setTrainMapSelection(false);}};
@@ -256,7 +217,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
   const updated=next.management.rows.find(t=>t.trainId===train.trainId);
   if(updated){setFollowDispatchTab(false);setDrawer(fleetBucket(updated));}
  });
- const openSub=(s:Sub)=>{if(busy)return;setMapSearch(false);cancel();closeDrawer();setSub(s);};
+ const openSub=(s:Sub)=>{if(busy)return;cancel();closeDrawer();setSub(s);};
  const openEnergy=(unit:'mL'|'Wh')=>{if(busy)return;setEnergyUnit(unit);openSub('energy');};
  const reviewSelected=(id:string)=>{if(!canAct||!m)return;const train=rowsById.get(id),p=serviceDestinations(train,m.templates,'passenger'),f=serviceDestinations(train,m.templates,'freight');if(!p.length&&!f.length)return;setSelected(id);setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(p.length?'passenger':'freight');fit(p.length?p:f);};
  const closeSub=()=>{setSub(null);void load().catch(e=>setError(errorText(e)));void loadPoints();};
@@ -320,7 +281,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  onPointerUp={e=>pointers.current.delete(e.pointerId)} onPointerCancel={e=>pointers.current.delete(e.pointerId)} onLostPointerCapture={e=>pointers.current.delete(e.pointerId)}>
  <GeographicBackdrop bounds={backdropBounds} onStatus={setGeography}/>
  <AtlasBackdrop atlas={atlas} bounds={backdropBounds} zoom={camera.zoom} showCities={showCities} showAdmin={showAdmin}
-   showTracks={showTracks} route={picking?null:atlasRoute} selected={selectedAtlasStations} showPreview={!picking&&!drawer} showStationNames={showLabels&&!picking&&!drawer}/>
+   showTracks={showTracks} route={null} selected={[]} showPreview={false} showStationNames={showLabels&&!picking&&!drawer}/>
  {showTracks&&source?.scope==='PROVISIONAL_CORRIDOR_MAP'&&mapChoices&&graph?.edges.map(e=><path data-configured-link key={e.id} d={line(e.geometry)} stroke="#56626c" opacity=".40" strokeDasharray={`${3*unit} ${3*unit}`} strokeWidth={1.25*unit} fill="none" pointerEvents="none"/>)}
  {showTracks&&displayedRoute.map(t=>{const path=m?.templates.find(x=>x.id===t.receipt.templateId);return path&&source?<g key={t.receipt.tripId} pointerEvents="none">{path.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke={m?.licensedRoutes?.routes.find(r=>r.routeId===path.route.id)?.settings.color??'#9636a3'} strokeWidth={4.5*unit} strokeLinecap="round" fill="none"/>)}</g>:null;})}
  {chosen&&source&&<g>{chosen.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke="#2575d8" strokeWidth={4*unit} fill="none" pointerEvents="none"/>)}</g>}
@@ -328,7 +289,6 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
   onKeyDown={e=>{if(eligible&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickDestination(template);}}} onClick={()=>{if(!drag.current&&eligible)pickDestination(template);}}>
   {eligible&&<circle cx={x} cy={y} r={22*unit} fill="transparent"/>}<circle cx={x} cy={y} r={7.5*unit} fill={chosen?'#2575d8':'white'} stroke={chosen?'white':'#2575d8'} strokeWidth={2.7*unit}/>{stationLabels.has(s.id)&&<text data-destination-label x={drawer?x:x+10*unit} y={y-(drawer?12:6)*unit} textAnchor={drawer?'middle':'start'} fontSize={(drawer?9.5:11)*unit} strokeWidth={3*unit}>{s.name}</text>}</g>;})}
  {(showTrains||starterPrompt?positions:[]).map(t=>{const [x,y]=project(t.coordinates);return <g key={t.trainId} data-testid={'ui05-marker-'+t.trainId} data-x={x} data-y={y} role="button" tabIndex={0} aria-label={displayTrain(t.trainId)} onClick={()=>{if(!drag.current)selectTrain(t.trainId,tutorial!=='create');}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectTrain(t.trainId,tutorial!=='create');}}}>{source&&!battery&&<VerifiedTrainTween graph={source.graph} motion={rowsById.get(t.trainId)?.trip?.motion}/>}<circle cx={x} cy={y} r={22*unit} fill="transparent"/>{starterPrompt===t.trainId&&<path className="rc-starter-arrow" transform={'translate('+x+' '+y+') scale('+unit+')'} d="M0 19 9 29H4V39H-4V29H-9Z" fill="#c62f37" stroke="white" pointerEvents="none"/>}<circle cx={x} cy={y} r={13*unit} fill="white" stroke={t.state==='RUNNING'||t.state==='DWELL'?'#9636a3':'#377c3c'} strokeWidth={3*unit}/><g transform={'translate('+(x-7*unit)+' '+(y-6*unit)+') scale('+unit+')'} fill="#192044"><rect x="0" y="1" width="14" height="9" rx="3"/><circle cx="3" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><rect x="9" y="3" width="3" height="3" fill="white"/></g></g>;})}
- {geography==='ready'&&!picking&&!drawer&&!mapSearch&&<AtlasScale bounds={backdropBounds} zoom={camera.zoom}/>}
  </svg></div>
  <header className="rc-hud"><div className="rc-hud-value"><small>ACCOUNT</small><strong>{m?cash(m.liquidity.availableCashMinor):'—'}</strong></div><div className="rc-hud-value"><small>POINTS</small><strong className="rc-points">{points??'—'}</strong></div><div className="rc-hud-spacer"/>
  <button className="rc-ring" style={{borderColor:'#167bd5',borderRightColor:fuel===null||fuel<75?'#8992ad':'#167bd5',borderBottomColor:fuel===null||fuel<50?'#8992ad':'#167bd5',borderLeftColor:fuel===null||fuel<25?'#8992ad':'#167bd5'}} aria-label={'Fuel inventory '+(fuel===null?'unavailable':fuel+'%')} onClick={()=>openEnergy('mL')}><Fuel/></button>
@@ -337,16 +297,12 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  <div className="rc-company-strip"><Building2 size={16}/><span>{companyName.toUpperCase()}</span><span style={{marginLeft:'auto'}}>{m?.governance.stage??'—'}</span></div>
  <div className="rc-map-note">{geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
  {atlas?<> · SoI boundaries · {source?.scope==='PROVISIONAL_CORRIDOR_MAP'?'Reference tracks only; this company uses configured game links · ':null}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a><br/>{showTracks&&<AtlasTrackLegend graph={atlas.graph}/>}</>:<> · current rail data not installed{showTracks&&camera.zoom<.65&&<><br/>Thin lines: historical rail overview</>}{showTracks&&mapChoices&&<><br/>Dashed: configured game links</>}</>}</div>
- {starterPrompt&&!mapSearch&&<div className="rc-coach rc-first-map-coach" role="status"><strong>Welcome to Railway CEO</strong><span>Tap your starter train on the map to begin.</span></div>}
+ {starterPrompt&&<div className="rc-coach rc-first-map-coach" role="status"><strong>Welcome to Railway CEO</strong><span>Tap your starter train on the map to begin.</span></div>}
  <nav className="rc-side-nav" aria-label="Game navigation">{NAV.map(([id,label,Icon])=><button key={id} className={id==='shop'?'rc-shop':undefined} disabled={busy} onClick={()=>id==='energy'?openEnergy('mL'):openSub(id)}><span className="rc-hex"><Icon/></span><span>{label}</span></button>)}</nav>
  {!drawer&&!picking&&<button className="rc-list-toggle" aria-label="Open train list" onClick={()=>{setStarterSeen(true);showBucket(row?bucketFor(row):'yarded');}}><List/></button>}
  {!drawer&&<MapControls zoom={camera.zoom} onZoom={zoomButton} onFrameIndia={fitIndia} tracksVisible={showTracks} onToggleTracks={()=>setShowTracks(v=>!v)} labelsVisible={showLabels} onToggleLabels={()=>setShowLabels(v=>!v)} trainsVisible={showTrains} onToggleTrains={()=>setShowTrains(v=>!v)}
    citiesVisible={showCities} onToggleCities={()=>setShowCities(v=>!v)}
-   adminVisible={showAdmin} adminLayerLabel={atlas?"States, UTs and capitals":"Capital labels"} onToggleAdmin={()=>setShowAdmin(v=>!v)}
-   onSearch={!picking?()=>setMapSearch(v=>!v):undefined}/>}
- {mapSearch&&!drawer&&!picking&&graph&&<AtlasSearch status={mapStatus} gameStations={graph.stations} route={atlasRoute}
-   start={atlasStart} end={atlasEnd} onCenter={centerAtlas} onPick={pickAtlas}
-   onClose={()=>setMapSearch(false)} onClear={clearAtlas} onReviewService={canAct&&atlasDispatch?reviewAtlasService:undefined}/>}
+   adminVisible={showAdmin} adminLayerLabel={atlas?"States, UTs and capitals":"Capital labels"} onToggleAdmin={()=>setShowAdmin(v=>!v)}/> }
  {drawer&&m&&<FleetTrainDrawer management={m} bucket={drawer} selectedId={selected} detail={showTrainDetail} busy={busy} bucketFor={bucketFor} onBucket={showBucket}
    onSelect={selectTrain} onReviewSelected={reviewSelected} canReviewSelected={train=>canAct&&(serviceDestinations(train,m.templates,'passenger').length>0||serviceDestinations(train,m.templates,'freight').length>0)} onBack={()=>{setShowTrainDetail(false);setTrainMapSelection(false);}} onClose={closeDrawer}
    onCreateRoute={canAct&&(passenger.length>0||freight.length>0)?startPicker:undefined}

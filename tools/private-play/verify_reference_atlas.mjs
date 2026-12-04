@@ -48,7 +48,6 @@ try{
  const inspect=()=>p.evaluate(()=>({
   view:document.querySelector('.rc-map-plane > svg')?.getAttribute('viewBox'),
   overviewSegments:(document.querySelector('[data-atlas-overview-tracks]')?.getAttribute('d')?.match(/M/g)??[]).length,
-  scaleMetres:Number(document.querySelector('[data-atlas-scale-metres]')?.getAttribute('data-atlas-scale-metres')),
   officialBorders:document.querySelectorAll('[data-atlas-admin]').length,
   labels:[...document.querySelectorAll('[data-atlas-label]')].map(x=>x.textContent),
  }));
@@ -63,24 +62,13 @@ try{
  assert.equal(await p.locator('[data-atlas-label=city]').count(),0);await toggle('Cities and towns');
  assert.ok(await p.locator('[data-atlas-label=city]').count()>0);await toggle('Cities and towns');
  await p.getByRole('button',{name:'Close map layers'}).click();
- await p.getByRole('button',{name:'Find on map',exact:true}).click();
- const search=p.getByRole('region',{name:'Find on railway map'});
- const q=search.getByRole('searchbox',{name:'Station, city or state'});
- await q.fill('Howrah');await search.getByRole('button',{name:/Howrah Junction Configured game station/}).waitFor();
- await q.fill('Tamil Nadu');await search.getByRole('button',{name:/Chennai Tamil Nadu · administrative seat/}).waitFor();
- await p.screenshot({path:resolve(out,'02-tamil-nadu-seat-search.png')});
- await search.getByRole('button',{name:/Chennai Tamil Nadu/}).click();
- await search.waitFor({state:'hidden'});
- await game.locator('[data-atlas-scale-metres]').waitFor();
- const zoom=await inspect();
- assert.ok(zoom.scaleMetres>0&&zoom.scaleMetres<wide.scaleMetres);
- assert.notEqual(zoom.view,wide.view);assert.equal(zoom.overviewSegments,0);
+ assert.equal(await game.getByRole('button',{name:'Find on map',exact:true}).count(),0);
+ assert.equal(await game.getByRole('searchbox').count(),0);
+ assert.equal(await game.locator('[data-atlas-scale-metres]').count(),0);
+ await p.getByRole('button',{name:'Zoom in',exact:true}).click();
+ const zoom=await inspect();assert.notEqual(zoom.view,wide.view);
  assert.equal(await game.locator('.rc-hud-value strong').first().textContent(),cash);
- await p.screenshot({path:resolve(out,'03-chennai-zoom.png')});
- await p.getByRole('button',{name:'Find on map',exact:true}).click();
- await q.fill('Howrah');
- await search.getByRole('button',{name:/Howrah Junction Configured game station/}).click();
- await search.waitFor({state:'hidden'});
+ await p.screenshot({path:resolve(out,'03-map-zoom.png')});
  assert.equal(await pins.count(),0);
  await game.getByTestId('ui05-marker-trn-01').tap();
  const fleet=game.getByRole('complementary',{name:'Train list'});
@@ -95,19 +83,27 @@ try{
  assert.ok(target,'at least one destination must be tappable beside the drawer');
  await p.touchscreen.tap(target.x,target.y);
  const review=game.getByRole('region',{name:'Route and ticket review'});
- await review.waitFor();
+ const services=game.getByRole('region',{name:'Services to selected destination'});
+ const finishSelection=async()=>{
+  await review.or(services).first().waitFor();
+  if(await services.isVisible())await services.locator('[data-route-template]').first().tap();
+  await review.waitFor();
+ };
+ await finishSelection();
  assert.equal(await pins.count(),1);
  await review.getByRole('button',{name:'Back from route review'}).tap();
  const picker=game.getByRole('region',{name:'Route selection'});
  await picker.waitFor();
+ if(await services.isVisible())await services.getByRole('button',{name:'Show all destinations'}).tap();
  assert.ok(await pins.count()>0);
  await p.screenshot({path:resolve(out,'05-route-destinations.png')});
  await picker.getByRole('button',{name:'SUGGEST ROUTE'}).tap();
- await review.waitFor();
+ await finishSelection();
  assert.equal(await pins.count(),1);
  assert.match(await pins.first().getAttribute('aria-label'),/^Selected destination /);
  await p.screenshot({path:resolve(out,'06-suggested-destination.png')});
  await review.getByRole('button',{name:'Back from route review'}).tap();
+ if(await services.isVisible())await services.getByRole('button',{name:'Show all destinations'}).tap();
  await picker.getByRole('button',{name:'CANCEL',exact:true}).tap();
  assert.equal(await pins.count(),0);
  await fleet.getByRole('button',{name:'Close train list'}).tap();
