@@ -71,7 +71,7 @@ try{
   await tabs.getByRole('button',{name:'Bank',exact:true}).click();
   await p.getByRole('heading',{name:'Banking & liabilities',exact:true}).waitFor();
   await shot(p,'02-live-bank');
-  await tabs.getByRole('button',{name:'Company & shares',exact:true}).click();
+  await tabs.getByRole('button',{name:'Company',exact:true}).click();
   await p.getByRole('heading',{name:'Company value',exact:true}).waitFor();
   await shot(p,'03-company-live');
   await p.getByRole('button',{name:'Back',exact:true}).click();
@@ -94,6 +94,29 @@ try{
   await restoredContract.waitFor();
   await restoredContract.scrollIntoViewIfNeeded();
   await shot(p,'06-contract-after-browser-restart');
+  if(process.env.RAILWAY_VISIBILITY_PARTIAL_DRAW==='1'){
+   const contractRegion=p.getByRole('region',{name:'Regional contracts',exact:true});
+   const qty=contractRegion.getByRole('textbox',{name:/Draw quantity from .+ \(L\)/});
+   const locked=(await contractRegion.getByText(/Locked price for full contract/).innerText()).match(/₹([0-9,]+)\.([0-9]{2})/);
+   assert.ok(locked,'locked total is rendered');
+   const total=BigInt(locked[1].replaceAll(',',''))*100n+BigInt(locked[2]);
+   const expected=total/2n; // cumulative contract allocation, not spot-price ceiling
+   const label='₹'+(expected/100n).toLocaleString('en-IN')+'.'+String(expected%100n).padStart(2,'0');
+   assert.equal(await qty.isEnabled(),false,'a contract cannot draw before lead time');
+   await p.waitForFunction(()=>{
+    const field=[...document.querySelectorAll('[aria-label="Regional contracts"] label')].find(x=>x.textContent?.includes('Draw quantity from'));
+    return !!field?.querySelector('input')&&!field.querySelector('input').disabled;
+   },undefined,{timeout:100000});
+   await qty.fill('0.5');
+   await contractRegion.getByRole('button',{name:'REVIEW CONTRACT DRAW',exact:true}).click();
+   const draw=p.getByRole('region',{name:'Confirm energy transaction',exact:true});
+   await draw.getByText(label,{exact:true}).waitFor();
+   await shot(p,'06a-regional-partial-draw-exact-debit');
+   await draw.getByRole('button',{name:'CONFIRM TRANSACTION',exact:true}).click();
+   await contractRegion.getByText(/0\.5 L remaining/).waitFor();
+   await p.getByText(/Saved: Draw 0\.5 L from/).waitFor();
+   await shot(p,'06b-partial-draw-posted');
+  }
   await p.getByRole('button',{name:'Spot',exact:true}).click();
   const feeder=p.getByRole('region',{name:'Shared feeder meter',exact:true});
   await feeder.getByText('Capacity',{exact:true}).waitFor();
