@@ -230,6 +230,25 @@ try {
   const [lon,lat]=hub.coordinates;
   const baseAt={x:(lon-80)*100,y:(24-lat)*100};
   assert.ok(Math.hypot(markerAtBase.x-baseAt.x,markerAtBase.y-baseAt.y)<0.001,'Starter marker must be at the persisted base');
+  if(cli['check-station-archive']){
+    await game.getByRole('button',{name:'Find on map',exact:true}).tap();
+    const archive=game.getByRole('region',{name:'Find on railway map'});
+    await archive.getByRole('button',{name:'Archive',exact:true}).tap();
+    await archive.getByText(/8,514 station codes from the 2016 timetable/).waitFor();
+    const field=archive.getByRole('searchbox');
+    await field.fill('HWH');
+    await archive.getByRole('button',{name:/HOWRAH JN · HWH/}).tap();
+    await archive.getByRole('button',{name:'Use as comparison station'}).tap();
+    await field.fill('KGP');
+    await archive.getByRole('button',{name:/KHARAGPUR JN · KGP/}).tap();
+    await archive.getByText(/107 recorded train numbers served both stations/).waitFor();
+    assert.equal(await game.locator('[data-destination-station]').count(),0,'Archive must not create actionable map dots');
+    assert.equal(await page.evaluate(key=>localStorage.getItem(key),applicationChoice),savedRaw,'Archive must not change the company');
+    await page.screenshot({path:`${outDir}/02_historical_station_comparison_390.png`});
+    await archive.getByRole('button',{name:'Locate configured game station',exact:true}).tap();
+    await archive.waitFor({state:'detached'});
+    assert.equal(await game.locator('[data-destination-station]').count(),0);
+  }
   if(cli['gameplay-panels']){
     const field=game.locator('.rc-map-plane > svg');
     const before=Number((await field.getAttribute('viewBox')).split(' ')[2]);

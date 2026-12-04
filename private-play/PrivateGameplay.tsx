@@ -122,7 +122,18 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
   zoomAnimation.current=requestAnimationFrame(animate);
  };
  const fitIndia=()=>{stopZoom();indiaFramed.current=true;setCamera(frameIndia(size));};
- const centerAtlas=(at:readonly[number,number])=>{stopZoom();indiaFramed.current=false;setCamera(c=>({x:at[0],y:at[1],zoom:Math.max(c.zoom,1.25)}));};
+ const centerAtlas=(at:readonly[number,number])=>{
+   stopZoom();indiaFramed.current=false;
+   const start=camera,end={x:at[0],y:at[1],zoom:Math.max(camera.zoom,1.25)};
+   if(matchMedia('(prefers-reduced-motion: reduce)').matches){setCamera(end);return;}
+   const begin=performance.now();
+   const advance=(time:number)=>{
+    const f=Math.max(0,Math.min(1,(time-begin)/240)),g=1-(1-f)**3;
+    setCamera(f===1?end:{x:start.x+(end.x-start.x)*g,y:start.y+(end.y-start.y)*g,zoom:start.zoom*(end.zoom/start.zoom)**g});
+    if(f<1)zoomAnimation.current=requestAnimationFrame(advance);
+   };
+   zoomAnimation.current=requestAnimationFrame(advance);
+ };
  const pickAtlas=(s:GraphStation)=>{
    centerAtlas(atlasProject(s.coordinates));
    if(!atlas){setMapSearch(false);return;}
@@ -135,7 +146,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
    for(const edge of atlasRoute.edges)for(const point of edge.geometry){
      const [x,y]=atlasProject(point);minX=Math.min(minX,x);maxX=Math.max(maxX,x);minY=Math.min(minY,y);maxY=Math.max(maxY,y);
    }
-   indiaFramed.current=false;
+   stopZoom();indiaFramed.current=false;
    setCamera(fitBounds({x:minX,y:minY,width:maxX-minX,height:maxY-minY},size,{top:size.h*.26,bottom:92,left:18,right:size.w*.18}));
  },[atlasRoute,size.w,size.h]);
  const fit=(routes:readonly Template[])=>{
@@ -326,7 +337,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  <div className="rc-company-strip"><Building2 size={16}/><span>{companyName.toUpperCase()}</span><span style={{marginLeft:'auto'}}>{m?.governance.stage??'—'}</span></div>
  <div className="rc-map-note">{geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
  {atlas?<> · SoI boundaries · {source?.scope==='PROVISIONAL_CORRIDOR_MAP'?'Reference tracks only; this company uses configured game links · ':null}<a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a><br/>{showTracks&&<AtlasTrackLegend graph={atlas.graph}/>}</>:<> · current rail data not installed{showTracks&&camera.zoom<.65&&<><br/>Thin lines: historical rail overview</>}{showTracks&&mapChoices&&<><br/>Dashed: configured game links</>}</>}</div>
- {starterPrompt&&<div className="rc-coach rc-first-map-coach" role="status"><strong>Welcome to Railway CEO</strong><span>Tap your starter train on the map to begin.</span></div>}
+ {starterPrompt&&!mapSearch&&<div className="rc-coach rc-first-map-coach" role="status"><strong>Welcome to Railway CEO</strong><span>Tap your starter train on the map to begin.</span></div>}
  <nav className="rc-side-nav" aria-label="Game navigation">{NAV.map(([id,label,Icon])=><button key={id} className={id==='shop'?'rc-shop':undefined} disabled={busy} onClick={()=>id==='energy'?openEnergy('mL'):openSub(id)}><span className="rc-hex"><Icon/></span><span>{label}</span></button>)}</nav>
  {!drawer&&!picking&&<button className="rc-list-toggle" aria-label="Open train list" onClick={()=>{setStarterSeen(true);showBucket(row?bucketFor(row):'yarded');}}><List/></button>}
  {!drawer&&<MapControls zoom={camera.zoom} onZoom={zoomButton} onFrameIndia={fitIndia} tracksVisible={showTracks} onToggleTracks={()=>setShowTracks(v=>!v)} labelsVisible={showLabels} onToggleLabels={()=>setShowLabels(v=>!v)} trainsVisible={showTrains} onToggleTrains={()=>setShowTrains(v=>!v)}

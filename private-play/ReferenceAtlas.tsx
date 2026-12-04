@@ -1,5 +1,6 @@
 import {useEffect,useMemo,useState} from 'react';
 import {MapPin,Search,Waypoints,X} from 'lucide-react';
+import {archiveCommonTrainCount,findArchiveStations,matchArchiveGameStation,type ArchiveRow} from './rail-station-archive';
 import type {RailGraph,GraphStation} from '../src/rail/graph';
 import {
  atlasProject,atlasScaleBar,atlasStroke,decodeAtlasAdmin,decodeAtlasManifest,decodeOverviewTracks,verifyReferenceGraph,findAtlasRoute,indexAtlasLines,
@@ -158,7 +159,23 @@ export function AtlasSearch({status,gameStations,start,end,route,onClose,onCente
  onCenter:(at:readonly[number,number])=>void;onPick:(s:GraphStation)=>void;onClear:()=>void;onReviewService?:()=>void;
 }){
  const [query,setQuery]=useState('');
- const [mode,setMode]=useState<'all'|'stations'|'places'>('all');
+ const [mode,setMode]=useState<'all'|'stations'|'places'|'archive'>('all');
+ const [archive,setArchive]=useState<readonly ArchiveRow[]|null>(null);
+ const [archiveError,setArchiveError]=useState(false);
+ const [archiveCode,setArchiveCode]=useState('');
+ const [archiveOrigin,setArchiveOrigin]=useState<ArchiveRow|null>(null);
+ useEffect(()=>{
+   if(mode!=='archive'||archive||archiveError)return;
+   let alive=true;
+   void import('./rail-station-archive.json').then(({default:data})=>{
+    if(!alive)return;
+    if(data.schema!==1||data.snapshot!=='2016'||data.license!=='CC0-1.0'){setArchiveError(true);return;}
+    setArchive(data.stations as [string,string,number,number,string][]);
+   },()=>{if(alive)setArchiveError(true);});
+   return()=>{alive=false;};
+ },[mode,archive,archiveError]);
+ const archived=useMemo(()=>archive&&mode==='archive'?findArchiveStations(archive,query):[],[archive,mode,query]);
+ const archiveStation=archiveCode?matchArchiveGameStation(archiveCode,gameStations):undefined;
  const atlas=status.kind==='ready'?status.atlas:null;
  const stations=useMemo(()=>matchAtlasStations(atlas?.graph.snapshot().stations??gameStations,query),[atlas,gameStations,query]);
  const term=query.trim().toLocaleLowerCase('en');
@@ -172,10 +189,30 @@ export function AtlasSearch({status,gameStations,start,end,route,onClose,onCente
  return <section className="rc-panel rc-atlas-search" aria-label="Find on railway map">
   <header><h2>Find on map</h2><button type="button" aria-label="Close map search" onClick={onClose}><X size={18}/></button></header>
   <label htmlFor="rc-atlas-query"><Search size={15}/> Station, city or state</label>
-  <input id="rc-atlas-query" type="search" value={query} onChange={e=>setQuery(e.target.value)} placeholder="Search on this map" maxLength={70}/>
+  <input id="rc-atlas-query" type="search" value={query} onChange={e=>{setQuery(e.target.value);setArchiveCode('');}} placeholder={mode==='archive'?'Search the 2016 archive':'Search on this map'} maxLength={70}/>
   <div className="rc-atlas-filter" aria-label="Result type">
-   {(['all','stations','places'] as const).map(m=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>setMode(m)}>{m==='all'?'All':m==='stations'?'Stations':'Places'}</button>)}
+   {(['all','stations','places','archive'] as const).map(m=><button key={m} type="button" aria-pressed={mode===m} onClick={()=>{setMode(m);setArchiveCode('');}}>{m==='all'?'All':m==='stations'?'Stations':m==='places'?'Places':'Archive'}</button>)}
   </div>
+  {mode==='archive'?<>
+    <p className="rc-atlas-hint">{archive?archive.length.toLocaleString('en-IN')+' station codes from the 2016 timetable. Archive only, not current service or track data.':archiveError?'The station archive is unavailable.':'Loading the station archive.'}</p>
+    {archiveOrigin&&<div className="rc-atlas-route-summary"><span>Compare with {archiveOrigin[1]} ({archiveOrigin[0]})</span><button type="button" onClick={()=>setArchiveOrigin(null)}>Clear comparison</button></div>}
+    <div className="rc-atlas-results" aria-label="Historical station results">
+      {archived.map(row=>{
+       const [code,name,count,labels]=row;
+       const common=archiveOrigin?archiveCommonTrainCount(archiveOrigin,row):null;
+       return <div className="rc-archive-entry" key={code}>
+       <button type="button" aria-expanded={archiveCode===code} onClick={()=>setArchiveCode(archiveCode===code?'':code)}><Search size={15}/><span>{name} · {code}<small>{count.toLocaleString('en-IN')} recorded train numbers</small></span></button>
+       {archiveCode===code&&<div className="rc-archive-details">
+        {labels>1&&<p>{labels} historical name spellings share this code.</p>}
+        {common!==null&&<p role="status">{common.toLocaleString('en-IN')} recorded train numbers served both stations. Direction and current service are not verified.</p>}
+        <button type="button" onClick={()=>setArchiveOrigin(row)}>Use as comparison station</button>
+        {archiveStation?<button type="button" onClick={()=>{onCenter(atlasProject(archiveStation.coordinates));onClose();}}><MapPin size={15}/> Locate configured game station</button>:<p>No verified game station link.</p>}
+       </div>}
+      </div>;})}
+      {archive&&term&&!archived.length&&<p role="status">No matching code or name in the archive.</p>}
+    </div>
+    <footer><a href="https://github.com/datameet/railways/tree/e0c538a1e41ae5eace454d2818902e1065608e16" target="_blank" rel="noreferrer">DataMeet 2016 timetable · CC0</a></footer>
+  </>:<>
   <p className="rc-atlas-hint">{atlas?'Pick a start and destination to trace connected tracks. Previews do not change your company.':status.kind==='loading'?'Loading the reviewed atlas…':'Cities, administrative seats and game stations. The rail overview is historical; reviewed routing and boundary data are not installed.'}</p>
   {atlas&&start&&<div className="rc-atlas-route-summary" aria-live="polite">
    <span>{atlas.graph.station(start).name}{end?' → '+atlas.graph.station(end).name:' · pick a destination'}</span>
@@ -191,7 +228,7 @@ export function AtlasSearch({status,gameStations,start,end,route,onClose,onCente
    {mode!=='stations'&&places.map(c=><button key={c.id} type="button" onClick={()=>{onCenter(c.at);onClose();}}><Search size={15}/><span>{c.name}<small>City · Natural Earth</small></span></button>)}
    {term&&(mode==='places'||!stations.length)&&(mode==='stations'||(!places.length&&!capitals.length))&&<p role="status">No matching places in the installed map.</p>}
   </div>
-  {atlas&&<footer><Waypoints size={15}/> Rail snapshot: {atlas.date} · SoI {atlas.edition}</footer>}
+  {atlas&&<footer><Waypoints size={15}/> Rail snapshot: {atlas.date} · SoI {atlas.edition}</footer>}</>}
  </section>;
 }
 export {findAtlasRoute};
