@@ -50,6 +50,11 @@ type Movement=Awaited<ReturnType<typeof prepareMovement>>;
 const fail=(s:string):never=>{throw new Error('R34: '+s);};
 const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const freeze=freezeResult;
+// The scheduler has already fully frozen this verified snapshot. Freeze only
+// the new result metadata instead of rewalking every saved receipt on return.
+function freezeDispatchResult<S, T extends object>(snapshot:S,result:T){
+  return Object.freeze({snapshot,...freeze(result)});
+}
 const positive=(v:unknown,p='positive')=>integer(v,p,1);
 const limit=(v:unknown,p='limit')=>integer(v,p,1,DOMAIN_MAX_LIST_SIZE);
 const factor=(v:unknown,p='factor')=>integer(v,p,1,100000);
@@ -2114,8 +2119,8 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
     async function dispatch(input:unknown,expectedChecksum:unknown){
       const q=command(input),expected=sha256(expectedChecksum);
       return serial(async()=>{
-        const old=prior(current,q);if(old)return freeze({snapshot:current,receipt:old,replayed:true});
-        cas(expected);const out=await run(current,q,current);current=out.snapshot;return freeze(out);
+        const old=prior(current,q);if(old)return freezeDispatchResult(current,{receipt:old,replayed:true});
+        cas(expected);const out=await run(current,q,current);current=out.snapshot;return freezeDispatchResult(out.snapshot,{receipt:out.receipt,replayed:out.replayed});
       });
     }
     async function bulkDispatch(input:unknown,expectedChecksum:unknown){
@@ -2128,7 +2133,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         qs.sort((a,b)=>cmp(train(a),train(b))||cmp(a.commandId,b.commandId));
         const results=[];
         for(const q of qs){try{const out=await run(current,q,base);current=out.snapshot;results.push({commandId:q.commandId,ok:true as const,receipt:out.receipt,replayed:out.replayed});}catch(e){results.push({commandId:q.commandId,ok:false as const,reason:reason(e)});}}
-        return freeze({snapshot:current,results});
+        return freezeDispatchResult(current,{results});
       });
       } finally { finishProfile(); }
     }
@@ -2137,7 +2142,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       return serial(async()=>{
         if(!life)throw new Error('R35: lifecycle not configured');
         const idx=getIdx(current.state),prior=idx.closureByCmd.get(q.commandId);
-        if(prior){if(prior.tripId!==q.tripId||prior.outcome!==outcome)fail('terminal command ID conflict');return freeze({snapshot:current,receipt:prior,replayed:true});}
+        if(prior){if(prior.tripId!==q.tripId||prior.outcome!==outcome)fail('terminal command ID conflict');return freezeDispatchResult(current,{receipt:prior,replayed:true});}
         cas(expected);
         if(idx.closureByTrip.has(q.tripId))fail('trip already closed');
         if(current.pendingEvents.length>0&&current.pendingEvents[0].simTimeS<=current.simTimeS)fail('process due events before terminal command');
@@ -2146,7 +2151,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         if(!out.complete)fail('terminal event budget exhausted');
         const synced=await syncBoundary(out.snapshot,current);
         const snapshot=await verify(synced),receipt=getIdx(snapshot.state).closureByCmd.get(q.commandId)??fail('missing terminal receipt');
-        current=snapshot;return freeze({snapshot,receipt,replayed:false});
+        current=snapshot;return freezeDispatchResult(snapshot,{receipt,replayed:false});
       });
     }
     async function fleetCommandRun(input:unknown,expectedChecksum:unknown){
@@ -2156,7 +2161,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         const idx=getIdx(current.state),prior=idx.fleetByCmd.get(q.commandId);
         if(prior){
           if(prior.kind!==q.action||prior.trainId!==q.trainId||(q.action==='service'?q.yardId!==null:prior.yardId!==q.yardId))fail('fleet command ID conflict');
-          return freeze({snapshot:current,receipt:prior,replayed:true});
+          return freezeDispatchResult(current,{receipt:prior,replayed:true});
         }
         cas(expected);
         if(current.pendingEvents.length>0&&current.pendingEvents[0].simTimeS<=current.simTimeS)fail('process due events before fleet command');
@@ -2165,7 +2170,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         if(!out.complete)fail('fleet command event budget exhausted');
         const snapshot=await verify(await syncBoundary(out.snapshot));
         const receipt=getIdx(snapshot.state).fleetByCmd.get(q.commandId)??fail('missing fleet receipt');
-        current=snapshot;return freeze({snapshot,receipt,replayed:false});
+        current=snapshot;return freezeDispatchResult(snapshot,{receipt,replayed:false});
       });
     }
     function inspectFleet(){
@@ -2319,7 +2324,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
       const t=integer(target),n=limit(budget),expected=sha256(expectedChecksum);
       return serial(async()=>{
         cas(expected);
-        if(!life){const out=await scheduler.advance(current,t,n);const s=await verify(out.snapshot);current=s;return freeze({...out,snapshot:s});}
+        if(!life){const out=await scheduler.advance(current,t,n);const s=await verify(out.snapshot);current=s;return freezeDispatchResult(s,{processed:out.processed,complete:out.complete,nextDueSimS:out.nextDueSimS});}
         if(t<current.simTimeS)fail('clock rollback');
         let s=current;const processed:string[]=[];
         while(processed.length<n){
@@ -2341,7 +2346,7 @@ export async function prepareDispatch(graph:RailGraph,catalog:RollingStockCatalo
         }
         const next=s.pendingEvents[0],complete=!next||next.simTimeS>t;
         if(complete&&s.simTimeS<t){const out=await scheduler.advance(s,t,1);s=out.snapshot;}
-        s=await verify(s);current=s;return freeze({snapshot:s,processed,complete,nextDueSimS:next?.simTimeS??null});
+        s=await verify(s);current=s;return freezeDispatchResult(s,{processed,complete,nextDueSimS:next?.simTimeS??null});
       });
     }
     const inspectMovement=()=>serial(async()=>movement.projectFleet(current.state.movement,current.simTimeS));
