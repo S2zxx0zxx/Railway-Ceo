@@ -2,8 +2,8 @@ import {useEffect,useMemo,useState} from 'react';
 import {MapPin,Search,Waypoints,X} from 'lucide-react';
 import type {RailGraph,GraphStation} from '../src/rail/graph';
 import {
- atlasProject,atlasStroke,decodeAtlasAdmin,decodeAtlasManifest,decodeOverviewTracks,verifyReferenceGraph,findAtlasRoute,indexAtlasLines,
- matchAtlasStations,readPinnedAtlasJson,referenceTrackLines,type AdminUnit,type AtlasBounds,type ReferenceRoute,
+ atlasProject,atlasScaleBar,atlasStroke,decodeAtlasAdmin,decodeAtlasManifest,decodeOverviewTracks,verifyReferenceGraph,findAtlasRoute,indexAtlasLines,
+ matchAtlasStations,readPinnedAtlasJson,referenceTrackLines,referenceStationLabels,stationLabelVisible,type AdminUnit,type AtlasBounds,type ReferenceRoute,
 } from '../src/rail/map/reference-atlas';
 import cities from './india-atlas-places.json';
 import {seats} from './india-atlas-seats';
@@ -48,6 +48,13 @@ export function useReferenceAtlas(){
  },[]);
  return status;
 }
+const trackStyles={yes:{color:'#14735e',label:'Electrified'},no:{color:'#93572d',label:'Non-electrified'},unknown:{color:'#465767',label:'Power not recorded'}} as const;
+const powerTypes=['yes','no','unknown'] as const;
+const adminFill=['#d2e4ef','#f2e3c6','#deead5','#e7dff1','#f3dbd5','#d5eae4'];
+export function AtlasTrackLegend({graph}:{graph:RailGraph}){
+ const available=useMemo(()=>new Set(referenceTrackLines(graph).map(row=>row.power)),[graph]);
+ return <span className="rc-atlas-track-legend" aria-label="Reviewed track legend">{powerTypes.filter(p=>available.has(p)).map(p=><span key={p}><i style={{background:trackStyles[p].color}} aria-hidden="true"/>{trackStyles[p].label}</span>)}</span>;
+}
 type Label={id:string;name:string;at:readonly[number,number];priority:number;kind:'city'|'unit'|'capital'|'station'};
 const inBox=([x,y]:readonly[number,number],box:AtlasBounds)=>x>=box.x&&x<=box.x+box.width&&y>=box.y&&y<=box.y+box.height;
 function arrangeLabels(items:Label[],bounds:AtlasBounds,zoom:number){
@@ -72,17 +79,48 @@ function arrangeLabels(items:Label[],bounds:AtlasBounds,zoom:number){
  }
  return chosen;
 }
-export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks,route,selected,showPreview}:{
- atlas:Atlas|null;bounds:AtlasBounds;zoom:number;showCities:boolean;showAdmin:boolean;showTracks:boolean;showPreview:boolean;
+export function AtlasScale({bounds,zoom}:{bounds:AtlasBounds;zoom:number}){
+ const unit=1/zoom,x=bounds.x+14*unit,y=bounds.y+bounds.height-125*unit;
+ const bar=atlasScaleBar(y,zoom);
+ if(!bar)return null;
+ const right=x+bar.px*unit;
+ const caption=bar.metres>=1000?bar.metres/1000+' km':bar.metres+' m';
+ return <g data-atlas-scale-metres={bar.metres} aria-label={'Approximate map scale: '+caption} pointerEvents="none">
+  <rect x={x-6*unit} y={y-23*unit} width={(Math.max(56,bar.px)+12)*unit} height={29*unit} rx={4*unit} fill="#fff" opacity=".94"/>
+  <path d={`M${x} ${y-5*unit}V${y}H${right}V${y-5*unit}`} fill="none" stroke="#41515c" strokeWidth={1.4*unit}/>
+  <text x={x} y={y-10*unit} fontSize={10*unit}>{caption}</text>
+ </g>;
+}
+export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks,route,selected,showPreview,showStationNames}:{
+ atlas:Atlas|null;bounds:AtlasBounds;zoom:number;showCities:boolean;showAdmin:boolean;showTracks:boolean;showPreview:boolean;showStationNames:boolean;
  route:ReferenceRoute|null;selected:readonly string[];
 }){
- const trackIndex=useMemo(()=>atlas?indexAtlasLines(referenceTrackLines(atlas.graph)):null,[atlas]);
- const adminIndex=useMemo(()=>atlas?indexAtlasLines(atlas.admin.flatMap(u=>u.lines.map((p,i)=>({id:u.id+':'+i,points:p.map(atlasProject)})))):null,[atlas]);
- // Paths use surveyed coordinates, never screen-space links. Overview paths are
- // batched into one SVG element per layer; a stable viewport index bounds close zoom.
- const rail=useMemo(()=>showTracks&&trackIndex?trackIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[bounds,showTracks,trackIndex]);
+ const trackIndexes=useMemo(()=>{
+  const rows=atlas?referenceTrackLines(atlas.graph):[];
+  return powerTypes.map(power=>({power,query:indexAtlasLines(rows.filter(row=>row.power===power))}));
+ },[atlas]);
+ const adminIndex=useMemo(()=>{
+  const polygons=atlas?.admin.map((u,i)=>{
+   let minX=Infinity,minY=Infinity,maxX=-Infinity,maxY=-Infinity;
+   const path=u.lines.map(ring=>atlasStroke(ring.map(p=>{
+    const [x,y]=atlasProject(p);minX=Math.min(x,minX);minY=Math.min(y,minY);maxX=Math.max(x,maxX);maxY=Math.max(y,maxY);
+    return [x,y] as const;
+   }))+'Z').join('');
+   return {id:u.id,color:adminFill[i%adminFill.length],path,minX,minY,maxX,maxY};
+  })??[];
+  return (b:AtlasBounds)=>polygons.filter(p=>p.minX<=b.x+b.width&&p.maxX>=b.x&&p.minY<=b.y+b.height&&p.maxY>=b.y);
+ },[atlas]);
+ const adminPaths=useMemo(()=>showAdmin?adminIndex(bounds):[],[bounds,adminIndex,showAdmin]);
+ const stationIndex=useMemo(()=>{
+  const rows=atlas?referenceStationLabels(atlas.graph):[];
+  const byId=new Map(rows.map(s=>[s.id,s]));
+  const query=indexAtlasLines(rows.map(s=>({id:s.id,points:[s.at]})));
+  return (bounds:AtlasBounds)=>query(bounds).map(s=>byId.get(s.id)!);
+ },[atlas]);
+ const rail=useMemo(()=>showTracks&&atlas?trackIndexes.map(({power,query})=>({
+  power,path:query(bounds).map(l=>atlasStroke(l.points)).join(''),
+ })):[],[atlas,bounds,showTracks,trackIndexes]);
  const overview=useMemo(()=>!atlas&&showTracks&&zoom<.65?overviewIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[atlas,bounds,showTracks,zoom]);
- const borders=useMemo(()=>showAdmin&&adminIndex?adminIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[bounds,showAdmin,adminIndex]);
  const labels=useMemo(()=>{
   const all:Label[]=[];
   if(showCities)for(const c of referenceCities){
@@ -94,15 +132,20 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
    if(zoom<.46)all.push({id:'unit-'+u.id,name:u.name,at:atlasProject(u.label),kind:'unit',priority:12});
    for(const c of u.capitals)all.push({id:'capital-'+u.id+'-'+c.name,name:c.name,at:atlasProject(c.coordinates),kind:'capital',priority:zoom<.18?19:8});
   }
+  if(showStationNames)for(const label of stationIndex(bounds)){
+   if(stationLabelVisible(label,zoom))all.push({...label,id:'station-'+label.id,kind:'station',
+    priority:zoom>=.32?5-Math.min(5,label.connections):14-Math.min(5,label.connections)});
+  }
   return arrangeLabels(all,bounds,zoom);
- },[atlas,bounds,showAdmin,showCities,zoom]);
+ },[atlas,bounds,showAdmin,showCities,showStationNames,stationIndex,zoom]);
  const highlighted=route?.kind==='route'?route.edges.map(e=>atlasStroke(e.geometry.map(atlasProject))).join(''):'';
  const previewStations=showPreview&&atlas?selected.map(id=>atlas.graph.station(id)).filter(s=>inBox(atlasProject(s.coordinates),bounds)):[];
  const unit=1/zoom;
  return <g data-reference-atlas={atlas?'ready':'places-only'}>
+  {adminPaths.map(u=><path key={u.id} data-atlas-admin={u.id} d={u.path} fill={u.color} fillOpacity=".57" fillRule="evenodd" stroke="#897f6d" strokeWidth={.65*unit} pointerEvents="none"/>)}
   {overview&&<path data-atlas-overview-tracks="true" d={overview} fill="none" stroke="#697784" strokeWidth={(zoom<.2?.95:1.15)*unit} opacity=".82" strokeLinecap="round" pointerEvents="none"/>}
-  {borders&&<path data-atlas-admin="true" d={borders} fill="none" stroke="#8a8573" strokeWidth={0.8*unit} opacity=".8" pointerEvents="none"/>}
-  {rail&&<path data-atlas-rail="true" d={rail} fill="none" stroke="#475869" strokeWidth={(zoom<.25?.85:1.3)*unit} opacity=".85" strokeLinecap="round" pointerEvents="none"/>}
+  {rail.filter(row=>row.path).map(({power,path})=><path key={power} data-atlas-rail={power} d={path} fill="none" stroke={trackStyles[power].color}
+    strokeWidth={(zoom<.25?.85:1.4)*unit} opacity=".88" strokeLinecap="round" pointerEvents="none"/>)}
   {highlighted&&<path data-atlas-route="true" d={highlighted} stroke="#2469ac" strokeWidth={3*unit} fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"/>}
   {previewStations.map(s=>{const [x,y]=atlasProject(s.coordinates);return <text key={s.id} data-atlas-label="station" x={x+4*unit} y={y-4*unit}
     fontSize={11*unit} strokeWidth={2.5*unit}>{s.name}</text>;})}
@@ -139,7 +182,7 @@ export function AtlasSearch({status,gameStations,start,end,route,onClose,onCente
    {route?.kind==='route'&&<strong>{route.edges.length?new Intl.NumberFormat('en-IN',{maximumFractionDigits:1}).format(route.distanceM/1000)+' km on mapped tracks':'Both stations share the same graph node.'}</strong>}
    {route?.kind==='disconnected'&&<strong>No verified connection between these stations.</strong>}
    {route?.kind==='budget'&&<strong>Connection check exceeded the map search limit.</strong>}
-   <button type="button" onClick={onClear}>Clear route</button>
+   <div className="rc-atlas-preview-actions"><button type="button" onClick={onClose}>View on map</button><button type="button" onClick={onClear}>Clear route</button></div>
   </div>}
   <div className="rc-atlas-results">
    {mode!=='places'&&stations.map(s=><button key={s.id} type="button" onClick={()=>onPick(s)}><MapPin size={15}/><span>{s.name}<small>{atlas?'Reference railway station':'Configured game station'}</small></span></button>)}

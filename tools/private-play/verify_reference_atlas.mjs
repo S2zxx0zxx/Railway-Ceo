@@ -48,6 +48,7 @@ try{
  const inspect=()=>p.evaluate(()=>({
   view:document.querySelector('.rc-map-plane > svg')?.getAttribute('viewBox'),
   overviewSegments:(document.querySelector('[data-atlas-overview-tracks]')?.getAttribute('d')?.match(/M/g)??[]).length,
+  scaleMetres:Number(document.querySelector('[data-atlas-scale-metres]')?.getAttribute('data-atlas-scale-metres')),
   officialBorders:document.querySelectorAll('[data-atlas-admin]').length,
   labels:[...document.querySelectorAll('[data-atlas-label]')].map(x=>x.textContent),
  }));
@@ -70,7 +71,9 @@ try{
  await p.screenshot({path:resolve(out,'02-tamil-nadu-seat-search.png')});
  await search.getByRole('button',{name:/Chennai Tamil Nadu/}).click();
  await search.waitFor({state:'hidden'});
+ await game.locator('[data-atlas-scale-metres]').waitFor();
  const zoom=await inspect();
+ assert.ok(zoom.scaleMetres>0&&zoom.scaleMetres<wide.scaleMetres);
  assert.notEqual(zoom.view,wide.view);assert.equal(zoom.overviewSegments,0);
  assert.equal(await game.locator('.rc-hud-value strong').first().textContent(),cash);
  await p.screenshot({path:resolve(out,'03-chennai-zoom.png')});

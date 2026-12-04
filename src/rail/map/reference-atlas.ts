@@ -6,6 +6,17 @@ type Point=readonly [number,number];
 export type AtlasBounds={x:number;y:number;width:number;height:number};
 export const atlasProject=([lon,lat]:Point):Point=>[(lon-80)*100,(24-lat)*100];
 export const atlasStroke=(points:readonly Point[])=>points.map(([x,y],i)=>(i?'L':'M')+x.toFixed(3)+' '+y.toFixed(3)).join('');
+/** Local east-west scale for the actual equirectangular projection. */
+export function atlasScaleBar(projectedY:number,zoom:number,maxPx=88){
+ const lat=(24-projectedY/100)*Math.PI/180;
+ if(!Number.isFinite(lat)||Math.abs(lat)>=Math.PI/2||!Number.isFinite(zoom)||zoom<=0||!(maxPx>0))return null;
+ const sin=Math.sin(lat);
+ const radius=6378137/Math.sqrt(1-0.00669437999014*sin*sin);
+ const perPx=Math.PI/180*radius*Math.cos(lat)/(100*zoom);
+ const maxM=perPx*maxPx,base=10**Math.floor(Math.log10(maxM));
+ const metres=(maxM/base>=5?5:maxM/base>=2?2:1)*base;
+ return Number.isFinite(metres)&&metres>=1?{metres,px:metres/perPx}:null;
+}
 const fail=(s:string):never=>{throw Error('Rail atlas: '+s);};
 const object=(v:unknown)=>v!==null&&typeof v==='object'&&!Array.isArray(v)?v as Record<string,unknown>:fail('invalid object');
 const text=(v:unknown,max=100)=>typeof v==='string'&&v.trim()===v&&v.length>0&&v.length<=max&&!/[\u0000-\u001f]/.test(v)?v:fail('invalid text');
@@ -151,16 +162,35 @@ export function decodeOverviewTracks(input:unknown):readonly (readonly Point[])[
   return line;
  });
 }
-export function referenceTrackLines(graph:RailGraph):AtlasLine[]{
+export type ReferenceRailPower=GraphEdge['electrification'];
+type ReferenceTrackLine=AtlasLine&{power:ReferenceRailPower};
+export function referenceTrackLines(graph:RailGraph):ReferenceTrackLine[]{
  // Deduplicate only opposing render geometry, never the directed graph or its turns.
- const seen=new Set<string>(),out:AtlasLine[]=[];
+ const rows=new Map<string,ReferenceTrackLine>();
  for(const e of graph.snapshot().edges){
   if(!supported(e))continue;
   const reverse=e.from>e.to,ordered=reverse?[...e.geometry].reverse():e.geometry;
   const key=e.from===e.to?e.id:JSON.stringify([reverse?e.to:e.from,reverse?e.from:e.to,ordered]);
-  if(seen.has(key))continue;seen.add(key);out.push({id:e.id,points:e.geometry.map(atlasProject)});
+  const existing=rows.get(key);
+  if(existing){if(existing.power!==e.electrification)existing.power='unknown';continue;}
+  rows.set(key,{id:e.id,points:e.geometry.map(atlasProject),power:e.electrification});
  }
- return out;
+ return [...rows.values()];
+}
+export type ReferenceStationLabel={id:string;name:string;at:Point;connections:number};
+export function referenceStationLabels(graph:RailGraph):ReferenceStationLabel[]{
+ const neighbors=new Map<string,Set<string>>();
+ const add=(a:string,b:string)=>{if(a!==b){let ns=neighbors.get(a);if(!ns){ns=new Set();neighbors.set(a,ns);}ns.add(b);}};
+ const pack=graph.snapshot();
+ for(const e of pack.edges)if(supported(e)){add(e.from,e.to);add(e.to,e.from);}
+ return pack.stations.map(s=>{
+  const anchors=new Set(s.nodeIds),connected=new Set<string>();
+  for(const n of anchors)for(const other of neighbors.get(n)??[])if(!anchors.has(other))connected.add(other);
+  return {id:s.id,name:s.name,at:atlasProject(s.coordinates),connections:connected.size};
+ });
+}
+export function stationLabelVisible(label:ReferenceStationLabel,zoom:number){
+ return zoom>=.9||(zoom>=.32?label.connections>=2:label.connections>=3);
 }
 export function decodeReferenceGraph(input:unknown){
  const g=new RailGraph(input), p=g.snapshot();

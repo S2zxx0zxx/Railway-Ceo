@@ -16,7 +16,7 @@ import {VerifiedTrainTween} from './VerifiedTrainTween';
 import {EnergyMarketPanel} from './EnergyMarketPanel';
 import {FinancePreview,SettingsOverlay} from './GameplayMenus';
 import {MapControls} from './MapControls';
-import {AtlasBackdrop,AtlasSearch,findAtlasRoute,useReferenceAtlas} from './ReferenceAtlas';
+import {AtlasBackdrop,AtlasScale,AtlasSearch,AtlasTrackLegend,findAtlasRoute,useReferenceAtlas} from './ReferenceAtlas';
 import {atlasProject} from '../src/rail/map/reference-atlas';
 import type {GraphStation} from '../src/rail/graph';
 import {fitBounds,frameIndia,panCamera,zoomAround} from './camera-model.mjs';
@@ -277,7 +277,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
  if(sub==='company')return <RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection="company"/>;
  return <main className="rc-game" data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
- <div className="rc-map-plane" ref={plane}><svg role="img" aria-label={geography==='ready'?'Geographic map with configured railway corridors':'Provisional railway corridor diagram'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
+ <div className="rc-map-plane" ref={plane}><svg role="img" aria-label={atlas?'Reviewed geographic railway atlas':geography==='ready'?'Geographic map with configured railway corridors':'Provisional railway corridor diagram'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
  onPointerDown={e=>{if(e.button!==0&&e.pointerType==='mouse')return;if(!pointers.current.size){drag.current=false;stopZoom();}pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}}
  onPointerMove={e=>{
   const old=pointers.current.get(e.pointerId);if(!old)return;
@@ -294,7 +294,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  onPointerUp={e=>pointers.current.delete(e.pointerId)} onPointerCancel={e=>pointers.current.delete(e.pointerId)} onLostPointerCapture={e=>pointers.current.delete(e.pointerId)}>
  <GeographicBackdrop bounds={backdropBounds} onStatus={setGeography}/>
  <AtlasBackdrop atlas={atlas} bounds={backdropBounds} zoom={camera.zoom} showCities={showCities} showAdmin={showAdmin}
-   showTracks={showTracks} route={picking?null:atlasRoute} selected={selectedAtlasStations} showPreview={!picking&&!drawer&&mapSearch}/>
+   showTracks={showTracks} route={picking?null:atlasRoute} selected={selectedAtlasStations} showPreview={!picking&&!drawer} showStationNames={showLabels&&!picking&&!drawer}/>
  {showTracks&&!atlas&&mapChoices&&graph?.edges.map(e=><path data-configured-link key={e.id} d={line(e.geometry)} stroke="#56626c" opacity=".40" strokeDasharray={`${3*unit} ${3*unit}`} strokeWidth={1.25*unit} fill="none" pointerEvents="none"/>)}
  {showTracks&&displayedRoute.map(t=>{const path=m?.templates.find(x=>x.id===t.receipt.templateId);return path&&source?<g key={t.receipt.tripId} pointerEvents="none">{path.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke={m?.licensedRoutes?.routes.find(r=>r.routeId===path.route.id)?.settings.color??'#9636a3'} strokeWidth={4.5*unit} strokeLinecap="round" fill="none"/>)}</g>:null;})}
  {chosen&&source&&<g>{chosen.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke="#2575d8" strokeWidth={4*unit} fill="none" pointerEvents="none"/>)}</g>}
@@ -302,6 +302,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
   onKeyDown={e=>{if(eligible&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickDestination(template);}}} onClick={()=>{if(!drag.current&&eligible)pickDestination(template);}}>
   {eligible&&<circle cx={x} cy={y} r={22*unit} fill="transparent"/>}<circle cx={x} cy={y} r={7.5*unit} fill={chosen?'#2575d8':'white'} stroke={chosen?'white':'#2575d8'} strokeWidth={2.7*unit}/>{stationLabels.has(s.id)&&<text data-destination-label x={drawer?x:x+10*unit} y={y-(drawer?12:6)*unit} textAnchor={drawer?'middle':'start'} fontSize={(drawer?9.5:11)*unit} strokeWidth={3*unit}>{s.name}</text>}</g>;})}
  {(showTrains||starterPrompt?positions:[]).map(t=>{const [x,y]=project(t.coordinates);return <g key={t.trainId} data-testid={'ui05-marker-'+t.trainId} data-x={x} data-y={y} role="button" tabIndex={0} aria-label={displayTrain(t.trainId)} onClick={()=>{if(!drag.current)selectTrain(t.trainId,tutorial!=='create');}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectTrain(t.trainId,tutorial!=='create');}}}>{source&&!battery&&<VerifiedTrainTween graph={source.graph} motion={rowsById.get(t.trainId)?.trip?.motion}/>}<circle cx={x} cy={y} r={22*unit} fill="transparent"/>{starterPrompt===t.trainId&&<path className="rc-starter-arrow" transform={'translate('+x+' '+y+') scale('+unit+')'} d="M0 19 9 29H4V39H-4V29H-9Z" fill="#c62f37" stroke="white" pointerEvents="none"/>}<circle cx={x} cy={y} r={13*unit} fill="white" stroke={t.state==='RUNNING'||t.state==='DWELL'?'#9636a3':'#377c3c'} strokeWidth={3*unit}/><g transform={'translate('+(x-7*unit)+' '+(y-6*unit)+') scale('+unit+')'} fill="#192044"><rect x="0" y="1" width="14" height="9" rx="3"/><circle cx="3" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><rect x="9" y="3" width="3" height="3" fill="white"/></g></g>;})}
+ {geography==='ready'&&!picking&&!drawer&&!mapSearch&&<AtlasScale bounds={backdropBounds} zoom={camera.zoom}/>}
  </svg></div>
  <header className="rc-hud"><div className="rc-hud-value"><small>ACCOUNT</small><strong>{m?cash(m.liquidity.availableCashMinor):'—'}</strong></div><div className="rc-hud-value"><small>POINTS</small><strong className="rc-points">{points??'—'}</strong></div><div className="rc-hud-spacer"/>
  <button className="rc-ring" style={{borderColor:'#167bd5',borderRightColor:fuel===null||fuel<75?'#8992ad':'#167bd5',borderBottomColor:fuel===null||fuel<50?'#8992ad':'#167bd5',borderLeftColor:fuel===null||fuel<25?'#8992ad':'#167bd5'}} aria-label={'Fuel inventory '+(fuel===null?'unavailable':fuel+'%')} onClick={()=>openEnergy('mL')}><Fuel/></button>
@@ -309,7 +310,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  <button aria-label="Notifications" onClick={()=>setMail(v=>!v)}><Mail/></button><button aria-label="Game settings" onClick={()=>setSettings(v=>!v)}><Settings/></button></header>
  <div className="rc-company-strip"><Building2 size={16}/><span>{companyName.toUpperCase()}</span><span style={{marginLeft:'auto'}}>{m?.governance.stage??'—'}</span></div>
  <div className="rc-map-note">{geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
- {atlas?<> · SoI boundaries · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a><br/>Solid: reviewed reference rail · Colour: game routes</>:<> · current rail data not installed{showTracks&&camera.zoom<.65&&<><br/>Thin lines: historical rail overview</>}{showTracks&&mapChoices&&<><br/>Dashed: configured game links</>}</>}</div>
+ {atlas?<> · SoI boundaries · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a><br/>{showTracks&&<AtlasTrackLegend graph={atlas.graph}/>}</>:<> · current rail data not installed{showTracks&&camera.zoom<.65&&<><br/>Thin lines: historical rail overview</>}{showTracks&&mapChoices&&<><br/>Dashed: configured game links</>}</>}</div>
  {starterPrompt&&<div className="rc-coach rc-first-map-coach" role="status"><strong>Welcome to Railway CEO</strong><span>Tap your starter train on the map to begin.</span></div>}
  <nav className="rc-side-nav" aria-label="Game navigation">{NAV.map(([id,label,Icon])=><button key={id} className={id==='shop'?'rc-shop':undefined} disabled={busy} onClick={()=>id==='energy'?openEnergy('mL'):openSub(id)}><span className="rc-hex"><Icon/></span><span>{label}</span></button>)}</nav>
  {!drawer&&!picking&&<button className="rc-list-toggle" aria-label="Open train list" onClick={()=>{setStarterSeen(true);showBucket(row?bucketFor(row):'yarded');}}><List/></button>}

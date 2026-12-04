@@ -1,9 +1,12 @@
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
+import {AtlasBackdrop,AtlasTrackLegend} from '../private-play/ReferenceAtlas';
 import {createHash} from 'node:crypto';
 import {describe, expect, it} from 'vitest';
 import {RailGraph} from '../src/rail/graph';
 import {
- atlasProject,atlasStroke,decodeAtlasAdmin,decodeAtlasManifest,decodeOverviewTracks,decodeReferenceGraph,findAtlasRoute,
- indexAtlasLines,matchAtlasStations,readPinnedAtlasJson,referenceTrackLines,verifyReferenceGraph,
+ atlasProject,atlasScaleBar,atlasStroke,decodeAtlasAdmin,decodeAtlasManifest,decodeOverviewTracks,decodeReferenceGraph,findAtlasRoute,
+ indexAtlasLines,matchAtlasStations,readPinnedAtlasJson,referenceTrackLines,referenceStationLabels,stationLabelVisible,verifyReferenceGraph,
 } from '../src/rail/map/reference-atlas';
 
 const prov={sourceUrl:'urn:railway:atlas-fixture',sourceId:'atlas-fixture',sourceVersion:'1',license:'test-only',qualityFlags:['SYNTHETIC_NOT_REAL_DATA']};
@@ -24,6 +27,14 @@ const manifest=()=>({schema:1,scope:'REVIEWED_CIVILIAN_REFERENCE_ONLY',rail:{sha
 const admin=()=>({units:Array.from({length:36},(_,i)=>({id:'test-'+i,name:'Unit '+i,label:a,capitals:[{name:'Test Seat '+i,coordinates:a}],lines:[[a,b,c,a]]}))});
 
 describe('private reference atlas',()=>{
+ it('reports a rounded map scale that responds to actual latitude and zoom',()=>{
+   const equator=atlasProject([80,0])[1];
+   const overview=atlasScaleBar(equator,.11)!,local=atlasScaleBar(equator,1.7)!;
+   expect(overview.metres).toBeGreaterThan(local.metres);
+   expect(local.px).toBeLessThanOrEqual(88.01);
+   expect(atlasScaleBar(atlasProject([80,60])[1],1.7)!.metres).toBeLessThan(local.metres);
+   expect(atlasScaleBar(equator,0)).toBeNull();
+ });
  it('traces curved source coordinates and explicit directed turns, not the cheaper denied line',()=>{
    const r=findAtlasRoute(build(),'from','to');
    expect(r.kind).toBe('route');
@@ -65,6 +76,43 @@ describe('private reference atlas',()=>{
    expect(query({x:605,y:85,width:6,height:15}).map(e=>e.id)).toContain('curve');
    expect(query({x:0,y:0,width:10,height:10})).toEqual([]);
    expect(atlasStroke([a,bend,b].map(x=>atlasProject([x[0],x[1]])))).toMatch(/M.*L.*L/);
+ });
+ it('expands reviewed station names by topology and zoom without making coincident stops junctions',()=>{
+   const labels=referenceStationLabels(build());
+   const expected=(z:number)=>labels.filter(s=>stationLabelVisible(s,z)).map(s=>s.id);
+   expect(expected(.11)).toEqual([]);
+   expect(expected(.4)).toEqual(['via']);
+   expect(expected(1)).toEqual(['cross','from','not-connected','to','via']);
+   expect(labels.find(s=>s.id==='not-connected')?.connections).toBe(0);
+ });
+ it('uses recorded electrification and treats conflicting mirrored metadata as unknown',()=>{
+   const raw=fixture();
+   raw.edges[0].electrification='yes';raw.edges[1].electrification='no';raw.edges[3].electrification='no';
+   let rows=referenceTrackLines(new RailGraph(raw));
+   expect(rows.find(r=>r.id==='curve')?.power).toBe('unknown');
+   expect(rows.find(r=>r.id==='branch')?.power).toBe('no');
+   raw.edges[1].electrification='yes';
+   rows=referenceTrackLines(new RailGraph(raw));
+   expect(rows.find(r=>r.id==='curve')?.power).toBe('yes');
+ });
+ it('renders the reviewed rail layer with named detail and no browse markers',()=>{
+   const raw=fixture();raw.edges[0].electrification='yes';raw.edges[1].electrification='yes';raw.edges[3].electrification='no';
+   const graph=new RailGraph(raw),official=decodeAtlasAdmin(admin());
+   const markup=(showStationNames:boolean,zoom=1)=>renderToStaticMarkup(createElement(AtlasBackdrop,{
+    atlas:{graph,admin:official,date:'2026-12-01',edition:'test'},
+    bounds:{x:470,y:-90,width:380,height:420},zoom,showCities:false,showAdmin:true,showTracks:true,showPreview:false,
+    route:null,selected:[],showStationNames,
+   }));
+   const close=markup(true);
+   expect(close).toContain('data-atlas-rail="yes"');
+   expect(close).toContain('data-atlas-rail="no"');
+   expect(close).toContain('data-atlas-admin="test-0"');
+   expect(close).toContain('fill-rule="evenodd"');
+   expect(close).toContain('data-atlas-label="station"');
+   expect(close).not.toContain('<circle');
+   expect(markup(false)).not.toContain('data-atlas-label="station"');
+   expect(markup(true,.12)).not.toContain('data-atlas-label="station"');
+   expect(renderToStaticMarkup(createElement(AtlasTrackLegend,{graph}))).toContain('Power not recorded');
  });
  it('rejects fixture or provisional geometry as a real reference pack',()=>{
    expect(()=>decodeReferenceGraph(fixture())).toThrow('fictional graph');
