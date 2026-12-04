@@ -61,9 +61,9 @@ try{
  await game(p).waitFor({timeout:35000});
  if(process.env.RAILWAY_LEGACY_PAID_PROBE==='1'){
   await p.getByTestId('ui05-marker-trn-01').click({timeout:35000});
-  await game(p).getByRole('button',{name:'CREATE NEW ROUTE',exact:true}).click();
+  await game(p).getByRole('button',{name:/CREATE NEW ROUTE/}).click();
   const picker=game(p).getByRole('region',{name:'Route selection'});
-  await picker.getByRole('button',{name:'SUGGEST ROUTE',exact:true}).click();
+  await picker.getByRole('button',{name:/SUGGEST ROUTE/}).click();
   const ticket=game(p).getByRole('region',{name:'Route and ticket review'});
   await ticket.getByRole('button',{name:/^(PREPARE DEPARTURE|PREVIEW ROUTE LICENCE)$/}).click({timeout:35000});
   const licence=ticket.getByRole('button',{name:'CONFIRM LICENCE',exact:true});

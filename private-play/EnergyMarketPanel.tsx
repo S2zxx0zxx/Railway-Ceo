@@ -95,7 +95,7 @@ function PriceHistory({history,unit}:{history:History;unit:Unit}){
 export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSerialized,localClock}:{store:Store;onClose:()=>void;initialUnit?:Unit;revision?:number;runSerialized?:RunSerialized;localClock?:ClockReview}){
   const [unit,setUnit]=useState<Unit>(initialUnit),[data,setData]=useState<Data>(),[qty,setQty]=useState('0'),[preview,setPreview]=useState<Preview>(),[busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
   const [supplier,setSupplier]=useState(''),[contractQty,setContractQty]=useState(''),[drawDrafts,setDrawDrafts]=useState<Record<string,string>>({});
-  const lock=useRef(false),live=useRef(false),generation=useRef(0),review=useRef<HTMLElement>(null);
+  const lock=useRef(false),live=useRef(false),generation=useRef(0),review=useRef<HTMLElement>(null),noticeRef=useRef<HTMLParagraphElement>(null);
   async function refresh(){
     const n=++generation.current,d=await store.financeView();
     if(live.current&&n===generation.current)setData(d);
@@ -112,6 +112,9 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
     review.current?.scrollIntoView({block:'nearest'});
     review.current?.focus({preventScroll:true});
   },[preview]);
+  useEffect(()=>{
+    if(notice.startsWith('Saved:')||notice.startsWith('Already recorded:'))noticeRef.current?.scrollIntoView({block:'nearest'});
+  },[notice]);
   async function run(action:()=>Promise<void>){
     if(lock.current)return;
     lock.current=true;setBusy(true);setError('');setNotice('');
@@ -182,7 +185,7 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',revision,runSe
     <div className="rc-energy" data-unit={unit}>
       {!data&&!error&&<p role="status">Reading energy inventory…</p>}
       {error&&<p className="rc-energy-error" role="alert">{error}</p>}
-      {notice&&<p className="rc-energy-notice" role="status">{notice}</p>}
+      {notice&&<p ref={noticeRef} className="rc-energy-notice" role="status">{notice}</p>}
       {data&&unavailable&&blocked&&<p className="rc-energy-error">{unavailable}</p>}
       {(!data||!market)&&<button type="button" disabled={busy} className="rc-energy-soft" onClick={()=>void run(async()=>{await refresh();})}>Refresh saved market</button>}
       {data&&(!market||!stock||!price)&&<p>This unit has no configured market or storage.</p>}

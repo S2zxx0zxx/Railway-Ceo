@@ -85,11 +85,14 @@ try{
   await shot(p,'04-regional-real-review');
   await confirm.getByRole('button',{name:'CONFIRM TRANSACTION',exact:true}).click();
   await regional.getByText(/remaining/).first().waitFor();
+  await p.getByText('Saved: Lock regional price for 1 L',{exact:true}).waitFor();
   await shot(p,'05-saved-supplier-contract');
   await context.close();context=null;
   p=await openPage();await game(p).waitFor();await activateNav(p);
   await nav(p,'FUEL/SPOT').click();
-  await p.getByRole('region',{name:'Regional contracts',exact:true}).getByText(/remaining/).first().waitFor();
+  const restoredContract=p.getByRole('region',{name:'Regional contracts',exact:true}).getByText(/remaining/).first();
+  await restoredContract.waitFor();
+  await restoredContract.scrollIntoViewIfNeeded();
   await shot(p,'06-contract-after-browser-restart');
   await p.getByRole('button',{name:'Spot',exact:true}).click();
   const feeder=p.getByRole('region',{name:'Shared feeder meter',exact:true});

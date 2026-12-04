@@ -114,6 +114,13 @@ try{
   await operations.getByText('Current speed',{exact:true}).waitFor();
   await operations.getByText('Expected ETA (sim)',{exact:true}).waitFor();
   await operations.getByText('Diesel held',{exact:true}).waitFor();
+  // Require a real clock-driven sample after departure; 0 km/h at the
+  // opening instant alone is not evidence that the telemetry updates.
+  await p.waitForFunction(()=>{
+   const rows=[...document.querySelectorAll('[aria-label="Train operations"] dt')];
+   const val=(label)=>parseFloat(rows.find(row=>row.textContent===label)?.nextElementSibling?.textContent?.replaceAll(',','')??'0');
+   return val('Current speed')>0&&val('Distance travelled')>0;
+  },undefined,{timeout:25000});
   await operations.scrollIntoViewIfNeeded();
   await p.screenshot({path:resolve(screenshots,'15-live-speed-distance-eta-load.png')});
   await operations.getByRole('button',{name:'OPEN TRIP RECEIPT',exact:true}).click();
