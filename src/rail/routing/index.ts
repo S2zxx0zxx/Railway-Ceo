@@ -1,13 +1,19 @@
 import { decodeTrainProfile, type RouteError } from '../../domain/models';
 import { gaugeMm, volts, hertz, integer, checkedAdd, secondsForDistance, speedKmh } from '../../domain/units';
-import { object, id, sha256, enumeration, nullable, refine, list, type Decoded } from '../../domain/validation';
+import { object, id, sha256, enumeration, nullable, refine, list, record, distinct, type Decoded } from '../../domain/validation';
 import { RailGraph, type GraphEdge, type ReadonlyTree } from '../graph';
 import { RailCompatibility, decodeCompatibilityPolicy, type OperatingMode, type Traversal, type InferenceNotice } from '../compatibility';
 import { sha256Sync } from '../domain-checkpoint';
 
 export const decodeOperating = refine(object({mode:enumeration(['diesel','electric','steam']),gaugeMm,voltageV:nullable(volts),frequencyHz:nullable(hertz)}),o=>o.mode==='electric'?o.voltageV!==null&&o.frequencyHz!==null:o.voltageV===null&&o.frequencyHz===null,'invalid operating mode');
-export const decodeRouteRequest = object({routeId:id,graphSha256:sha256,trainProfileSha256:sha256,policySha256:sha256,profile:decodeTrainProfile,policy:decodeCompatibilityPolicy,stopIds:refine(list(id,2,32),s=>s.every((x,i)=>i===0||s[i-1]!==x),'duplicate consecutive stops'),objective:enumeration(['distance','time']),initialOperating:decodeOperating,maxLabels:(v,p)=>integer(v,p,1,100000),maxWork:(v,p)=>integer(v,p,1,1000000)});
-export type RouteRequest = Decoded<typeof decodeRouteRequest>;
+const routeRequestShape = {routeId:id,graphSha256:sha256,trainProfileSha256:sha256,policySha256:sha256,profile:decodeTrainProfile,policy:decodeCompatibilityPolicy,stopIds:refine(list(id,2,32),s=>s.every((x,i)=>i===0||s[i-1]!==x),'duplicate consecutive stops'),objective:enumeration(['distance','time']),initialOperating:decodeOperating,maxLabels:(v:unknown,p?:string)=>integer(v,p,1,100000),maxWork:(v:unknown,p?:string)=>integer(v,p,1,1000000)};
+const decodeLegacyRouteRequest=object(routeRequestShape);
+const decodePinnedRouteRequest=object({...routeRequestShape,exactEdgeIds:distinct(list(id,1,1024),x=>x)});
+export type RouteRequest = Decoded<typeof decodeLegacyRouteRequest>&{exactEdgeIds?:string[]};
+/** An optional authored path remains subject to the usual graph, train, turn, and range gates. */
+export function decodeRouteRequest(input:unknown,path='route request'):RouteRequest {
+  return Object.hasOwn(record(input,path),'exactEdgeIds')?decodePinnedRouteRequest(input,path):decodeLegacyRouteRequest(input,path);
+}
 export type RoutingError = RouteError|'STALE_PROFILE'|'STALE_POLICY'|'SEARCH_LIMIT'|'CANCELLED'|'WORKER_UNAVAILABLE';
 export type RoutingFailure = Readonly<{ok:false;code:RoutingError;reason:string}>;
 export type RouteStep = Readonly<{edgeId:string;from:string;to:string;geometry:GraphEdge['geometry'];operating:Readonly<OperatingMode>;distanceM:number;travelS:number;turnPenaltyS:number;reversal:boolean;modeChanged:boolean}>;
@@ -64,6 +70,15 @@ async function searchRoute(graph:RailGraph,input:unknown,cancel:()=>boolean,excl
   try{if(await profileHash(q.profile)!==q.trainProfileSha256)return failure('STALE_PROFILE','PROFILE_HASH_MISMATCH');if(await policyHash(q.policy)!==q.policySha256)return failure('STALE_POLICY','POLICY_HASH_MISMATCH');}catch{return failure('INVALID_INPUT','HASH_UNAVAILABLE');}
   if(cancel())return failure('CANCELLED','CANCELLED');
   let compat:RailCompatibility,stops:Set<string>[];try{compat=new RailCompatibility(graph,q.profile,q.policy);stops=q.stopIds.map(s=>new Set(graph.station(s).nodeIds));}catch{return failure('INVALID_INPUT','INVALID_STATION_OR_POLICY');}
+  let exact:Set<string>|undefined;
+  if(q.exactEdgeIds){
+    try {
+      graph.pathLength(q.exactEdgeIds);
+      const seq=q.exactEdgeIds.map(e=>graph.edge(e)), nodes=[seq[0].from,...seq.map(e=>e.to)];
+      if(new Set(nodes).size!==nodes.length||!stops[0].has(nodes[0])||!stops.at(-1)!.has(nodes.at(-1)!))return failure('INVALID_INPUT','PINNED_PATH_ENDPOINTS');
+      exact=new Set(q.exactEdgeIds);
+    }catch{return failure('INVALID_INPUT','PINNED_PATH_DISCONTINUOUS');}
+  }
   const choices=modes(q);if(!q.profile.gaugesMm.includes(q.initialOperating.gaugeMm)||!choices.some(m=>modeKey(m)===modeKey(q.initialOperating)))return failure(q.initialOperating.mode==='electric'&&q.profile.voltagesV.length>1&&q.profile.frequenciesHz.length>1?'DATA_MISSING':'INCOMPATIBLE_PROFILE','INITIAL_MODE_NOT_SUPPORTED');
   let serial=0,work=0,missing=false,incompatible=false,overflow=false;
   const less=(a:Label,b:Label)=>((q.objective==='time'?num(a.time,b.time)||num(a.distance,b.distance):num(a.distance,b.distance)||num(a.time,b.time))||num(a.serial,b.serial))<0;
@@ -72,7 +87,7 @@ async function searchRoute(graph:RailGraph,input:unknown,cancel:()=>boolean,excl
   for(const node of [...stops[0]].sort(cmp))if(!add({excludedPrefix:excluded.length?0:-1,node,nextStop:1,operating:q.initialOperating,distance:0,time:0,notices:[],anchor:node}))return failure('SEARCH_LIMIT','LABEL_LIMIT');
   const rejected=(code:string,reason:string)=>{if(code==='DATA_MISSING')missing=true;else if(code==='INCOMPATIBLE_PROFILE')incompatible=true;else if(reason==='TURN_PENALTY_OVERFLOW')overflow=true;};
   while(heap.size){if(cancel())return failure('CANCELLED','CANCELLED');if(++work>q.maxWork)return failure('SEARCH_LIMIT','WORK_LIMIT');const cur=heap.pop();if(cur.dead)continue;if(cur.nextStop===stops.length&&cur.step)return success(q,cur);
-    for(const edge of graph.outgoing(cur.node))for(const o of cur.traversal?choices:[q.initialOperating]){if(cancel())return failure('CANCELLED','CANCELLED');if(++work>q.maxWork)return failure('SEARCH_LIMIT','WORK_LIMIT');
+    for(const edge of graph.outgoing(cur.node))if(!exact||exact.has(edge.id))for(const o of cur.traversal?choices:[q.initialOperating]){if(cancel())return failure('CANCELLED','CANCELLED');if(++work>q.maxWork)return failure('SEARCH_LIMIT','WORK_LIMIT');
       const t:Traversal={edgeId:edge.id,from:edge.from,to:edge.to,operating:o};const a=cur.traversal?compat.evaluateTurn({incoming:cur.traversal,outgoing:t}):compat.evaluateEdge(t);if(!a.ok){rejected(a.code,a.reason);continue;}
       if(edge.lengthM>q.profile.rangeM-cur.distance){incompatible=true;continue;}
       let travel:number,time:number,distance:number;const penalty='penaltyS' in a?a.penaltyS:0;

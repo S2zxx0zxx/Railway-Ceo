@@ -61,12 +61,13 @@ export async function preparePrivateFreightLoads() {
  * vehicle volume, not a lighter substitute to which the stock was never
  * calibrated. Inputs are the trusted, authored dedicated corridor registry. */
 export async function prepareSharedPrivateFreightLoads(
-  corridors:readonly Readonly<{id:string;origin:string;destination:string}>[],
+  corridors:readonly Readonly<{id:string;origin:string;destination:string;gameCargo?:'container'}>[],
   catalogForWagons?:RollingStockCatalog,
 ){
   const authorities=corridors.map(c=>{
     const cargo=Object.hasOwn(cargoByCorridor,c.id)?cargoByCorridor[c.id as keyof typeof cargoByCorridor]:
-      Object.hasOwn(returnCargoByCorridor,c.id)?returnCargoByCorridor[c.id as keyof typeof returnCargoByCorridor]:null;
+      Object.hasOwn(returnCargoByCorridor,c.id)?returnCargoByCorridor[c.id as keyof typeof returnCargoByCorridor]:
+      c.gameCargo==='container'&&c.id.startsWith('b01-')?container:null;
     if(!cargo)throw Error('Missing trusted freight commodity for corridor '+c.id);
     if(c.origin===c.destination)throw Error('Industrial freight origin and destination match');
     return {...c,...cargo};

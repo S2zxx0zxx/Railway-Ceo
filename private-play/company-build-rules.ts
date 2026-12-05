@@ -11,7 +11,7 @@ export const readCompanyProfile=(value:string|null):CompanyProfile=>value==='cur
 export const otherCompanyProfile=(slot:CompanyProfile):CompanyProfile=>slot==='original'?'current-rules':'original';
 
 const ruleLabels={
- marketPolicy:'Regional energy rules',economyStart:'Current opening economy',
+ playableNetworkRevision:'Playable track and journey pacing',marketPolicy:'Regional energy rules',economyStart:'Current opening economy',
  freightLoadRevision:'Booked freight loads',freightCohortRevision:'Freight demand cohorts',freightReturnRevision:'Freight return loads',
  tractionRevision:'Motion and loaded traction',longSaveRevision:'Extended save history',paidMissionsRevision:'Paid mission rewards',
  fleetProgressRevision:'Earned fleet expansion',capexIndexRevision:'Regional capital index',dividendRevision:'Dividends',

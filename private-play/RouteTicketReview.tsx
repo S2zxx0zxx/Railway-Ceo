@@ -42,8 +42,8 @@ function duration(s:number){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,series,industry,suggestedName,remainingDemand,availableCashMinor}:{
-  template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
+export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,series,industry,suggestedName,remainingDemand,availableCashMinor}:{
+  template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;onRegisterSeries?:(hours:number,count:number)=>void;onCancelSeries?:()=>void;
   industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
@@ -85,7 +85,9 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
           ['Track length',distance(template.route.distanceM)],
           ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
           ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),
-          ['Base route time (estimate)',duration(template.durationS)],
+          ['Base route time (estimate)',duration(template.durationS)+(simulationRate?' game time':'')],
+          ...(simulationRate?[[`Approx. real time at ${simulationRate}×`,duration(Math.ceil(template.durationS/simulationRate))]] as const:[]),
+          ...(template.risks??[]).filter(r=>r.id==='dated-chainage'||r.id==='game-distance').map(r=>['Distance basis',r.reason] as const),
           ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),
           ...(remainingDemand===undefined?[]:[['Remaining demand',count(remainingDemand)]] as const),
           ['Subsidy',inspection?.subsidyProgramId?'Configured; awarded at settlement if eligible':'No programme for this service'],
