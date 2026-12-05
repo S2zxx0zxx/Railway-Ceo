@@ -5,6 +5,7 @@ import './map-controls.css';
 
 type Props={
  zoom:number;
+ satelliteReady?:boolean; satelliteActive?:boolean; onChooseSatellite?:(active:boolean)=>void;
  onZoom:(factor:number)=>void;
  onFrameIndia:()=>void;
  tracksVisible?:boolean;
@@ -18,7 +19,7 @@ type Props={
 };
 
 export function MapControls({
- zoom,onZoom,onFrameIndia,tracksVisible,onToggleTracks,labelsVisible,onToggleLabels,trainsVisible,onToggleTrains,
+ zoom,onZoom,onFrameIndia,satelliteReady,satelliteActive,onChooseSatellite,tracksVisible,onToggleTracks,labelsVisible,onToggleLabels,trainsVisible,onToggleTrains,
  citiesVisible,onToggleCities,adminVisible,adminLayerLabel,onToggleAdmin,
 }:Props){
  const [popover,setPopover]=useState<'layers'|'hints'|null>(null);
@@ -52,14 +53,17 @@ export function MapControls({
   {popover==='layers'&&<section className="rc-map-popover" id={layersId} aria-label="Map layers">
    <header><h2>Map layers</h2><button type="button" className="rc-map-popover-close" aria-label="Close map layers" onClick={()=>{close();layersButton.current?.focus();}}><X aria-hidden="true"/></button></header>
    <div className="rc-map-theme-grid" aria-label="Base map themes">
-    <button type="button" className="rc-map-theme" aria-pressed="true" onClick={()=>{close();layersButton.current?.focus();}}>
+    <button type="button" className="rc-map-theme" aria-pressed={!satelliteActive} onClick={()=>{onChooseSatellite?.(false);close();layersButton.current?.focus();}}>
      <span className="rc-map-theme-thumb rc-map-theme-physical" aria-hidden="true"><Globe2/></span>
      <span>Physical map</span>
     </button>
-    <div className="rc-map-theme rc-map-theme-locked" aria-disabled="true">
+    {satelliteReady?<button type="button" className="rc-map-theme" aria-pressed={satelliteActive} onClick={()=>{onChooseSatellite?.(true);close();layersButton.current?.focus();}}>
+     <span className="rc-map-theme-thumb rc-map-theme-satellite" aria-hidden="true"><Globe2/></span>
+     <span>Satellite</span>
+    </button>:<div className="rc-map-theme rc-map-theme-locked" aria-disabled="true">
      <span className="rc-map-theme-thumb rc-map-theme-satellite" aria-hidden="true"><Lock/></span>
      <span>Satellite</span><small>Not installed</small>
-    </div>
+    </div>}
     <div className="rc-map-theme rc-map-theme-locked" aria-disabled="true">
      <span className="rc-map-theme-thumb rc-map-theme-street" aria-hidden="true"><Lock/></span>
      <span>Street map</span><small>Not installed</small>
