@@ -24,6 +24,23 @@ if((atlasPath||atlasPin)&&(!privatePlay||!atlasPath||!atlasPin||process.env.CI||
   throw Error('Reviewed real atlas requires an owner-private, non-CI India build and exact manifest pin');
 }
 const privateAssetsDir = resolve(process.env.RAILWAY_PRIVATE_ASSETS || 'private-play-assets');
+const satellitePin=process.env.RAILWAY_SATELLITE_MANIFEST_SHA256;
+if(satellitePin&&(!privatePlay||!/^[a-f0-9]{64}$/.test(satellitePin)))throw Error('Private satellite pack requires an exact manifest pin');
+async function stageSatellite(input:string,destination:string,pin:string){
+  const source=resolve(input,'satellite'),target=resolve(destination,'satellite');
+  const manifest=await readFile(resolve(source,'manifest.json'));
+  if(manifest.length>65536||createHash('sha256').update(manifest).digest('hex')!==pin)throw Error('Satellite pack pin mismatch');
+  const {decodeSatellitePack}=await import('./src/rail/map/satellite-backdrop');
+  const {world,tiles}=decodeSatellitePack(JSON.parse(manifest.toString('utf8')));
+  await mkdir(target,{recursive:true});
+  for(const tile of [world,...tiles]){
+    const data=await readFile(resolve(source,tile.file));
+    if(data.length!==tile.bytes||data.toString('ascii',0,4)!=='RIFF'||data.toString('ascii',8,12)!=='WEBP'||
+       createHash('sha256').update(data).digest('hex')!==tile.sha256)throw Error('Satellite tile mismatch: '+tile.file);
+    await writeFile(resolve(target,tile.file),data);
+  }
+  await writeFile(resolve(target,'manifest.json'),manifest);
+}
 const out = resolve(
   candidate
     ? process.env.RAILWAY_CANDIDATE_OUT!
@@ -94,6 +111,7 @@ function offline(): Plugin {
           await copyFile(resolve(brandSrc, f), resolve(brandDest, f));
         }
         await stagePrivateGeography(privateAssetsDir,out);
+        if(satellitePin)await stageSatellite(privateAssetsDir,out,satellitePin);
         if(atlasPath&&atlasPin){
           const {stageReviewedAtlas}=await import('./tools/private-play/stage-reviewed-atlas');
           await stageReviewedAtlas(process.cwd(),out,atlasPath,atlasPin);
@@ -215,6 +233,6 @@ export default defineConfig({
   publicDir: false,
   base: './',
   plugins: [react(), offline()],
-  define: {__RAILWAY_ATLAS_SHA256__:JSON.stringify(atlasPin??null)},
+  define: {__RAILWAY_ATLAS_SHA256__:JSON.stringify(atlasPin??null),__RAILWAY_SATELLITE_SHA256__:JSON.stringify(satellitePin??null)},
   build: { outDir: out, emptyOutDir: true, target: 'esnext' },
 });
