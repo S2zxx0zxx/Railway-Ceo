@@ -235,10 +235,13 @@ try {
   assert.equal(await game.locator('[data-atlas-scale-metres]').count(),0,'No scale overlay');
   if(cli['gameplay-panels']){
     const field=game.locator('.rc-map-plane > svg');
+    const full=Number((await field.getAttribute('viewBox')).split(' ')[2]);
+    await game.getByRole('button',{name:'Zoom in',exact:true}).tap();
+    await page.waitForFunction(width=>Number(document.querySelector('.rc-map-plane > svg').getAttribute('viewBox').split(' ')[2])<width*.8,full);
     const before=Number((await field.getAttribute('viewBox')).split(' ')[2]);
     await game.getByRole('button',{name:'Fit India'}).tap();
     const vb=(await field.getAttribute('viewBox')).split(' ').map(Number);
-    assert.ok(vb[2]>before*4&&vb[0]<=-1350&&vb[0]+vb[2]>=1900&&vb[1]<=-1400&&vb[1]+vb[3]>=1800,'Physical framing must fit the full India extent');
+    assert.ok(vb[2]>before*1.2&&vb[0]<=-1350&&vb[0]+vb[2]>=1900&&vb[1]<=-1400&&vb[1]+vb[3]>=1800,'Physical framing must fit the full India extent');
     await game.locator('[data-geographic-backdrop=ready]').waitFor({state:'attached'});
     await page.screenshot({path:`${outDir}/11_india_fit.png`});
     await game.getByRole('button',{name:'Map layers'}).tap();
@@ -336,7 +339,9 @@ try {
   await picker.waitFor();
   const dots=game.locator('svg g[aria-label^="Destination "]');
   assert.ok(await dots.count()>0,'At least one authenticated destination dot is required');
+  assert.equal(await game.locator('[data-selected-route],[data-configured-link],[data-atlas-overview-tracks],[data-atlas-rail]').count(),0);
   await page.screenshot({path:`${outDir}/02_route_picker_390.png`});
+  const preview=game.getByRole('region',{name:'Selected route',exact:true});
   const review=game.getByRole('region',{name:'Route and ticket review'});
   const showVariants=game.getByRole('region',{name:'Services to selected destination'});
   if(cli['check-route-variants']){
@@ -354,9 +359,10 @@ try {
   }else{
     if(cli['tap-destination'])await dots.first().press('Enter');
     else await picker.getByRole('button',{name:'SUGGEST ROUTE'}).click();
-    const next=await Promise.race([review.waitFor().then(()=> 'review'),showVariants.waitFor().then(()=> 'variants')]);
+    const next=await Promise.race([preview.waitFor().then(()=> 'preview'),showVariants.waitFor().then(()=> 'variants')]);
     if(next==='variants')await showVariants.locator('[data-route-template]').first().click();
   }
+  await preview.getByRole('button',{name:'REVIEW TICKET',exact:true}).click();
   await review.waitFor();
   await review.getByRole('heading',{name:'TICKETING',exact:true}).waitFor();
   assert.equal(await review.getByRole('button',{name:'DEPART',exact:true}).count(),0);
@@ -388,6 +394,7 @@ try {
   const receipt=game.getByRole('region',{name:'Departure summary'});
   await receipt.waitFor({timeout:90000});
   await receipt.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished.catch(()=>{}))));
+  assert.equal(await game.locator('[data-selected-route],[data-destination-station]').count(),0,'Committed movement does not paint route selection geometry');
   await page.screenshot({path:`${outDir}/03_departure_390.png`});
   await game.getByRole('button',{name:'Close departure summary'}).click();
   const marker=game.getByTestId('ui05-marker-trn-01');

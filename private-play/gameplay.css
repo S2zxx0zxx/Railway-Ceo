@@ -30,6 +30,7 @@
 @media(orientation:landscape) and (max-height:500px){.rc-first-map-coach{top:88px}}
 .rc-game[data-welcome] .rc-map-note{top:auto;bottom:max(74px,calc(env(safe-area-inset-bottom) + 50px));max-width:calc(100% - 12px)}
 .rc-destination-panel{top:max(10vh,calc(env(safe-area-inset-top) + 56px));max-height:min(60dvh,330px);animation:rc-panel-enter .18s ease-out}
+.rc-selected-route-panel{max-width:400px;margin-inline:auto}.rc-selected-route-panel button{min-height:44px}.rc-selected-route-panel h2{margin-bottom:3px}
 .rc-destination-list{display:grid;gap:6px;margin-top:8px;text-align:left}
 .rc-destination-list button small{display:block;margin-top:2px;font-size:inherit;font-weight:500}
 .rc-destination-panel details{margin-top:8px;font-size:12px}

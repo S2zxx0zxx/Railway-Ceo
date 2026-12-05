@@ -9,6 +9,7 @@ export function inServiceAtStation(row:Row):boolean;
 export function serviceDestinations(row:Row|undefined,templates:Management['templates'],kind:ServiceKind):Template[];
 export function passengerDestinations(row:Row|undefined,templates:Management['templates']):Template[];
 export function destinationChoices(templates:readonly Template[]):Map<string,Template>;
+export function sharedDestinationPath(variants:readonly Template[]):Template|undefined;
 export function percentStock(stock:Management['inventory'][number]|undefined):number|null;
 export function tutorialStep(trips:Management['trips']):'create'|'travel'|'done';
 export function stationBookingLabels(template:Template):string[];

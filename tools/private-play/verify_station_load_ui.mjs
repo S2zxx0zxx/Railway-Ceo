@@ -90,6 +90,7 @@ try{
  assert.match(await configured.textContent(),/Passengers: Howrah.+to Kharagpur/i);
  assert.equal(await picker.locator('[data-route-template="hwh-tata--rc-dp-01"]').count(),1);
  await configured.click();
+ await game(p).getByRole('button',{name:'REVIEW TICKET',exact:true}).click();
  const review=game(p).getByRole('region',{name:'Route and ticket review'});
  await review.getByText('Where bookings travel',{exact:true}).waitFor();
  await review.getByRole('button',{name:'PREVIEW ROUTE LICENCE',exact:true}).click();

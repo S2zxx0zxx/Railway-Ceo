@@ -40,6 +40,9 @@ try{
  const game=p.getByRole('main',{name:'Railway CEO gameplay'});await game.waitFor();
  assert.equal(await game.getByTestId('ui05-marker-trn-01').count(),1);
  const pins=game.locator('[data-destination-station]');
+ const selectedLine=game.locator('[data-selected-route]');
+ const backgroundTracks=game.locator('[data-atlas-overview-tracks],[data-atlas-rail],[data-configured-link]');
+ const assertNoTracks=async()=>{assert.equal(await backgroundTracks.count(),0);assert.equal(await selectedLine.count(),0);};
  assert.equal(await pins.count(),0);
  assert.equal(await game.locator('.rc-map-plane circle:not([data-x] circle)').count(),0);
  const cash=await game.locator('.rc-hud-value strong').first().textContent();assert.equal(cash,'₹10,00,000.00');
@@ -54,7 +57,7 @@ try{
   overlap:[...document.querySelectorAll('[data-atlas-label]')].map(e=>e.getBoundingClientRect()).some((r,i,a)=>a.slice(0,i).some(o=>r.left<o.right&&r.right>o.left&&r.top<o.bottom&&r.bottom>o.top)),
 
  }));
- const wide=await inspect();console.log('Opening map:',wide.labels.join(', '));assert.ok(wide.overviewSegments>=440);assert.equal(wide.officialBorders,0);
+ const wide=await inspect();console.log('Opening map:',wide.labels.join(', '));await assertNoTracks();assert.equal(wide.overviewSegments,0);assert.equal(wide.officialBorders,0);
  const essentials=['New Delhi','Mumbai','Kolkata','Bengaluru'];
  assert.equal(wide.tier,'national');
  assert.ok(wide.labels.length>=6&&wide.labels.length<=7);
@@ -68,7 +71,7 @@ try{
  await p.getByRole('button',{name:'Map layers',exact:true}).click();
  const pane=p.getByRole('region',{name:'Map layers',exact:true});
  const toggle=async name=>pane.getByRole('switch',{name,exact:true}).click();
- await toggle('Rail tracks');assert.equal((await inspect()).overviewSegments,0);await toggle('Rail tracks');
+ assert.equal(await pane.getByRole('switch',{name:'Rail tracks'}).count(),0);
  await toggle('Cities and towns');
  assert.equal(await p.locator('[data-atlas-label=city]').count(),0);await toggle('Cities and towns');
  assert.equal(await p.locator('[data-atlas-label=city]').count(),wide.labels.length);
@@ -109,39 +112,69 @@ try{
  await game.getByTestId('ui05-marker-trn-01').tap();
  const fleet=game.getByRole('complementary',{name:'Train list'});
  await fleet.waitFor();
- assert.ok(await pins.count()>0,'explicit train selection shows its legal destinations');
- await p.screenshot({path:resolve(out,'04-train-selected.png')});
+ assert.equal(await pins.count(),0,'Only Create Route opens destination selection');
+ await assertNoTracks();
+ await fleet.getByRole('button',{name:'CREATE NEW ROUTE'}).tap();
+ const picker=game.getByRole('region',{name:'Route selection'});
+ await picker.waitFor();
+ assert.ok(await pins.count()>0,'Create Route reveals eligible stations as dots');
+ const range=Number(await picker.locator('[data-train-range-m]').getAttribute('data-train-range-m'));
+ const distances=await pins.evaluateAll(items=>items.map(el=>Number(el.getAttribute('data-distance-m'))));
+ assert.ok(range>0&&distances.every(d=>d>0&&d<=range));
+ await assertNoTracks();
+ await p.screenshot({path:resolve(out,'05-route-destinations.png')});
  const target=await pins.evaluateAll(items=>items.map(el=>{
   const hit=el.querySelector('circle').getBoundingClientRect();
   const x=hit.x+hit.width/2,y=hit.y+hit.height/2;
   return {x,y,exposed:el.contains(document.elementFromPoint(x,y))};
  }).find(p=>p.exposed));
- assert.ok(target,'at least one destination must be tappable beside the drawer');
+ assert.ok(target,'at least one destination must be tappable on the map');
  await p.touchscreen.tap(target.x,target.y);
+ const preview=game.getByRole('region',{name:'Selected route',exact:true});
  const review=game.getByRole('region',{name:'Route and ticket review'});
  const services=game.getByRole('region',{name:'Services to selected destination'});
  const finishSelection=async()=>{
-  await review.or(services).first().waitFor();
+  await preview.or(services).first().waitFor();
   if(await services.isVisible())await services.locator('[data-route-template]').first().tap();
-  await review.waitFor();
+  await preview.waitFor();
  };
  await finishSelection();
  assert.equal(await pins.count(),1);
+ assert.equal(await selectedLine.count(),1);
+ assert.equal(await backgroundTracks.count(),0);
+ assert.equal(await selectedLine.getAttribute('data-route-distance-m'),await pins.first().getAttribute('data-distance-m'));
+ assert.equal(await selectedLine.evaluate(el=>{
+  const pin=document.querySelector('[data-destination-station] circle');
+  const end=el.getPointAtLength(el.getTotalLength());
+  return Math.hypot(end.x-Number(pin.getAttribute('cx')),end.y-Number(pin.getAttribute('cy')))<.001;
+ }),true,'selected line ends at the tapped station’s real game coordinates');
+ assert.ok(await selectedLine.evaluate(el=>{
+  const matrix=el.getScreenCTM(),length=el.getTotalLength();
+  const fractions=[.1,.25,.4,.55,.7,.85];
+  return fractions.filter(f=>{
+   const at=el.getPointAtLength(length*f).matrixTransform(matrix);
+   return !!document.elementFromPoint(at.x,at.y)?.closest('.rc-map-plane');
+  }).length>=5;
+ }), 'the ticket panel must not cover the selected route');
+ await p.screenshot({path:resolve(out,'06-tapped-destination.png')});
+ await preview.getByRole('button',{name:'REVIEW TICKET',exact:true}).tap();
+ await review.waitFor();
  await review.getByRole('button',{name:'Back from route review'}).tap();
- const picker=game.getByRole('region',{name:'Route selection'});
  await picker.waitFor();
- if(await services.isVisible())await services.getByRole('button',{name:'Show all destinations'}).tap();
- assert.ok(await pins.count()>0);
- await p.screenshot({path:resolve(out,'05-route-destinations.png')});
+ assert.equal(await services.count(),0);
+ assert.equal(await pins.count(),distances.length);
+ await assertNoTracks();
  await picker.getByRole('button',{name:'SUGGEST ROUTE'}).tap();
  await finishSelection();
  assert.equal(await pins.count(),1);
  assert.match(await pins.first().getAttribute('aria-label'),/^Selected destination /);
- await p.screenshot({path:resolve(out,'06-suggested-destination.png')});
- await review.getByRole('button',{name:'Back from route review'}).tap();
+ assert.equal(await selectedLine.count(),1);
+ await p.screenshot({path:resolve(out,'07-suggested-destination.png')});
+ await preview.getByRole('button',{name:'ALL STATIONS',exact:true}).tap();
  if(await services.isVisible())await services.getByRole('button',{name:'Show all destinations'}).tap();
  await picker.getByRole('button',{name:'CANCEL',exact:true}).tap();
  assert.equal(await pins.count(),0);
+ await assertNoTracks();
  await fleet.getByRole('button',{name:'Close train list'}).tap();
  assert.equal(await pins.count(),0);
  assert.equal(await p.evaluate(()=>document.documentElement.scrollWidth<=window.innerWidth),true);
@@ -150,9 +183,9 @@ try{
  const second=ctx.pages()[0]??await ctx.newPage();await second.goto(site);
  await second.getByRole('main',{name:'Railway CEO gameplay'}).waitFor();
  assert.equal(await second.getByTestId('ui05-marker-trn-01').count(),1);
- assert.equal(await second.locator('[data-destination-station]').count(),0);
+ assert.equal(await second.locator('[data-destination-station],[data-selected-route],[data-atlas-overview-tracks],[data-atlas-rail],[data-configured-link]').count(),0);
  assert.equal(await second.locator('.rc-hud-value strong').first().textContent(),cash);
  assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
  const build=JSON.parse(await readFile(resolve(inputDir,'build-id.json'),'utf8'));
- await writeFile(resolve(out,'atlas-smoke.json'),JSON.stringify({sourceCommit:build.sourceCommit,wide,zoom,local,cash,errors,external,scope:'Chromium mobile; no reviewed national pack installed'},null,2)+'\n');
+ await writeFile(resolve(out,'atlas-smoke.json'),JSON.stringify({sourceCommit:build.sourceCommit,wide,zoom,local,cash,rangeM:range,allowedRouteDistancesM:distances,errors,external,scope:'Chromium mobile; no reviewed national pack installed'},null,2)+'\n');
 }finally{await ctx?.close();await new Promise(r=>server.close(r));await rm(profile,{recursive:true,force:true});}
