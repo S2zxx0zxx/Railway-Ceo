@@ -41,6 +41,23 @@ async function stageSatellite(input:string,destination:string,pin:string){
   }
   await writeFile(resolve(target,'manifest.json'),manifest);
 }
+const trackPin=process.env.RAILWAY_TRACK_PACK_MANIFEST_SHA256;
+if(trackPin&&(!privatePlay||!satellitePin||!/^[a-f0-9]{64}$/.test(trackPin)))throw Error('Track imagery requires a pinned private satellite build');
+async function stageTrackOverlay(input:string,destination:string,pin:string){
+  const source=resolve(input,'track-overlay'),target=resolve(destination,'track-overlay');
+  const manifest=await readFile(resolve(source,'manifest.json'));
+  if(manifest.length>360000||createHash('sha256').update(manifest).digest('hex')!==pin)throw Error('Track overlay pin mismatch');
+  const {decodeTrackPack}=await import('./src/rail/map/track-backdrop');
+  const {tiles}=decodeTrackPack(JSON.parse(manifest.toString('utf8')));
+  await mkdir(target,{recursive:true});
+  for(const tile of tiles){
+    const data=await readFile(resolve(source,tile.file));
+    if(data.length!==tile.bytes||data.toString('ascii',0,4)!=='RIFF'||data.toString('ascii',8,12)!=='WEBP'||
+       createHash('sha256').update(data).digest('hex')!==tile.sha256)throw Error('Track overlay tile mismatch: '+tile.file);
+    await writeFile(resolve(target,tile.file),data);
+  }
+  await writeFile(resolve(target,'manifest.json'),manifest);
+}
 const out = resolve(
   candidate
     ? process.env.RAILWAY_CANDIDATE_OUT!
@@ -112,6 +129,7 @@ function offline(): Plugin {
         }
         await stagePrivateGeography(privateAssetsDir,out);
         if(satellitePin)await stageSatellite(privateAssetsDir,out,satellitePin);
+        if(trackPin)await stageTrackOverlay(privateAssetsDir,out,trackPin);
         if(atlasPath&&atlasPin){
           const {stageReviewedAtlas}=await import('./tools/private-play/stage-reviewed-atlas');
           await stageReviewedAtlas(process.cwd(),out,atlasPath,atlasPin);
@@ -233,6 +251,6 @@ export default defineConfig({
   publicDir: false,
   base: './',
   plugins: [react(), offline()],
-  define: {__RAILWAY_ATLAS_SHA256__:JSON.stringify(atlasPin??null),__RAILWAY_SATELLITE_SHA256__:JSON.stringify(satellitePin??null)},
+  define: {__RAILWAY_ATLAS_SHA256__:JSON.stringify(atlasPin??null),__RAILWAY_SATELLITE_SHA256__:JSON.stringify(satellitePin??null),__RAILWAY_TRACK_PACK_SHA256__:JSON.stringify(trackPin??null)},
   build: { outDir: out, emptyOutDir: true, target: 'esnext' },
 });

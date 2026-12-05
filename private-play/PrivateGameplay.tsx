@@ -1,3 +1,4 @@
+import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
 import {SatelliteBackdrop} from './SatelliteBackdrop';
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Fuel, Zap, Mail, Settings, Building2, ListChecks, Award, Warehouse, Landmark, Wrench, List, Shuffle} from 'lucide-react';
@@ -47,7 +48,8 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  const [picking,setPicking]=useState(false),[target,setTarget]=useState(''),[prepared,setPrepared]=useState<Prepared|null>(null),[quoteId,setQuoteId]=useState(''),[receiptId,setReceiptId]=useState(''),[mail,setMail]=useState(false),[settings,setSettings]=useState(false),[showLabels,setShowLabels]=useState(true);
  const [energyUnit,setEnergyUnit]=useState<'mL'|'Wh'>('mL');
  const [showTrains,setShowTrains]=useState(true);
- const [satellite,setSatellite]=useState(false);
+ const [satellite,setSatellite]=useState(false),[satelliteMode,setSatelliteMode]=useState(true),[railLayer,setRailLayer]=useState(true);
+ const trackPack=useRailTrackPack();
  const mapStatus=useReferenceAtlas(),atlas=mapStatus.kind==='ready'?mapStatus.atlas:null;
  const [showCities,setShowCities]=useState(true),[showAdmin,setShowAdmin]=useState(true);
  const [battery,setBattery]=useState(()=>{try{return localStorage.getItem('rc-map-battery')==='on';}catch{return false;}});
@@ -252,7 +254,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
  if(sub==='company')return <RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection="company"/>;
  return <main className="rc-game" data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
- <div className="rc-map-plane" data-satellite={satellite?true:undefined} ref={plane}><svg role="img" aria-label={atlas?'Reviewed geographic railway atlas':geography==='ready'?'Geographic railway map':'Railway map'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
+ <div className="rc-map-plane" data-satellite={satellite&&satelliteMode?true:undefined} ref={plane}><svg role="img" aria-label={atlas?'Reviewed geographic railway atlas':geography==='ready'?'Geographic railway map':'Railway map'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
  onPointerDown={e=>{if(e.button!==0&&e.pointerType==='mouse')return;if(!pointers.current.size){drag.current=false;stopZoom();}pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}}
  onPointerMove={e=>{
   const old=pointers.current.get(e.pointerId);if(!old)return;
@@ -268,7 +270,8 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  }}
  onPointerUp={e=>pointers.current.delete(e.pointerId)} onPointerCancel={e=>pointers.current.delete(e.pointerId)} onLostPointerCapture={e=>pointers.current.delete(e.pointerId)}>
  <GeographicBackdrop bounds={backdropBounds} onStatus={setGeography}/>
- <SatelliteBackdrop bounds={backdropBounds} zoom={camera.zoom} onStatus={setSatellite}/>
+ <SatelliteBackdrop bounds={backdropBounds} zoom={camera.zoom} onStatus={setSatellite} visible={satelliteMode}/>
+ {trackPack&&satelliteMode&&satellite&&railLayer&&!picking&&<RailTrackBackdrop pack={trackPack} bounds={backdropBounds} zoom={camera.zoom}/>}
  <AtlasBackdrop atlas={atlas} bounds={backdropBounds} zoom={camera.zoom} showCities={showCities} showAdmin={showAdmin}
    showTracks={false} route={null} selected={[]} showPreview={false} showStationNames={showLabels&&!picking&&!drawer} markerPoints={markerPoints}/>
  {selectedPath&&source&&<path data-selected-route={selectedPath.route.id} data-route-distance-m={selectedPath.route.distanceM}
@@ -287,7 +290,8 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  <button className="rc-ring" style={{borderColor:'#e6b52e',borderRightColor:electric===null||electric<75?'#8992ad':'#e6b52e',borderBottomColor:electric===null||electric<50?'#8992ad':'#e6b52e',borderLeftColor:electric===null||electric<25?'#8992ad':'#e6b52e'}} aria-label={'Electricity inventory '+(electric===null?'unavailable':electric+'%')} onClick={()=>openEnergy('Wh')}><Zap/></button>
  <button aria-label="Notifications" onClick={()=>setMail(v=>!v)}><Mail/></button><button aria-label="Game settings" onClick={()=>setSettings(v=>!v)}><Settings/></button></header>
  <div className="rc-company-strip"><Building2 size={16}/><span>{companyName.toUpperCase()}</span><span style={{marginLeft:'auto'}}>{m?.governance.stage??'—'}</span></div>
- <div className="rc-map-note">{satellite?<><a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" target="_blank" rel="noreferrer">NASA Blue Marble</a> · <a href="https://dataspace.copernicus.eu/data-collections/copernicus-sentinel-missions/sentinel-2" target="_blank" rel="noreferrer">Contains modified Copernicus Sentinel data 2025 (WB)</a></>:geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
+ <div className="rc-map-note">{satellite&&satelliteMode?<><a href="https://science.nasa.gov/earth/earth-observatory/blue-marble-next-generation/" target="_blank" rel="noreferrer">NASA Blue Marble</a> · <a href="https://dataspace.copernicus.eu/data-collections/copernicus-sentinel-missions/sentinel-2" target="_blank" rel="noreferrer">Contains modified Copernicus Sentinel data 2025 (WB)</a></>:geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
+ {trackPack&&satellite&&satelliteMode&&railLayer&&!picking&&!atlas&&<> · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></>}
  {atlas?<> · SoI boundaries · <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noreferrer">© OpenStreetMap</a></>:showArchiveStations(camera.zoom,showLabels&&!picking&&!drawer,false)
   ?<> · <a href="https://github.com/datameet/railways" target="_blank" rel="noreferrer">Archived stations · DataMeet</a></>
   :<> · current rail data not installed</>}</div>
@@ -296,6 +300,8 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  {!drawer&&!picking&&<button className="rc-list-toggle" aria-label="Open train list" onClick={()=>{setStarterSeen(true);showBucket(row?bucketFor(row):'yarded');}}><List/></button>}
  {!drawer&&<MapControls zoom={camera.zoom} onZoom={zoomButton} onFrameIndia={fitIndia} labelsVisible={showLabels} onToggleLabels={()=>setShowLabels(v=>!v)} trainsVisible={showTrains} onToggleTrains={()=>setShowTrains(v=>!v)}
    citiesVisible={showCities} onToggleCities={()=>setShowCities(v=>!v)}
+   satelliteReady={satellite} satelliteActive={satellite&&satelliteMode} onChooseSatellite={setSatelliteMode}
+   tracksVisible={trackPack&&satellite&&satelliteMode?railLayer:undefined} onToggleTracks={()=>setRailLayer(v=>!v)}
    adminVisible={showAdmin} adminLayerLabel={atlas?"States, UTs and capitals":"Capital labels"} onToggleAdmin={()=>setShowAdmin(v=>!v)}/> }
  {drawer&&m&&<FleetTrainDrawer management={m} bucket={drawer} selectedId={selected} detail={showTrainDetail} busy={busy} bucketFor={bucketFor} onBucket={showBucket}
    onSelect={selectTrain} onReviewSelected={reviewSelected} canReviewSelected={train=>canAct&&(serviceDestinations(train,m.templates,'passenger').length>0||serviceDestinations(train,m.templates,'freight').length>0)} onBack={()=>setShowTrainDetail(false)} onClose={closeDrawer}
