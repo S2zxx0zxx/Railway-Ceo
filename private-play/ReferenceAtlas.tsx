@@ -4,6 +4,7 @@ import {
  atlasProject,atlasStroke,decodeAtlasAdmin,decodeAtlasManifest,decodeOverviewTracks,verifyReferenceGraph,indexAtlasLines,
  readPinnedAtlasJson,referenceTrackLines,referenceStationLabels,stationLabelVisible,type AdminUnit,type AtlasBounds,type ReferenceRoute,
 } from '../src/rail/map/reference-atlas';
+import {indexStationArchive,showArchiveStations} from '../src/rail/map/station-archive';
 import cities from './india-atlas-places.json';
 import {seats} from './india-atlas-seats';
 import overviewRails from './india-atlas-overview-rails.json';
@@ -47,6 +48,18 @@ export function useReferenceAtlas(){
  },[]);
  return status;
 }
+let stationArchive:Promise<ReturnType<typeof indexStationArchive>>|undefined;
+function useStationArchive(active:boolean){
+ const [index,setIndex]=useState<ReturnType<typeof indexStationArchive>>();
+ useEffect(()=>{
+  if(!active||index)return;
+  let alive=true;
+  stationArchive??=import('./station-archive-data.json').then(data=>indexStationArchive(data.default)).catch(e=>{stationArchive=undefined;throw e;});
+  void stationArchive.then(value=>{if(alive)setIndex(()=>value);},()=>{/* The map can still play offline without reference labels. */});
+  return ()=>{alive=false;};
+ },[active,index]);
+ return active?index:undefined;
+}
 const trackStyles={yes:{color:'#14735e',label:'Electrified'},no:{color:'#93572d',label:'Non-electrified'},unknown:{color:'#465767',label:'Power not recorded'}} as const;
 const powerTypes=['yes','no','unknown'] as const;
 const adminFill=['#d2e4ef','#f2e3c6','#deead5','#e7dff1','#f3dbd5','#d5eae4'];
@@ -54,7 +67,7 @@ export function AtlasTrackLegend({graph}:{graph:RailGraph}){
  const available=useMemo(()=>new Set(referenceTrackLines(graph).map(row=>row.power)),[graph]);
  return <span className="rc-atlas-track-legend" aria-label="Reviewed track legend">{powerTypes.filter(p=>available.has(p)).map(p=><span key={p}><i style={{background:trackStyles[p].color}} aria-hidden="true"/>{trackStyles[p].label}</span>)}</span>;
 }
-type Label={id:string;name:string;at:readonly[number,number];priority:number;kind:'city'|'unit'|'capital'|'station'};
+type Label={id:string;name:string;at:readonly[number,number];priority:number;kind:'city'|'unit'|'capital'|'station';archiveCode?:string};
 type LabelTier='national'|'regional'|'local';
 type Rect=readonly[number,number,number,number];
 const openingCities=new Set(['New Delhi','Mumbai','Kolkata','Bengaluru','Chennai','Hyderabad','Ahmedabad']);
@@ -132,6 +145,7 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
  })):[],[atlas,bounds,showTracks,trackIndexes]);
  const overview=useMemo(()=>!atlas&&showTracks&&zoom<.65?overviewIndex(bounds).map(l=>atlasStroke(l.points)).join(''):'',[atlas,bounds,showTracks,zoom]);
  const tier=labelTier(bounds,zoom);
+ const archive=useStationArchive(tier==='local'&&showArchiveStations(zoom,showStationNames,!!atlas));
  const labels=useMemo(()=>{
   const all:Label[]=[];
   if(showCities)for(const c of referenceCities){
@@ -162,8 +176,16 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
   if(showStationNames&&tier==='local')for(const label of stationIndex(bounds)){
    if(stationLabelVisible(label,zoom))all.push({...label,id:'station-'+label.id,kind:'station',priority:9-Math.min(5,label.connections)});
   }
+  if(archive){
+   const centreX=bounds.x+bounds.width/2,centreY=bounds.y+bounds.height/2;
+   const distance=(p:readonly [number,number])=>Math.hypot(p[0]-centreX,p[1]-centreY);
+   for(const row of archive(bounds))all.push({
+    id:'archive-'+row.id,name:row.name,at:row.at,kind:'station',archiveCode:row.id,
+    priority:11+Math.min(4,4*distance(row.at)/Math.max(bounds.width,bounds.height)),
+   });
+  }
   return arrangeLabels(all,bounds,zoom,tier,markerPoints);
- },[atlas,bounds,markerPoints,showAdmin,showCities,showStationNames,stationIndex,tier,zoom]);
+ },[archive,atlas,bounds,markerPoints,showAdmin,showCities,showStationNames,stationIndex,tier,zoom]);
  const highlighted=route?.kind==='route'?route.edges.map(e=>atlasStroke(e.geometry.map(atlasProject))).join(''):'';
  const previewStations=showPreview&&atlas?selected.map(id=>atlas.graph.station(id)).filter(s=>inBox(atlasProject(s.coordinates),bounds)):[];
  const unit=1/zoom;
@@ -175,7 +197,7 @@ export function AtlasBackdrop({atlas,bounds,zoom,showCities,showAdmin,showTracks
   {highlighted&&<path data-atlas-route="true" d={highlighted} stroke="#2469ac" strokeWidth={3*unit} fill="none" strokeLinecap="round" strokeLinejoin="round" pointerEvents="none"/>}
   {previewStations.map(s=>{const [x,y]=atlasProject(s.coordinates);return <text key={s.id} data-atlas-label="station" x={x+4*unit} y={y-4*unit}
     fontSize={11*unit} strokeWidth={2.5*unit}>{s.name}</text>;})}
-  {labels.map(l=><text data-atlas-label={l.kind} key={l.id} x={l.at[0]} y={l.at[1]+l.dy*unit} textAnchor="middle"
+  {labels.map(l=><text data-atlas-label={l.kind} data-archive-station={l.archiveCode} key={l.id} x={l.at[0]} y={l.at[1]+l.dy*unit} textAnchor="middle"
     fontSize={l.font*unit} strokeWidth={l.halo*unit}>{l.name}</text>)}
  </g>;
 }

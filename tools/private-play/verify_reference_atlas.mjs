@@ -108,6 +108,22 @@ try{
  assert.ok(coords.has('Cuttack')&&!coords.has('Pochinki'));
  assert.equal(await game.locator('.rc-hud-value strong').first().textContent(),cash);
  await p.screenshot({path:resolve(out,'03-local-zoom.png')});
+ if(process.env.RAILWAY_TEST_STATION_ARCHIVE==='1'){
+  const archived=game.locator('[data-archive-station]');
+  assert.equal(await game.locator('[data-atlas-label=station]').count(),0,'Archive waits for deep zoom');
+  for(let n=0;n<4;n++)await plus.tap();
+  await archived.first().waitFor({timeout:10000});
+  assert.ok(await archived.count()>3&&await archived.count()<=42);
+  assert.equal(await pins.count(),0,'Historical station text must not become a route pin');
+  const archive=await inspect();
+  assert.equal(archive.overlap,false);
+  console.log('Detailed archive labels:',await archived.allTextContents());
+  await p.screenshot({path:resolve(out,'04-station-archive-deep-zoom.png')});
+  const minus=p.getByRole('button',{name:'Zoom out',exact:true});
+  for(let n=0;n<4;n++)await minus.tap();
+  await archived.first().waitFor({state:'detached'});
+ }
+
  assert.equal(await pins.count(),0);
  await game.getByTestId('ui05-marker-trn-01').tap();
  const fleet=game.getByRole('complementary',{name:'Train list'});
