@@ -8,12 +8,12 @@ import {RailwayFinanceScreen} from '../src/ui/railway/FinanceScreen';
 import {confirmReviewed} from '../src/ui/railway/confirm-reviewed';
 import {MissionChecklist} from './MissionChecklist';
 import {ServicePanel} from './ServicePanel';
-import {fleetBucket,serviceDestinations,destinationChoices,listedServiceChoices,sharedDestinationPath,percentStock,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
+import {fleetBucket,serviceDestinations,destinationChoices,listedServiceChoices,sharedDestinationPath,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
 import {FleetTrainDrawer} from './FleetTrainDrawer';
 import {RouteTicketReview,DepartureReceiptPanel,type RouteTicketDraft} from './RouteTicketReview';
 import {GeographicBackdrop,type GeographicStatus} from './GeographicBackdrop';
 import {VerifiedTrainTween} from './VerifiedTrainTween';
-import {EnergyMarketPanel} from './EnergyMarketPanel';
+import {EnergyMarketPanel,amount} from './EnergyMarketPanel';
 import {FinancePreview,SettingsOverlay} from './GameplayMenus';
 import {MapControls} from './MapControls';
 import {AtlasBackdrop,useReferenceAtlas} from './ReferenceAtlas';
@@ -32,6 +32,16 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:String(e);
 const NAV=[['checklist','CHECKLIST',ListChecks],['shop','SHOP',Award],['company','COMPANY',Building2],['yard','YARD',Warehouse],['energy','FUEL/SPOT',Fuel],['finance','FINANCE',Landmark],['service','SERVICE',Wrench]] as const;
 const displayTrain=(id:string)=>id.replace(/^trn-0*/,'TRAIN-');
 
+function EnergyRing({stock,unit,open}:{stock?:Management['inventory'][number];unit:'mL'|'Wh';open:()=>void}){
+ const percent=stock&&BigInt(stock.capacity)>0n?100*Number(stock.liveOnHand)/Number(stock.capacity):0;
+ const display=unit==='mL'?'Fuel':'Electricity';
+ const summary=display+' inventory '+(stock?amount(stock.liveOnHand,unit)+' of '+amount(stock.capacity,unit):'unavailable');
+ return <button className="rc-ring" data-unit={unit} data-quantity={stock?.liveOnHand} aria-label={summary} title={summary} onClick={open}>
+  <svg className="rc-ring-meter" viewBox="0 0 40 40" aria-hidden="true"><circle cx="20" cy="20" r="17.5" fill="none" stroke="#8992ad" strokeWidth="4"/>
+   <circle cx="20" cy="20" r="17.5" fill="none" stroke={unit==='mL'?'#42aafe':'#f4cd42'} strokeWidth="4" pathLength="100" strokeDasharray={percent+' 100'} transform="rotate(-90 20 20)"/></svg>
+  {unit==='mL'?<Fuel/>:<Zap/>}
+ </button>;
+}
 export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,onLogout}:{session:GuestSession;companyName:string;onReady:()=>void;onError:(e:unknown)=>void;onRecovery:(required:boolean)=>void;onLogout:()=>void}){
  const [data,setData]=useState<Data>(),[points,setPoints]=useState<number|null>(null),[error,setError]=useState(''),[busy,setBusy]=useState(false),[drawer,setDrawer]=useState<TrainBucket|null>(null),[selected,setSelected]=useState(''),[sub,setSub]=useState<Sub|null>(null);
  const [starterSeen,setStarterSeen]=useState(false);
@@ -97,6 +107,12 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
    void load().catch(e=>{if(!disposed)setError(errorText(e));});
  },onError:e=>{if(!disposed)setError(errorText(e));}}).then(b=>{if(disposed)void b.dispose();else{stop=b.dispose;wake.current=b.wake;}}).catch(e=>setError(errorText(e)));return()=>{disposed=true;wake.current=()=>{};void stop?.();};},[session]);
  useEffect(()=>{if(!plane.current)return;const el=plane.current;const measure=()=>{const viewport={w:el.clientWidth||390,h:el.clientHeight||844};setSize(viewport);if(indiaFramed.current)setCamera(frameIndia(viewport));};const observer=new ResizeObserver(measure);observer.observe(el);measure();return()=>observer.disconnect();},[sub,!!data]);
+ const liveDeparture=m?.rows.some(r=>r.state==='RUNNING'||r.state==='DWELL'||r.state==='ARRIVED')??false;
+ useEffect(()=>{
+  if(!liveDeparture)return;
+  const pulse=window.setInterval(()=>{if(document.visibilityState==='visible'&&!lock.current)wake.current();},1000);
+  return()=>window.clearInterval(pulse);
+ },[liveDeparture]);
  const runAction=<T,>(fn:()=>Promise<T>)=>session.runner.runExclusive(fn,{synchronizeClock:true});
  const run=async(fn:()=>Promise<void>)=>{if(lock.current)return;lock.current=true;setBusy(true);setError('');try{await runAction(fn);}catch(e){setError(errorText(e)+' — saved state refreshed before any retry.');try{await load();}catch{}}finally{lock.current=false;setBusy(false);}};
  const cancel=()=>{if(busy)return;setShowRouteTicket(false);setPicking(false);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');};
@@ -242,7 +258,6 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
   ...(showTrains||starterPrompt?positions.map(t=>project(t.coordinates)):[]),
   ...destinationStations.map(({station})=>project(station.coordinates)),
  ],[positions,showTrains,starterPrompt,destinationStations]);
- const fuel=percentStock(m?.inventory.find(i=>i.unit==='mL')),electric=percentStock(m?.inventory.find(i=>i.unit==='Wh'));
  if(!data||openingError)return <main className="rc-create" aria-label="Opening railway map" aria-busy={!openingError}>
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
  </main>;
@@ -279,8 +294,8 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  {(showTrains||starterPrompt?positions:[]).map(t=>{const [x,y]=project(t.coordinates);return <g key={t.trainId} data-testid={'ui05-marker-'+t.trainId} data-x={x} data-y={y} role="button" tabIndex={0} aria-label={displayTrain(t.trainId)} onClick={()=>{if(!drag.current)selectTrain(t.trainId,tutorial!=='create');}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectTrain(t.trainId,tutorial!=='create');}}}>{source&&!battery&&<VerifiedTrainTween graph={source.graph} motion={rowsById.get(t.trainId)?.trip?.motion}/>}<circle cx={x} cy={y} r={22*unit} fill="transparent"/>{starterPrompt===t.trainId&&<path className="rc-starter-arrow" transform={'translate('+x+' '+y+') scale('+unit+')'} d="M0 19 9 29H4V39H-4V29H-9Z" fill="#c62f37" stroke="white" pointerEvents="none"/>}<circle cx={x} cy={y} r={13*unit} fill="white" stroke={t.state==='RUNNING'||t.state==='DWELL'?'#9636a3':'#377c3c'} strokeWidth={3*unit}/><g transform={'translate('+(x-7*unit)+' '+(y-6*unit)+') scale('+unit+')'} fill="#192044"><rect x="0" y="1" width="14" height="9" rx="3"/><circle cx="3" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><rect x="9" y="3" width="3" height="3" fill="white"/></g></g>;})}
  </svg></div>
  <header className="rc-hud"><div className="rc-hud-value"><small>ACCOUNT</small><strong>{m?cash(m.liquidity.availableCashMinor):'—'}</strong></div><div className="rc-hud-value"><small>POINTS</small><strong className="rc-points">{points??'—'}</strong></div><div className="rc-hud-spacer"/>
- <button className="rc-ring" style={{borderColor:'#167bd5',borderRightColor:fuel===null||fuel<75?'#8992ad':'#167bd5',borderBottomColor:fuel===null||fuel<50?'#8992ad':'#167bd5',borderLeftColor:fuel===null||fuel<25?'#8992ad':'#167bd5'}} aria-label={'Fuel inventory '+(fuel===null?'unavailable':fuel+'%')} onClick={()=>openEnergy('mL')}><Fuel/></button>
- <button className="rc-ring" style={{borderColor:'#e6b52e',borderRightColor:electric===null||electric<75?'#8992ad':'#e6b52e',borderBottomColor:electric===null||electric<50?'#8992ad':'#e6b52e',borderLeftColor:electric===null||electric<25?'#8992ad':'#e6b52e'}} aria-label={'Electricity inventory '+(electric===null?'unavailable':electric+'%')} onClick={()=>openEnergy('Wh')}><Zap/></button>
+ <EnergyRing unit="mL" stock={m?.inventory.find(i=>i.unit==='mL')} open={()=>openEnergy('mL')}/>
+ <EnergyRing unit="Wh" stock={m?.inventory.find(i=>i.unit==='Wh')} open={()=>openEnergy('Wh')}/>
  <button aria-label="Notifications" onClick={()=>setMail(v=>!v)}><Mail/></button><button aria-label="Game settings" onClick={()=>setSettings(v=>!v)}><Settings/></button></header>
  <div className="rc-company-strip"><Building2 size={16}/><span>{companyName.toUpperCase()}</span><span style={{marginLeft:'auto'}}>{m?.governance.stage??'—'}</span></div>
  <div className="rc-map-note">{geography==='ready'?'Made with Natural Earth':geography==='loading'?'Loading local geographic tiles…':'Geographic tiles unavailable'}
@@ -333,7 +348,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  {sub==='checklist'&&<MissionChecklist store={session.store} runSerialized={runAction} onExit={closeSub} revision={data.view.revision}/>}
  {sub==='service'&&m&&<ServicePanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} management={m} onRefresh={load} onClose={closeSub}
    blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}
- {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={closeSub} initialUnit={energyUnit} revision={data.view.revision}/>}
+ {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={closeSub} initialUnit={energyUnit} inventory={m?.inventory} onPurchase={()=>{void load().catch(e=>setError(errorText(e)));}} revision={data.view.revision}/>}
  {sub==='finance'&&m&&<FinancePreview store={session.store} revision={data.view.revision} onClose={closeSub}/>}
  {settings&&<SettingsOverlay batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
  {data?.view.catchupPending&&<div className="rc-game-error">Offline catch-up pending. <button onClick={()=>wake.current()}>Continue</button></div>}

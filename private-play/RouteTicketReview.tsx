@@ -150,6 +150,8 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
 export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;stations?:Template['stations'];onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
   const {receipt,closure,revenue,energy,contribution,wagons,commodityBanks}=trip;
   const quote=receipt.quote.quote;
+  const used=new Map<string,bigint>();
+  for(const lot of energy?.closed?.consumed??[])used.set(lot.unit,(used.get(lot.unit)??0n)+BigInt(lot.quantity));
   const settled=closure?.outcome==='settled';
   const waiting=!closure&&receipt.quote.plannedDepartureSimS!==undefined&&atSimS!==undefined&&atSimS<receipt.quote.plannedDepartureSimS;
   const actual=closure?projectBaseTripSettlement(trip.postings):null;
@@ -163,7 +165,7 @@ export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelRese
         {revenue?rows([['Passenger sales',money(revenue.passengerGrossMinor)],['Passenger refunds',money(revenue.passengerRefundMinor)],['Unpaid fare value',money(revenue.unpaidFaceValueMinor)],['Cargo sales',money(revenue.cargoGrossMinor)],['Delay penalties',money(revenue.delayPenaltyMinor)],['Net ticket and cargo revenue',money(revenue.netRevenueMinor)]]):rows([['Projected gross sales',money(quote.expectedRevenueMinor)],['Actual revenue',closure?.outcome==='cancelled'?'No settled revenue record':'Pending settlement']])}
       </section>
       <section className="rc-ticket-box"><h3>{energy?.closed?'ACTUAL ENERGY':'ESTIMATED EXPENSES'}</h3>
-        {energy?.closed?rows([['Energy used from inventory',money(energy.closed.totalCostMinor)],...(actual?[
+        {energy?.closed?rows([...[...used].map(([u,n])=>['Consumed',energyUnit(u,String(n))] as const),['Energy inventory cost',money(energy.closed.totalCostMinor)],...(actual?[
           ['Base settlement cash received',money(actual.cashReceivedMinor)],
           ['Base settlement cash paid',money(actual.cashPaidMinor)],
         ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
