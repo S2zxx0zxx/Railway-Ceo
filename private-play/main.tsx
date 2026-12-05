@@ -30,8 +30,7 @@ import { isStarter } from './starter-selection-model.mjs';
 import { PrivateGameplay } from './PrivateGameplay';
 import { decodeStoredMarketPolicy, type PrivateMarketChoice } from './market-start-policy';
 
-const DB_NAME = 'railway-private-india-v1';
-const CHOICE_KEY = 'railway_private_choice_v1';
+import {ACTIVE_COMPANY_PROFILE_KEY, COMPANY_PROFILES, isolatedCompanyChoice, otherCompanyProfile, readCompanyProfile, type CompanyProfile} from './company-build-rules';
 interface SavedChoice extends PrivateMarketChoice {
   companyName: string; country?: typeof SUPPORTED_COUNTRY; difficulty: IndianDifficulty; baseStationId: IndianHubId;
   starterModelId: IndianStarterModelId; seed: number; economyStart?: 'starter-v2'; freightLoadRevision?: PrivateFreightLoadRevision; freightCohortRevision?: typeof PRIVATE_FREIGHT_COHORT_REVISION; freightReturnRevision?: typeof PRIVATE_FREIGHT_RETURN_REVISION; tractionRevision?: PrivateTractionRevision; farePolicyRevision?: PrivateFarePolicyRevision;commercialReservationRevision?:typeof PRIVATE_FUTURE_RESERVATION;fairTimetableRevision?:typeof PRIVATE_FAIR_TIMETABLE;feederRevision?:typeof PRIVATE_FEEDER_STORAGE;wagonLoadingRevision?:typeof PRIVATE_WAGON_LOADING_REVISION; supplierImportRevision?:PrivateSupplierRevision;industryRevision?:typeof PRIVATE_INDUSTRY_REVISION; segmentPayloadRevision?:typeof PRIVATE_SEGMENT_PAYLOAD_REVISION; mixedFreightRevision?:typeof PRIVATE_MIXED_FREIGHT_REVISION; passengerRefundRevision?: typeof LOCKED_PAID_REFUNDS; crewRestRevision?: typeof PRIVATE_CREW_REST_REVISION; loadWearRevision?: typeof BOOKING_LOAD_WEAR; longSaveRevision?:typeof PRIVATE_LONG_SAVE; paidMissionsRevision?:typeof PRIVATE_PAID_MISSIONS; fleetProgressRevision?:typeof PRIVATE_FLEET_PROGRESS; capexIndexRevision?:typeof PRIVATE_CAPEX_INDEX; dividendRevision?:typeof DIVIDEND_POLICY; stockValuationRevision?:typeof PRIVATE_MARKET_VALUATION; ipoRevision?: typeof PRIVATE_GAME_IPO.policyId; saleValuationRevision?: typeof SALE_DATE_VALUATION; wearLinerRevision?: typeof PRIVATE_WEAR_LINER.id; passengerDemandRevision?: typeof PRIVATE_PASSENGER_DEMAND_REVISION;
@@ -44,9 +43,9 @@ type View = Awaited<ReturnType<GuestSession['store']['open']>>;
 type Scenario = Awaited<ReturnType<typeof createIndianPlayableScenario>>;
 type Entry = { mode: 'create' } | { mode: 'game'; scenario: Scenario; view: View; choice: SavedChoice } | { mode: 'recovery'; session: GuestSession | null; message: string };
 
-function loadChoice(): SavedChoice | null {
+function loadChoice(slot:CompanyProfile): SavedChoice | null {
   try {
-    const raw = localStorage.getItem(CHOICE_KEY);
+    const raw = localStorage.getItem(COMPANY_PROFILES[slot].choiceKey);
     if (!raw) return null;
     const p = JSON.parse(raw) as Partial<SavedChoice>;
     const marketChoice=decodeStoredMarketPolicy(p.marketPolicy);
@@ -87,9 +86,11 @@ function loadChoice(): SavedChoice | null {
     return {...marketChoice,companyName:p.companyName,country:SUPPORTED_COUNTRY,difficulty:p.difficulty,baseStationId:p.baseStationId!,starterModelId:p.starterModelId!,seed:p.seed??20261130,economyStart:p.economyStart,freightLoadRevision:p.freightLoadRevision,freightCohortRevision:p.freightCohortRevision,freightReturnRevision:p.freightReturnRevision,tractionRevision:p.tractionRevision,farePolicyRevision:p.farePolicyRevision,commercialReservationRevision:p.commercialReservationRevision,fairTimetableRevision:p.fairTimetableRevision,feederRevision:p.feederRevision,wagonLoadingRevision:p.wagonLoadingRevision,supplierImportRevision:p.supplierImportRevision,industryRevision:p.industryRevision,segmentPayloadRevision:p.segmentPayloadRevision,mixedFreightRevision:p.mixedFreightRevision,passengerRefundRevision:p.passengerRefundRevision,crewRestRevision:p.crewRestRevision,loadWearRevision:p.loadWearRevision,wearLinerRevision:p.wearLinerRevision,saleValuationRevision:p.saleValuationRevision,ipoRevision:p.ipoRevision,stockValuationRevision:p.stockValuationRevision,dividendRevision:p.dividendRevision,capexIndexRevision:p.capexIndexRevision,fleetProgressRevision:p.fleetProgressRevision,paidMissionsRevision:p.paidMissionsRevision,longSaveRevision:p.longSaveRevision,passengerDemandRevision:p.passengerDemandRevision};
   } catch { return null; }
 }
-const build = (choice: SavedChoice) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:DB_NAME,allowPrivateMap:true});
+const build = (choice: SavedChoice,slot:CompanyProfile) => createIndianPlayableScenario(choice,{privatePlayDatabaseName:COMPANY_PROFILES[slot].database,allowPrivateMap:true});
 
 function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
+  const [slot]=useState<CompanyProfile>(()=>{try{return readCompanyProfile(localStorage.getItem(ACTIVE_COMPANY_PROFILE_KEY));}catch{return 'original';}});
+  const {database:DB_NAME,choiceKey:CHOICE_KEY}=COMPANY_PROFILES[slot];
   const [entry,setEntry]=useState<Entry|null>(null);
   const [draft,setDraft]=useState<CompanyDraft>({companyName:'',country:'',baseStationId:'',difficulty:''});
   const [setup,setSetup]=useState<CompanySetup|null>(null);
@@ -116,8 +117,8 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   useEffect(()=>{
     let live=true;
     void(async()=>{
-      const saved=loadChoice();
-      const sc=saved?await build(saved):null;
+      const saved=loadChoice(slot);
+      const sc=saved?await build(saved,slot):null;
       if(!live){sc?.session.close();return;}
       sessionRef.current=sc?.session??null;
       onStage('session');
@@ -134,7 +135,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
           if(!live)return;
           setEntry({mode:'recovery',session:sc.session,message:'Railway CEO could not open this local save.'});
         }
-      }else if(mode==='create'){
+      }else if(mode==='create'&&slot==='original'){
         sc?.session.close();sessionRef.current=null;
         setEntry({mode:'create'});
       }else if(!sc||hasOtherRecords){
@@ -146,7 +147,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       onStage('save-check');
     })().catch(e=>{if(live)onError(e);});
     return()=>{live=false;sessionRef.current?.close();sessionRef.current=null;};
-  },[onStage,onError]);
+  },[onStage,onError,slot,DB_NAME]);
 
   useEffect(()=>{
     if(!entry||!artManifest||startupFinished.current||(entry.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&!mapReady))return;
@@ -161,7 +162,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
   },[entry,artManifest,mapReady,recoveryOpen,onReady,onError]);
 
   async function createCompany(starter: IndianStarterModelId){
-    if(!setup||!isStarter(starter)||createLock.current)return;
+    if(slot!=='original'||!setup||!isStarter(starter)||createLock.current)return;
     createLock.current=true;setBusy(true);setError('');
     const initialize=async()=>{
       let sc:Scenario|undefined;
@@ -169,7 +170,7 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
       let oldRaw:string|null=null;
       try {
         const choice:SavedChoice={...NEW_PRIVATE_COMPANY_POLICY,...setup,starterModelId:starter,seed:20261130};
-        sc=await build(choice);
+        sc=await build(choice,slot);
         if(await hasRailwaySaveRecords(DB_NAME))throw Error('A local save already exists. Reopen the game to resume it.');
         // Keep the configuration available before durable initialization, as required by legacy saves.
         oldRaw=localStorage.getItem(CHOICE_KEY);
@@ -199,13 +200,53 @@ function PrivatePlayApp({onStage,onReady,onError}: PrivateStartupProps) {
     } finally { createLock.current=false;setBusy(false); }
   }
 
+
+  function switchProfile(){
+    const next=otherCompanyProfile(slot);
+    if(!loadChoice(next))throw Error('The other company does not have a readable saved configuration.');
+    localStorage.setItem(ACTIVE_COMPANY_PROFILE_KEY,next);
+    location.reload();
+  }
+  function switchFromRecovery(){
+    try{switchProfile();}catch(e){setError(e instanceof Error?e.message:String(e));}
+  }
+  async function createIsolated(name:string){
+    if(slot!=='original'||entry?.mode!=='game')throw Error('Open the original company before creating a separate one.');
+    // Refuse creation when cross-tab exclusion is unavailable. Switching and
+    // reading profiles do not require this lock or touch the company data.
+    if(!navigator.locks)throw Error('Separate company creation is not available in this browser.');
+    const target=COMPANY_PROFILES['current-rules'];
+    const choice:SavedChoice=isolatedCompanyChoice(entry.choice,name);
+    await navigator.locks.request(target.database,async()=>{
+      if(localStorage.getItem(target.choiceKey)!==null||await hasRailwaySaveRecords(target.database))
+        throw Error('A separate save or recovery configuration already exists. It was not overwritten.');
+      let scenario:Scenario|undefined;
+      let written=false;
+      try{
+        scenario=await build(choice,'current-rules');
+        localStorage.setItem(target.choiceKey,JSON.stringify(choice));written=true;
+        const view=await scenario.session.startGuest();
+        if(view.recoveryRequired)throw Error('The separate company needs recovery. The original remains unchanged.');
+        localStorage.setItem(ACTIVE_COMPANY_PROFILE_KEY,'current-rules');
+      }catch(e){
+        if(written){
+          try{if(!(await hasRailwaySaveRecords(target.database)))localStorage.removeItem(target.choiceKey);}
+          catch{/* Keep the separate recovery recipe when the commit is uncertain. */}
+        }
+        throw e;
+      }finally{scenario?.session.close();}
+    });
+    location.reload();
+  }
+  const hasAlternateProfile=Boolean(loadChoice(otherCompanyProfile(slot)));
+
   return <PrivateArtManifestContext.Provider value={artManifest}>
     {entry?.mode==='create'&&!setup&&<CompanySetupScreen draft={draft} onChange={setDraft} onNext={value=>{setSetup(value);setError('');}}/>}
     {entry?.mode==='create'&&setup&&<StarterSelectionScreen busy={busy} error={error} onBack={()=>{setSetup(null);setError('');}} onSelect={id=>void createCompany(id)}/>}
-    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&!loggedOut&&<PrivateGameplay session={entry.scenario.session} companyName={entry.choice.companyName} baseStationId={entry.choice.baseStationId} onReady={()=>setMapReady(true)} onError={onError} onLogout={()=>setLoggedOut(true)} onRecovery={required=>setRecoveryOpen(required ? 'required' : 'menu')}/>}
+    {entry?.mode==='game'&&!entry.view.recoveryRequired&&!recoveryOpen&&!loggedOut&&<PrivateGameplay session={entry.scenario.session} companyName={entry.choice.companyName} baseStationId={entry.choice.baseStationId} companyRules={{choice:entry.choice,configurationSha256:entry.scenario.session.configurationSha256,slot,hasAlternateProfile,canCreateIsolated:slot==='original'&&!hasAlternateProfile&&Boolean(navigator.locks),onCreateIsolated:createIsolated,onSwitchProfile:switchProfile}} onReady={()=>setMapReady(true)} onError={onError} onLogout={()=>setLoggedOut(true)} onRecovery={required=>setRecoveryOpen(required ? 'required' : 'menu')}/>}
     {entry?.mode==='game'&&loggedOut&&<main className="rc-create" aria-label="Logged out"><section className="rc-recovery"><h1>Railway CEO</h1><p>Your local company is saved on this device.</p><button type="button" onClick={()=>setLoggedOut(false)}>Resume saved company</button></section></main>}
-    {entry?.mode==='recovery'&&<SaveRecoveryScreen session={entry.session} needsRecovery message={entry.message} onReturn={()=>location.reload()}/>}
-    {entry?.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen)&&<SaveRecoveryScreen session={entry.scenario.session} needsRecovery={entry.view.recoveryRequired||recoveryOpen==='required'} onReturn={()=>{if(entry.view.recoveryRequired||recoveryOpen==='required')location.reload();else setRecoveryOpen(false);}}/>}
+    {entry?.mode==='recovery'&&<SaveRecoveryScreen session={entry.session} needsRecovery message={entry.message} onSwitchSavedCompany={hasAlternateProfile?switchFromRecovery:undefined} switchError={error} onReturn={()=>location.reload()}/>}
+    {entry?.mode==='game'&&(entry.view.recoveryRequired||recoveryOpen)&&<SaveRecoveryScreen session={entry.scenario.session} needsRecovery={entry.view.recoveryRequired||recoveryOpen==='required'} onSwitchSavedCompany={hasAlternateProfile?switchFromRecovery:undefined} switchError={error} onReturn={()=>{if(entry.view.recoveryRequired||recoveryOpen==='required')location.reload();else setRecoveryOpen(false);}}/>}
   </PrivateArtManifestContext.Provider>;
 }
 

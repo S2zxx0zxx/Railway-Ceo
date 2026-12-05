@@ -176,7 +176,7 @@ if(!signer)throw Error('Android apksigner required');
 run(signer,['verify','--print-certs',rawApk],workDir,buildEnv);
 if(cleanSourceCommit(paths.repoRoot)!==sourceCommit)throw Error('Source changed during build');
 await mkdir(delivDir,{recursive:true});
-const outApkName=`Railway_CEO_V6_PRIVATE_PLAYABLE_${version.versionName}_${shortSha}.apk`;
+const outApkName=`Railway_CEO_V${version.versionName.split(".")[0]}_PRIVATE_PLAYABLE_${version.versionName}_${shortSha}.apk`;
 const outApkPath=resolve(delivDir,outApkName);
 await copyFile(rawApk,outApkPath,constants.COPYFILE_EXCL);
 const apkBytes=await readFile(outApkPath);

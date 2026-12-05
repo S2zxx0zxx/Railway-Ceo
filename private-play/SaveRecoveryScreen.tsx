@@ -5,11 +5,13 @@ import { exportRailwayRecovery } from '../src/rail/guest/recovery-export';
 import { encodeRecoveryFile, readRecoveryFile } from '../src/rail/persistence/import';
 import { CompanyHeader } from './CompanySetupScreen';
 
-export function SaveRecoveryScreen({ session, needsRecovery, message, onReturn }: {
+export function SaveRecoveryScreen({ session, needsRecovery, message, onReturn, onSwitchSavedCompany, switchError }: {
   session: GuestSession | null;
   needsRecovery: boolean;
   message?: string;
   onReturn: () => void;
+  onSwitchSavedCompany?: () => void;
+  switchError?: string;
 }) {
   const lock = useRef(false);
   const [busy,setBusy] = useState(false);
@@ -63,6 +65,8 @@ export function SaveRecoveryScreen({ session, needsRecovery, message, onReturn }
       {busy&&<p role="status">Checking the saved company…</p>}
       {error&&<p role="alert">{error}</p>}
       {notice&&<p role="status">{notice}</p>}
+      {onSwitchSavedCompany&&<button type="button" disabled={busy} onClick={onSwitchSavedCompany}>Open other saved company</button>}
+      {switchError&&<p role="alert">{switchError}</p>}
       <button type="button" disabled={busy} onClick={onReturn}>{needsRecovery?'Retry opening saved company':'Return to game'}</button>
     </section>
   </main>;

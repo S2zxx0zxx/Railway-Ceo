@@ -44,6 +44,8 @@ export type IndianDifficulty = 'easy' | 'realism';
 export const PRIVATE_REGIONAL_MARKET_REVISION = 'regional-market-v1' as const;
 export const PRIVATE_CREW_REST_REVISION='rested-crew-v1' as const;
 export const PRIVATE_REGIONAL_DELIVERY_REVISION = 'regional-market-v2' as const;
+export const PRIVATE_COMPACT_ENERGY_REVISION = 'regional-market-v3' as const;
+const COMPACT_STORAGE = '30000000'; // mL or Wh → 30,000 L or kWh
 export const PRIVATE_SUPPLIER_IMPORT_REVISION='regional-supplier-logistics-v1' as const;
 export const PRIVATE_DYNAMIC_SUPPLIER_REVISION='regional-supplier-balance-v2' as const;
 export type PrivateSupplierRevision=typeof PRIVATE_SUPPLIER_IMPORT_REVISION|typeof PRIVATE_DYNAMIC_SUPPLIER_REVISION;
@@ -83,7 +85,7 @@ export interface IndianScenarioChoice {
   segmentPayloadRevision?:typeof PRIVATE_SEGMENT_PAYLOAD_REVISION;
   mixedFreightRevision?:typeof PRIVATE_MIXED_FREIGHT_REVISION;
   /** Missing on previous choices to preserve exact authenticated opening history. */
-  marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION;
+  marketPolicy?: typeof PRIVATE_REGIONAL_MARKET_REVISION | typeof PRIVATE_REGIONAL_DELIVERY_REVISION | typeof PRIVATE_COMPACT_ENERGY_REVISION;
   tractionRevision?: PrivateTractionRevision;
   farePolicyRevision?: PrivateFarePolicyRevision;
   commercialReservationRevision?: typeof PRIVATE_FUTURE_RESERVATION;
@@ -496,11 +498,15 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const revenue = createRevenueBook();
 
   // Energy market (diesel mL + 25kV AC Wh) with initial opening stock already purchased
+  // Do not rewrite the opening terms of an authenticated legacy company.
+  const compact=choice.marketPolicy===PRIVATE_COMPACT_ENERGY_REVISION;
   const caps = [
-    { unit: 'mL' as const, quantity: '100000000' },
-    { unit: 'Wh' as const, quantity: '1000000000' },
+    { unit: 'mL' as const, quantity: compact?COMPACT_STORAGE:'100000000' },
+    { unit: 'Wh' as const, quantity: compact?COMPACT_STORAGE:'1000000000' },
   ];
-  const marketHasDelivery=choice.marketPolicy===PRIVATE_REGIONAL_DELIVERY_REVISION;
+  const compactDiesel=isEasy?'12000000':'8000000';
+  const compactElectric=isEasy?'24000000':'22000000';
+  const marketHasDelivery=compact||choice.marketPolicy===PRIVATE_REGIONAL_DELIVERY_REVISION;
   const homeRegionId=['s-csmt','s-pune'].includes(choice.baseStationId)?'west-supply':
     ['s-sbc','s-ngp'].includes(choice.baseStationId)?'deccan-supply':
     ['s-hwh','s-dhn','s-tata'].includes(choice.baseStationId)?'east-supply':'north-supply';
@@ -524,13 +530,13 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         rules: [
           {
             unit: 'mL',
-            ...(marketHasDelivery?{deliveryCapacity:caps[0].quantity}:{}),
+            ...(marketHasDelivery?{deliveryCapacity:compact?'100000000':caps[0].quantity}:{}),
             seasonal: [10000, 12000, 10000, 8000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
             disruptions: [{ id: 'diesel-delivery-game-disruption', startTick: 135, endTick: 138, supplyRetainedBps: 5000 }],
           },
           {
             unit: 'Wh',
-            ...(marketHasDelivery?{deliveryCapacity:caps[1].quantity}:{}),
+            ...(marketHasDelivery?{deliveryCapacity:compact?'100000000':caps[1].quantity}:{}),
             seasonal: [10000, 8000, 10000, 12000].map(demandBps => ({ demandBps, supplyBps: 10000 })),
             disruptions: [{ id: 'grid-capacity-game-disruption', startTick: 45, endTick: 47, supplyRetainedBps: 5000 }],
           },
@@ -541,7 +547,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       policyId: 'in-energy-policy-v1',
       revision: 1,
       electricityMode: 'prepaid-stock',
-      capacityUpgrades: [
+      capacityUpgrades: compact?[]:[
         { unit: 'mL', increment: '50000000', maxCapacity: '300000000', costMinor: '85000000' },
         { unit: 'Wh', increment: '500000000', maxCapacity: '3000000000', costMinor: '95000000' },
       ],
@@ -558,7 +564,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
 
   market = applyMarketAction(market, {
     expectedRevision: market.revision,
-    action: { type: 'purchase', lotId: 'open-diesel', unit: 'mL', quantity: isEasy ? '35000000' : '16000000', contractId: null, availableCashMinor: '5000000000' },
+    action: { type: 'purchase', lotId: 'open-diesel', unit: 'mL', quantity: compact?compactDiesel:isEasy?'35000000':'16000000', contractId: null, availableCashMinor: '5000000000' },
   });
   const elecProc = await prepareMarketProcurement(
     market,
@@ -571,7 +577,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
           type: 'prepay-electricity',
           contractId: 'open-elec-ctr',
           lotId: 'open-elec',
-          quantity: isEasy ? '200000000' : '100000000',
+          quantity: compact?compactElectric:isEasy?'200000000':'100000000',
           expiresAtSimS: 14 * DAY_S,
         },
       ],

@@ -1,0 +1,20 @@
+.rc-map-plane text[data-atlas-label]{fill:#555e59;stroke:#f5f3eb;stroke-opacity:.89;paint-order:stroke;stroke-linejoin:round;font-weight:400}
+.rc-map-plane text[data-atlas-label="unit"]{fill:#796a80;font-style:italic;letter-spacing:.035em}
+.rc-map-plane text[data-atlas-label="capital"]{fill:#696579}
+.rc-map-plane text[data-atlas-label="station"]{fill:#45616a}
+.rc-game .rc-map-note a{color:inherit;text-decoration:underline;pointer-events:auto}
+
+.rc-map-plane text[data-destination-label]{fill:#153e72;stroke:#f8fafc;paint-order:stroke;stroke-linejoin:round;font-weight:700}
+
+.rc-atlas-track-legend{display:flex;flex-wrap:wrap;gap:2px 8px}.rc-atlas-track-legend span{display:inline-flex;align-items:center;gap:3px}.rc-atlas-track-legend i{width:12px;height:2px;border-radius:1px}
+
+/* Same label positions, sizes and collision decisions as the vector map. */
+.rc-map-plane[data-satellite] text[data-atlas-label]{fill:#f6f8f0;stroke:#172b32;stroke-opacity:.95}
+.rc-map-plane[data-satellite] text[data-destination-label]{fill:#f4faff;stroke:#132b4e}
+.rc-map-plane[data-satellite] [data-atlas-admin]{fill-opacity:.12;stroke:#d9decf}
+.rc-game[data-welcome] .rc-map-plane[data-satellite] ~ .rc-map-note{max-width:calc(100% - 83px)}
+.rc-map-credits{position:absolute;z-index:2;left:clamp(6px,4vw,28px);bottom:calc(max(2.5vh,env(safe-area-inset-bottom)) + clamp(41px,10vw,58px) + 6px);display:flex;flex-wrap:wrap;gap:1px 6px;max-width:calc(100% - 100px);font-size:9px;line-height:1.3;color:#fff;pointer-events:none}
+.rc-map-credits:empty,.rc-game[data-fleet-open] .rc-map-credits{display:none}
+.rc-map-credits a{border-radius:3px;background:#172438df;padding:1px 4px;color:inherit;text-decoration:none;pointer-events:auto}
+.rc-map-credits a:focus-visible{outline:2px solid #f5bd4b}
+@media(orientation:landscape) and (max-height:500px){.rc-map-credits{bottom:51px}}

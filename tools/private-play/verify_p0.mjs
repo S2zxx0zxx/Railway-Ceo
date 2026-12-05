@@ -107,6 +107,7 @@ try{
  const picker=g.getByRole('region',{name:'Route selection'});
  await picker.getByText('Choose a destination by name').click();
  await picker.getByRole('button',{name:/Pune Junction/}).click();
+ await g.getByRole('button',{name:'REVIEW TICKET',exact:true}).click();
  const review=g.getByRole('region',{name:'Route and ticket review'});
  await review.getByRole('button',{name:'PREPARE DEPARTURE',exact:true}).click();
  const click=performance.now();

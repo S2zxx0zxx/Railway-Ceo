@@ -4,6 +4,7 @@ import {ArrowLeft, X} from 'lucide-react';
 import {calculateFare} from '../src/rail/economy/revenue';
 import type {Management} from '../src/rail/map/projection';
 import {stationBookingLabels} from './gameplay-model.mjs';
+import {energyQuantityText as energyUnit,energyTotals,payloadLegRows} from './train-operations';
 import './route-ticket-review.css';
 
 type Template=Management['templates'][number];
@@ -38,11 +39,6 @@ const distance=(m:number)=>(m/1000).toLocaleString('en-IN',{maximumFractionDigit
 function duration(s:number){
   const h=Math.floor(s/3600),m=Math.floor(s/60)%60,t=s%60;
   return [h,m,t].map(n=>String(n).padStart(2,'0')).join(':');
-}
-function energyUnit(unit:string,quantity:string){
-  if(unit!=='mL'&&unit!=='Wh')return quantity+' '+unit;
-  const n=BigInt(quantity),fraction=(n%1000n).toString().padStart(3,'0').replace(/0+$/,'');
-  return (n/1000n).toLocaleString('en-IN')+(fraction?'.'+fraction:'')+(unit==='Wh'?' kWh':' L');
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
@@ -89,7 +85,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
           ['Track length',distance(template.route.distanceM)],
           ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
           ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),
-          ['Route time',duration(template.durationS)],
+          ['Base route time (estimate)',duration(template.durationS)],
           ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),
           ...(remainingDemand===undefined?[]:[['Remaining demand',count(remainingDemand)]] as const),
           ['Subsidy',inspection?.subsidyProgramId?'Configured; awarded at settlement if eligible':'No programme for this service'],
@@ -148,30 +144,51 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
 }
 
 export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelReservation,busy}:{trip:Trip;stations?:Template['stations'];onClose:()=>void;atSimS?:number;onCancelReservation?:()=>void;busy?:boolean}){
-  const {receipt,closure,revenue,energy,contribution,wagons,commodityBanks}=trip;
+  const {receipt,closure,revenue,energy,contribution,wagons,commodityBanks,feederSettlement}=trip;
   const quote=receipt.quote.quote;
   const settled=closure?.outcome==='settled';
   const waiting=!closure&&receipt.quote.plannedDepartureSimS!==undefined&&atSimS!==undefined&&atSimS<receipt.quote.plannedDepartureSimS;
   const actual=closure?projectBaseTripSettlement(trip.postings):null;
+  const loads=payloadLegRows(receipt,stations);
+  const reserved=energy&&!energy.closed?energyTotals(energy.allocations):[];
+  const consumed=energy?.closed?energyTotals(energy.closed.consumed):[];
   return <section className="rc-ticket-review" aria-label="Departure summary">
     <header className="rc-ticket-header"><button type="button" aria-label="Close departure summary" onClick={onClose}><X size={21}/></button><h2>{settled?'ARRIVAL SUMMARY':closure?.outcome==='cancelled'?'TRIP CANCELLED':'DEPARTURE SUMMARY'}</h2></header>
     <div className="rc-ticket-scroll">
       <section className="rc-ticket-box"><h3>TRIP RECEIPT</h3>
-        {rows([['Train',receipt.trainId.replace(/^trn-0*/,'TRAIN-')],['Departed',waiting||closure?.outcome==='cancelled'&&closure.distanceM===0?'0':'1'],['Status',settled?'Arrived and settled':closure?.outcome==='cancelled'?'Cancelled':waiting?'Reserved, not yet departed':'En route'],['Track length',distance(quote.route.distanceM)]])}
+        {rows([['Train',receipt.trainId.replace(/^trn-0*/,'TRAIN-')],['Departed',waiting||closure?.outcome==='cancelled'&&closure.distanceM===0?'0':'1'],['Status',settled?'Arrived and settled':closure?.outcome==='cancelled'?'Cancelled':waiting?'Reserved, not yet departed':'En route'],['Track length',distance(quote.route.distanceM)],
+          ...(closure?[['Recorded distance travelled',distance(closure.distanceM)]] as const:[])])}
       </section>
       <section className="rc-ticket-box"><h3>{revenue?'ACTUAL SALES':'ESTIMATED SALES'}</h3>
         {revenue?rows([['Passenger sales',money(revenue.passengerGrossMinor)],['Passenger refunds',money(revenue.passengerRefundMinor)],['Unpaid fare value',money(revenue.unpaidFaceValueMinor)],['Cargo sales',money(revenue.cargoGrossMinor)],['Delay penalties',money(revenue.delayPenaltyMinor)],['Net ticket and cargo revenue',money(revenue.netRevenueMinor)]]):rows([['Projected gross sales',money(quote.expectedRevenueMinor)],['Actual revenue',closure?.outcome==='cancelled'?'No settled revenue record':'Pending settlement']])}
       </section>
       <section className="rc-ticket-box"><h3>{energy?.closed?'ACTUAL ENERGY':'ESTIMATED EXPENSES'}</h3>
-        {energy?.closed?rows([['Energy used from inventory',money(energy.closed.totalCostMinor)],...(actual?[
+        {energy?.closed?rows([
+          ...consumed.map(e=>[e.unit==='mL'?'Diesel used':e.unit==='Wh'?'Electricity used':'Fuel used',e.text] as const),
+          ...(energy.closed.outcome==='released'?[['Energy hold','Released without use']] as const:[]),
+          ['Inventory cost of energy used',money(energy.closed.totalCostMinor)],...(actual?[
           ['Base settlement cash received',money(actual.cashReceivedMinor)],
           ['Base settlement cash paid',money(actual.cashPaidMinor)],
-        ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Cash held, not an expense',money(quote.reserveMinor)],...quote.energy.map(e=>['Reserved '+e.unit,energyUnit(e.unit,e.quantity)] as const)])}
+        ] as const:[])]):rows([['Configured cost estimate',money(quote.expectedCostMinor)],['Departure cash hold',money(quote.reserveMinor)],
+          ...reserved.map(e=>[e.unit==='mL'?'Diesel held':e.unit==='Wh'?'Electricity held':'Fuel held',e.text] as const),
+          ...(!energy?quote.energy.map(e=>['Quoted '+e.unit,energyUnit(e.unit,e.quantity)] as const):[])])}
       </section>
-      {receipt.payloadSlotsKg&&<section className="rc-ticket-box" aria-label="Booked payload by leg">
-        <h3>BOOKED PAYLOAD BY LEG</h3>
-        {rows(receipt.payloadSlotsKg.map((kg,i)=>[stations?.[i+1]?`${i+1}. ${stations[i].name} → ${stations[i+1].name}`:`Leg ${i+1}`,kg===0?'Empty':count(kg)+' kg'] as const))}
+      {feederSettlement&&<section className="rc-ticket-box" aria-label="Regenerative braking and shared feeder">
+        <h3>REGENERATIVE BRAKING AND SHARED FEEDER</h3>
+        {rows([['Braking energy presented',energyUnit('Wh',feederSettlement.brakingInputWh)],
+          ['Accepted into storage',energyUnit('Wh',feederSettlement.chargedWh)],
+          ['Conversion loss',energyUnit('Wh',feederSettlement.conversionLossWh)],
+          ['Not accepted',energyUnit('Wh',feederSettlement.unacceptedWh)],
+          ['Shared storage after settlement',energyUnit('Wh',feederSettlement.storedWh)],
+          ['Shared feeder export',energyUnit('Wh',feederSettlement.exportedWh)],
+          ['Metered export credit',money(feederSettlement.exportCreditMinor)]])}
+        <p>Shared feeder export may use energy stored by earlier trips.</p>
       </section>}
+      {loads.length>0&&<section className="rc-ticket-box" aria-label="Booked payload by leg">
+        <h3>BOOKED PAYLOAD BY LEG</h3>
+        {rows(loads.map(({label,kg,index})=>[(index+1)+'. '+label,kg===0?'Empty':count(kg)+' kg'] as const))}
+      </section>}
+      {loads.length===0&&receipt.payloadKg!==undefined&&<section className="rc-ticket-box" aria-label="Booked payload"><h3>BOOKED PAYLOAD</h3>{rows([['Booked load',count(receipt.payloadKg)+' kg']])}</section>}
       {commodityBanks&&<section className="rc-ticket-box" aria-label="Separate commodity bookings">
         <h3>SEPARATE COMMODITY BOOKINGS</h3>
         {rows(commodityBanks.map(b=>[b.commodityId.replaceAll('-',' ').replace(/^./,x=>x.toUpperCase()),count(b.bookedKg)+' kg booked · '+count(b.capacityKg)+' kg compartment limit'] as const))}

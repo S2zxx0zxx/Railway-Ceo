@@ -1,0 +1,44 @@
+{
+  "C1.jpg": {
+    "sha256": "e1864a8a30f630185830293a2fda5b22f156ba5c03a3956490bea647a66bc950",
+    "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x21600.C1.jpg"
+  },
+  "D1.jpg": {
+    "sha256": "aff73b464c202319799d29a5f592392618291dabc3ada501d3f0e72852c3a431",
+    "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x21600x21600.D1.jpg"
+  },
+  "S2B_45QWE_20250207_0_L2A.tif": {
+    "cloud": 0.006878,
+    "sha256": "3759b72823fcdafffa0eb4105134e6cecb53c83ec6d8b41097dfaaf12c2b3389",
+    "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/45/Q/WE/2025/2/S2B_45QWE_20250207_0_L2A/TCI.tif"
+  },
+  "S2B_45QWF_20250207_0_L2A.tif": {
+    "cloud": 0.124933,
+    "sha256": "8d18919e84ab4400f75be27cdd8edb0f9fafab299427d88b8ef426df02eaf593",
+    "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/45/Q/WF/2025/2/S2B_45QWF_20250207_0_L2A/TCI.tif"
+  },
+  "S2B_45QWG_20250207_0_L2A.tif": {
+    "cloud": 1.524995,
+    "sha256": "a3c731d51be7209d9073ad2190a09671573e7423e199a9663a82a8b38d73c6b9",
+    "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/45/Q/WG/2025/2/S2B_45QWG_20250207_0_L2A/TCI.tif"
+  },
+  "S2B_45QXE_20250207_0_L2A.tif": {
+    "cloud": 0.000902,
+    "sha256": "b980901dbaa3eb6cea781039c106fa12f75c6131ee0eae617d59fcb74b04b0fb",
+    "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/45/Q/XE/2025/2/S2B_45QXE_20250207_0_L2A/TCI.tif"
+  },
+  "S2B_45QXF_20250207_0_L2A.tif": {
+    "cloud": 0.001005,
+    "sha256": "b10119b6cd59dd8d4309b13d83a00ae42b19eb49c22c9b6a810412e5e50cd4dc",
+    "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/45/Q/XF/2025/2/S2B_45QXF_20250207_0_L2A/TCI.tif"
+  },
+  "S2B_45QXG_20250207_0_L2A.tif": {
+    "cloud": 0.007936,
+    "sha256": "108f82ff8087724855b794e9fec5e4cd7950fff505881a854b9372697b408d20",
+    "url": "https://sentinel-cogs.s3.us-west-2.amazonaws.com/sentinel-s2-l2a-cogs/45/Q/XG/2025/2/S2B_45QXG_20250207_0_L2A/TCI.tif"
+  },
+  "global.jpg": {
+    "sha256": "a9f0088972dee0254610af851c4d6838ca3f2cf79176987e0a5713e2c15ec042",
+    "url": "https://assets.science.nasa.gov/content/dam/science/esd/eo/images/bmng/bmng-topography-bathymetry/december/world.topo.bathy.200412.3x5400x2700.jpg"
+  }
+}
