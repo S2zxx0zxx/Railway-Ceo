@@ -67,7 +67,9 @@ describe('shared provisional feeder meter',()=>{
    const gridPostings=accounting.journal.flatMap(x=>x.postings.filter(p=>p.accountId==='grid-export-revenue'));
    expect(gridPostings).toHaveLength(1);
    expect(gridPostings[0].creditMinor).toBe(proof.exportCreditMinor);
-   expect((await a.inspectManagement()).trips.find(x=>x.receipt.tripId===d2.receipt.tripId)?.contribution?.gridExportMinor).toBe(proof.exportCreditMinor);
+   const meteredTrip=(await a.inspectManagement()).trips.find(x=>x.receipt.tripId===d2.receipt.tripId);
+   expect(meteredTrip?.contribution?.gridExportMinor).toBe(proof.exportCreditMinor);
+   expect(meteredTrip?.feederSettlement).toEqual(proof);
    expect(BigInt(row!.storedWh)+BigInt(proof.chargedWh)-BigInt(proof.exportedWh)).toBe(BigInt(proof.storedWh));
    const state=a.snapshot().state,policy=feederPolicy(s.runtime.workerRecipe.config.feederStorage!);
    const context={catalog:s.runtime.catalog,demand:state.demand,revenue:state.revenue,energy:state.energy,operations:state.operations,

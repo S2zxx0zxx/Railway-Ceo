@@ -1,0 +1,10 @@
+.rc-company-rules{background:#fafbfc;color:#262c32;padding:10px 12px 14px;display:grid;gap:8px}
+.rc-company-rules dl,.rc-company-rules p,.rc-company-rules ul{margin:0}
+.rc-company-rules dl>div,.rc-company-rules li{display:flex;justify-content:space-between;gap:8px;align-items:baseline;padding:6px 0;border-bottom:1px solid #e4e8ee}
+.rc-company-rules dt{font-weight:650}.rc-company-rules dd{margin:0;text-align:right;min-width:0;overflow-wrap:anywhere}
+.rc-company-rules code{font-size:.8em}.rc-company-rules summary{font-weight:700;cursor:pointer;padding:5px 0}
+.rc-company-rules ul{padding:0;list-style:none}.rc-company-rules li small{text-align:right;color:#354665}
+.rc-company-rules p{color:#414b5c;font-size:.9em}.rc-company-rules form{display:grid;gap:7px;padding:10px;background:#e5eaf2;border-radius:5px}
+.rc-company-rules label{font-weight:600}.rc-company-rules input:not([type="checkbox"]){min-height:35px;min-width:0;border:1px solid #bac5d5;background:#fff;color:#262c32;border-radius:4px;padding:5px 7px}
+.rc-company-rules-ack{display:flex;align-items:start;gap:7px;font-size:.9em}.rc-company-rules-ack input{flex:none}
+.rc-company-rules-actions{display:flex;gap:6px;flex-wrap:wrap}.rc-company-rules [role="alert"]{color:#7f1d1d}

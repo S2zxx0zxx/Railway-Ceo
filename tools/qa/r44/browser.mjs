@@ -24,9 +24,12 @@ try{
  assert.equal(repaid.finance.accounting.liquidityView.loans[0].interestPaidMinor,'1');
  console.log('PASS persisted reload and actual repayment');
  await tab('Ledger');await page.getByLabel('Journal account',{exact:true}).selectOption('energy-inventory');await page.getByText(/matching entries/).waitFor();await page.screenshot({path:'r44-evidence/ledger-360.png',fullPage:true});
- await tab('Company');assert.equal(await page.getByRole('button',{name:'Issue IPO / buy or sell virtual shares'}).isDisabled(),true);await page.getByRole('heading',{name:'Company value',exact:true}).waitFor();await page.setViewportSize({width:800,height:366});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'r44-evidence/company-800.png',fullPage:true});
+ await tab('Company');
+ await page.getByRole('status').filter({hasText:'Share issuance and trading are unavailable under this company’s saved rules.'}).waitFor();
+ assert.equal((await read()).finance.equity,null,'Guest fixture must not have an equity book');
+ assert.equal(await page.getByRole('button',{name:/Preview (IPO share issue|NPC share trade|virtual dividend)/}).count(),0,'Unconfigured guest must not expose a transaction control');await page.getByRole('heading',{name:'Company value',exact:true}).waitFor();await page.setViewportSize({width:800,height:366});assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);await page.screenshot({path:'r44-evidence/company-800.png',fullPage:true});
  await tab('Energy');await page.getByLabel('Energy unit',{exact:true}).selectOption('mL');await page.getByLabel('Price source',{exact:true}).selectOption('');await page.getByLabel('Energy quantity',{exact:true}).fill('1');await prepare('Preview energy purchase','purchase');const other=await context.newPage();await other.goto('http://127.0.0.1:4184/');await other.getByRole('heading',{name:'Cash is not profit'}).waitFor();await other.evaluate(()=>r44Qa.advance(11));await other.close();
  const stale=await backup();await page.getByRole('button',{name:'Confirm financial commit'}).click();await page.getByRole('alert').waitFor();assert.match(await page.getByRole('alert').innerText(),/STALE_DURABLE_REVISION/);assert.deepEqual(await backup(),stale);
- console.log('PASS cross-tab stale financial preview rejected; unsupported IPO disabled; mobile and landscape fit');
+ console.log('PASS cross-tab stale financial preview rejected; unsupported IPO truthfully absent; mobile and landscape fit');
  assert.deepEqual(errors,[]);const final=await read();writeFileSync('r44-evidence/final.json',JSON.stringify({revision:final.view.revision,checksum:final.view.snapshot.checksum,errors},null,2)+'\n');console.log('R44_BROWSER_ACCEPTANCE PASS');
 }finally{await context.close();await b.close();}

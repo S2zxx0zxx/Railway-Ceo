@@ -15,9 +15,9 @@ const launchOnly=cli['launch-only']==='1';
 const routeOnly=cli['route-only']==='1';
 const requireGeo=cli['require-geography']==='1';
 const hub=({
-  delhi:{button:'New Delhi',id:'s-ndls',label:'New Delhi'},
-  kolkata:{button:/Kolkata/,id:'s-hwh',label:'Howrah Junction'},
-  mumbai:{button:/Mumbai/,id:'s-csmt',label:'Mumbai CSMT'},
+  delhi:{button:'New Delhi',id:'s-ndls',label:'New Delhi',coordinates:[77.2197,28.6419]},
+  kolkata:{button:/Kolkata/,id:'s-hwh',label:'Howrah Junction',coordinates:[88.3426,22.5839]},
+  mumbai:{button:/Mumbai/,id:'s-csmt',label:'Mumbai CSMT',coordinates:[72.8347,18.9398]},
 })[cli.hub||'delhi'];
 const difficulty=cli.difficulty||'easy';
 const starter=cli.starter||'diesel';
@@ -217,7 +217,7 @@ try {
   await game.getByText('Welcome to Railway CEO',{exact:true}).waitFor();
   if(requireGeo){await game.locator('[data-geographic-backdrop=ready]').waitFor({state:'attached'});assert.ok(await game.locator('[data-geographic-tile]').count()>0);}
   assert.equal(await game.getByRole('complementary',{name:'Train list'}).count(),0);
-  await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).waitFor({state:'attached'});
+  assert.equal(await game.locator('[data-destination-station]').count(),0,'Idle map must not draw station dots');
   const savedRaw=await page.evaluate(key=>localStorage.getItem(key),applicationChoice);
   const saved=JSON.parse(savedRaw);
   assert.deepEqual([saved.companyName,saved.country,saved.baseStationId,saved.difficulty,saved.starterModelId],
@@ -227,16 +227,63 @@ try {
     assert.equal(await game.locator('.rc-hud-value strong').first().textContent(),'₹10,00,000.00');
   }
   const markerAtBase=await starterMarker.evaluate(el=>({x:Number(el.getAttribute('data-x')),y:Number(el.getAttribute('data-y'))}));
-  const baseAt=await game.locator(`svg g[aria-label="Company base ${hub.label}"]`).evaluate(el=>{
-    const m=el.transform.baseVal.getItem(0).matrix;return {x:m.e,y:m.f};
-  });
+  const [lon,lat]=hub.coordinates;
+  const baseAt={x:(lon-80)*100,y:(24-lat)*100};
   assert.ok(Math.hypot(markerAtBase.x-baseAt.x,markerAtBase.y-baseAt.y)<0.001,'Starter marker must be at the persisted base');
+  assert.equal(await game.getByRole('button',{name:'Find on map',exact:true}).count(),0,'Map does not require search');
+  assert.equal(await game.getByRole('searchbox').count(),0,'No station or train-number input');
+  assert.equal(await game.locator('[data-atlas-scale-metres]').count(),0,'No scale overlay');
+  const energyQA=cli['energy-live']==='1';
+  const energyBefore=cli['energy-before']==='1';
+  const ring=(u)=>game.locator('.rc-ring[data-unit="'+u+'"]');
+  const quantity=async(u)=>BigInt(await ring(u).getAttribute('data-quantity'));
+  const activeUnit=starter==='electric'?'Wh':'mL',idleUnit=activeUnit==='Wh'?'mL':'Wh';
+  let startDraw,otherDraw,settledDraw;
+  if(energyQA||energyBefore){
+    for(const [u,label,title,unit,add] of [['mL','Fuel','FUEL','L',50],['Wh','Electricity','SPOT MARKET','kWh',250]]){
+      await game.getByRole('button',{name:new RegExp('^'+label+' inventory')}).tap();
+      const market=page.getByRole('dialog',{name:title});
+      const meter=market.getByRole('meter',{name:'Storage utilisation'});
+      await meter.waitFor();
+      await page.screenshot({path:`${outDir}/energy_${u}_${energyBefore?'before':'after'}.png`});
+      if(energyQA){
+        assert.match(await meter.getAttribute('aria-valuetext'),new RegExp(' of 30,000 '+unit+'$'));
+        const input=market.getByLabel('Purchase quantity in '+unit,{exact:true});
+        await input.fill('30001');
+        assert.equal(await market.getByRole('button',{name:'REVIEW PURCHASE'}).isEnabled(),false);
+        await input.fill('0');
+        await market.getByRole('button',{name:'Set maximum purchasable quantity'}).tap();
+        assert.ok(Number(await input.inputValue())<=18000);
+        await input.fill('0');
+        await market.getByRole('button',{name:'+'+add+' '+unit,exact:true}).tap();
+        assert.equal(await input.inputValue(),String(add));
+        const old=await quantity(u);
+        await market.getByRole('button',{name:'REVIEW PURCHASE'}).tap();
+        await market.getByText('Exact debit').waitFor();
+        const debit=await market.getByText('Exact debit').locator('..').locator('dd').textContent();
+        const estimated=await market.getByText('Estimated total').locator('..').locator('dd').textContent();
+        assert.ok(debit!=='₹0.00');
+        assert.equal(debit,estimated);
+        await market.getByRole('button',{name:'CONFIRM TRANSACTION',exact:true}).tap();
+        await market.getByText('Saved: Purchase '+add+' '+unit,{exact:true}).waitFor();
+        await page.waitForFunction(([unit,target])=>document.querySelector('.rc-ring[data-unit="'+unit+'"]').dataset.quantity===target,[u,String(old+BigInt(add)*1000n)]);
+        console.log('REFILL',JSON.stringify({u,add,debit,stock:String(await quantity(u))}));
+      }
+      await market.getByRole('button',{name:'Close '+title.toLowerCase(),exact:true}).tap();
+    }
+    if(energyBefore){ assert.deepEqual(pageErrors,[]); console.log('BASELINE_ENERGY_SCREENSHOTS PASS'); }
+    if(energyQA){startDraw=await quantity(activeUnit);otherDraw=await quantity(idleUnit);}
+  }
+  if(!energyBefore){
   if(cli['gameplay-panels']){
     const field=game.locator('.rc-map-plane > svg');
+    const full=Number((await field.getAttribute('viewBox')).split(' ')[2]);
+    await game.getByRole('button',{name:'Zoom in',exact:true}).tap();
+    await page.waitForFunction(width=>Number(document.querySelector('.rc-map-plane > svg').getAttribute('viewBox').split(' ')[2])<width*.8,full);
     const before=Number((await field.getAttribute('viewBox')).split(' ')[2]);
     await game.getByRole('button',{name:'Fit India'}).tap();
     const vb=(await field.getAttribute('viewBox')).split(' ').map(Number);
-    assert.ok(vb[2]>before*4&&vb[0]<=-1350&&vb[0]+vb[2]>=1900&&vb[1]<=-1400&&vb[1]+vb[3]>=1800,'Physical framing must fit the full India extent');
+    assert.ok(vb[2]>before*1.2&&vb[0]<=-1350&&vb[0]+vb[2]>=1900&&vb[1]<=-1400&&vb[1]+vb[3]>=1800,'Physical framing must fit the full India extent');
     await game.locator('[data-geographic-backdrop=ready]').waitFor({state:'attached'});
     await page.screenshot({path:`${outDir}/11_india_fit.png`});
     await game.getByRole('button',{name:'Map layers'}).tap();
@@ -334,10 +381,30 @@ try {
   await picker.waitFor();
   const dots=game.locator('svg g[aria-label^="Destination "]');
   assert.ok(await dots.count()>0,'At least one authenticated destination dot is required');
+  assert.equal(await game.locator('[data-selected-route],[data-configured-link],[data-atlas-overview-tracks],[data-atlas-rail]').count(),0);
   await page.screenshot({path:`${outDir}/02_route_picker_390.png`});
-  if(cli['tap-destination'])await dots.first().press('Enter');
-  else await picker.getByRole('button',{name:'SUGGEST ROUTE'}).click();
+  const preview=game.getByRole('region',{name:'Selected route',exact:true});
   const review=game.getByRole('region',{name:'Route and ticket review'});
+  const showVariants=game.getByRole('region',{name:'Services to selected destination'});
+  if(cli['check-route-variants']){
+    const tata=game.locator('[data-destination-station="s-tata"]');
+    await tata.press('Enter');
+    await showVariants.waitFor();
+    const routes=showVariants.locator('[data-route-template]');
+    assert.equal(await routes.count(),2,'The terminal must expose exactly its two eligible services');
+    assert.equal(await review.count(),0,'Station selection must not silently select a service');
+    await page.screenshot({path:`${outDir}/02_route_variants_390.png`});
+    await showVariants.getByRole('button',{name:'Show all destinations'}).click();
+    await showVariants.waitFor({state:'detached'});
+    await tata.press('Enter');
+    await routes.filter({hasText:'Passengers: Howrah Junction to Kharagpur Junction'}).click();
+  }else{
+    if(cli['tap-destination'])await dots.first().press('Enter');
+    else await picker.getByRole('button',{name:'SUGGEST ROUTE'}).click();
+    const next=await Promise.race([preview.waitFor().then(()=> 'preview'),showVariants.waitFor().then(()=> 'variants')]);
+    if(next==='variants')await showVariants.locator('[data-route-template]').first().click();
+  }
+  await preview.getByRole('button',{name:'REVIEW TICKET',exact:true}).click();
   await review.waitFor();
   await review.getByRole('heading',{name:'TICKETING',exact:true}).waitFor();
   assert.equal(await review.getByRole('button',{name:'DEPART',exact:true}).count(),0);
@@ -369,6 +436,7 @@ try {
   const receipt=game.getByRole('region',{name:'Departure summary'});
   await receipt.waitFor({timeout:90000});
   await receipt.evaluate(e=>Promise.all(e.getAnimations().map(a=>a.finished.catch(()=>{}))));
+  assert.equal(await game.locator('[data-selected-route],[data-destination-station]').count(),0,'Committed movement does not paint route selection geometry');
   await page.screenshot({path:`${outDir}/03_departure_390.png`});
   await game.getByRole('button',{name:'Close departure summary'}).click();
   const marker=game.getByTestId('ui05-marker-trn-01');
@@ -381,6 +449,15 @@ try {
   await compact.click();
   await game.getByRole('button',{name:'Back to train list'}).waitFor();
   if(custom)await game.getByText('₹20.50',{exact:true}).waitFor();
+  if(energyQA){
+    const used=game.getByTestId('train-energy-used');
+    await used.waitFor();
+    assert.match(await used.textContent(),activeUnit==='Wh'?/ kWh$/:/ L$/);
+    assert.ok(await quantity(activeUnit)<startDraw);
+    assert.equal(await quantity(idleUnit),otherDraw);
+    const inMotion=await quantity(activeUnit);
+    await page.waitForFunction(([u,old])=>BigInt(document.querySelector('.rc-ring[data-unit="'+u+'"]').dataset.quantity)<BigInt(old),[activeUnit,String(inMotion)]);
+  }
   await page.screenshot({path:`${outDir}/03_enroute_details_390.png`});
   await game.getByRole('button',{name:'Back to train list'}).click();
   await compact.waitFor();
@@ -389,6 +466,18 @@ try {
     const stationTab=game.getByRole('button',{name:'STATION (1)',exact:true});
     await stationTab.waitFor({timeout:120000});await stationTab.click();
     await game.getByRole('button',{name:'Open A-Line train details'}).waitFor();
+    if(energyQA){
+      await compact.tap();
+      await game.getByText('Used on last trip',{exact:true}).waitFor();
+      const text=await game.getByTestId('train-energy-used').textContent();
+      const [quantityText]=text.split(' ');
+      const [whole,fraction='']=quantityText.replaceAll(',','').split('.');
+      const exact=BigInt(whole)*1000n+BigInt(fraction.padEnd(3,'0'));
+      settledDraw=await quantity(activeUnit);
+      assert.equal(startDraw-settledDraw,exact);
+      assert.equal(await quantity(idleUnit),otherDraw);
+      console.log('TRIP_DRAW',JSON.stringify({unit:activeUnit,draw:text,start:String(startDraw),end:String(settledDraw),other:String(otherDraw)}));
+    }
     await page.screenshot({path:`${outDir}/03_arrived_390.png`});
   }
   const fleetClose=game.getByRole('button',{name:'Close train list'});
@@ -422,23 +511,18 @@ try {
     await page.screenshot({path:`${outDir}/17_servicing.png`});
     await service.getByRole('button',{name:'MODIFICATIONS',exact:true}).tap();
     await service.getByText('Speed',{exact:true}).waitFor();
-    assert.equal(await service.getByRole('button',{name:'START MODIFICATION'}).isEnabled(),false);
+    await service.getByText(/Wear liner:|No refit is available/).waitFor();
     await page.screenshot({path:`${outDir}/17_modifications.png`});
     await service.getByRole('button',{name:'Close service'}).tap();
   }
   if(cli['gameplay-panels']){
     await game.getByRole('button',{name:'FINANCE',exact:true}).tap();
-    const marketing=page.getByRole('dialog',{name:'MARKETING'});
-    await marketing.getByText('General reputation campaign',{exact:true}).tap();
-    await marketing.locator('details[open]').getByText(/Starting a campaign is not enabled/).waitFor();
-    await page.screenshot({path:`${outDir}/15_marketing.png`});
-    await marketing.getByRole('button',{name:'Stock Exchange',exact:true}).tap();
-    const stock=page.getByRole('dialog',{name:'STOCK EXCHANGE'});
-    await stock.getByText('SCREEN PREVIEW · NO TRANSACTIONS',{exact:true}).waitFor();
-    await stock.getByRole('button',{name:'Finance',exact:true}).tap();
-    const finance=page.getByRole('dialog',{name:'FINANCE'});
-    await finance.getByText('Available cash',{exact:true}).waitFor();
-    await finance.getByRole('button',{name:'Close finance'}).tap();
+    await page.getByRole('heading',{name:'Company & finance',exact:true}).waitFor();
+    const tabs=page.getByRole('navigation',{name:'Financial sections'});
+    await tabs.getByRole('button',{name:'Bank',exact:true}).tap();
+    await page.getByRole('heading',{name:'Banking & liabilities',exact:true}).waitFor();
+    await page.screenshot({path:`${outDir}/15_bank_live.png`});
+    await page.getByRole('button',{name:'Back',exact:true}).tap();
   }
   await page.screenshot({path:`${outDir}/03_map_running_390.png`});
   if(!routeOnly){
@@ -536,11 +620,17 @@ try {
   assert.equal(await page.getByRole('button',{name:'Resume guest company',exact:true}).count(),0);
   await game.waitFor({timeout:30000});
 
+  if(energyQA){
+    assert.equal(await quantity(activeUnit),settledDraw);
+    assert.equal(await quantity(idleUnit),otherDraw);
+    console.log('LIVE_ENERGY_RELOAD PASS');
+  }
   assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
   assert.deepEqual(externalRequests, [], 'Unexpected external requests: ' + externalRequests.join('; '));
   if(launchOnly)console.log(`LAUNCH_UI PASS (${hub.id}, ${difficulty}, ${starter}; 390×844 and 320×640; recovery round trip, missing config preserved; no route action)`);
   else if(routeOnly)console.log(`ROUTE_UI PASS (${hub.id}, ${difficulty}, ${starter}; true rail destination, reviewed tickets, explicit quote/dispatch, compact A-Line, movement, arrival, resume)`);
   else console.log('PRIVATE_PLAY_UI_QA PASS (390x844, 702x1536, 800x366, splash+WebPs, dispatch, clock, buy-train, expand-yard, IPO, reload)');
+  }
 } finally {
   scripts.release();
   artManifest.release();

@@ -1,8 +1,10 @@
 import {useMemo,useState,type CSSProperties} from 'react';
-import {ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CircleDot, Clock, MapPin, TrainFront, Warehouse, Wrench, X} from 'lucide-react';
+import {ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CircleDot, Clock, Fuel, Zap, MapPin, TrainFront, Warehouse, Wrench, X} from 'lucide-react';
 import type {Management} from '../src/rail/map/projection';
 import {ModelArtwork} from '../src/ui/railway/ModelArtwork';
 import {inServiceAtStation,type TrainBucket} from './gameplay-model.mjs';
+import {amount} from './EnergyMarketPanel';
+import {TrainOperationsPanel} from './TrainOperationsPanel';
 import './fleet-train-drawer.css';
 
 type Row=Management['rows'][number];
@@ -65,19 +67,23 @@ function nextStop(row:Row,trip:Trip|undefined,template:Management['templates'][n
 function buildHistory(trips:Management['trips']){
  const latest=new Map<string,Trip>();
  const aliases=new Map<string,string>();
+ const byId=new Map<string,Trip>();
  for(const trip of trips){
   const id=trip.receipt.trainId;
   if(!aliases.has(id))aliases.set(id,letters(aliases.size)+'-Line');
-  latest.set(id,trip);
+  byId.set(trip.receipt.tripId,trip);
+  const prior=latest.get(id);
+  if(!prior||trip.receipt.atSimS>=prior.receipt.atSimS)latest.set(id,trip);
  }
- return {latest,aliases};
+ return {latest,aliases,byId};
 }
 
-export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false}: {
+export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false,onOpenTripReceipt,catchupPending}: {
  management:Management; bucket:TrainBucket; selectedId:string; detail:boolean; busy:boolean;
  bucketFor:(row:Row)=>TrainBucket; onBucket:(bucket:TrainBucket)=>void; onSelect:(trainId:string)=>void; onBack:()=>void; onClose:()=>void;
  onCreateRoute?:()=>void; onPark?:()=>void; onUnpark?:()=>void; tutorial?:boolean;
  onReviewSelected?:(trainId:string)=>void; canReviewSelected?:(row:Row)=>boolean;
+ onOpenTripReceipt?:(tripId:string)=>void; catchupPending?:boolean;
 }) {
  const [serviceOnly,setServiceOnly]=useState(false);
  const [checked,setChecked]=useState<ReadonlySet<string>>(()=>new Set());
@@ -104,7 +110,14 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
  const chooseRow=(id:string,value:boolean)=>setChecked(old=>{const next=new Set(old);if(value)next.add(id);else next.delete(id);return next;});
  const chooseAll=(value:boolean)=>setChecked(value?new Set(reviewableIds):new Set());
  const title=(row:Row)=>history.aliases.get(row.trainId)??trainName(row.trainId);
- const currentTrip=current?history.latest.get(current.trainId):undefined;
+ const currentTrip=current?(current.tripId?history.byId.get(current.tripId):history.latest.get(current.trainId)):undefined;
+ const currentSeries=current?management.commercialSeries?.find(s=>s.trainId===current.trainId&&s.status==='running'):undefined;
+ const metered=current?.trip?.energyUsed;
+ const closed=currentTrip?.energy?.closed?.consumed;
+ const consumed=new Map<string,bigint>();
+ for(const a of metered??closed??[])consumed.set(a.unit,(consumed.get(a.unit)??0n)+BigInt(a.quantity));
+ const trainRates=current&&'energyPerKm' in current.model?current.model.energyPerKm:[];
+ const renderDraw=[...consumed].map(([u,n])=>u==='mL'||u==='Wh'?amount(n,u):decimal.format(Number(n)/1000)+' kg').join(' · ');
  const assignment=current?management.licensedRoutes?.assignments.find(item=>item.trainId===current.trainId):undefined;
  const routeId=assignment?.routeId??current?.routeId;
  const route=management.licensedRoutes?.routes.find(item=>item.routeId===routeId);
@@ -128,11 +141,17 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
      {showCard&&current?<article className="rc-train-card rc-fleet-feature" aria-label={title(current)+' train details'}>
        <header><strong>{title(current)}</strong><span><MapPin size={14} aria-hidden="true"/>{centre(current)??status(current)}</span></header>
        <div>
+         {detail&&<TrainOperationsPanel row={current} trip={currentTrip} stations={latestTemplate?.stations}
+           series={currentSeries} simTimeS={management.simTimeS} busy={busy} catchupPending={catchupPending}
+           onReceipt={onOpenTripReceipt&&currentTrip?()=>onOpenTripReceipt(currentTrip.receipt.tripId):undefined}/>}
          {firstStarter&&(current.model.model.id==='rc-dp-01'||current.model.model.id==='rc-ep-01')?
           <img className="rc-train-image" alt={current.model.name} width="720" height={current.model.model.id==='rc-dp-01'?430:348} src={current.model.model.id==='rc-dp-01'?'./branding/starter-diesel.webp':'./branding/starter-electric.webp'}/>:
           <ModelArtwork reference={{...management.catalogIdentity,modelId:current.model.model.id,modelRevision:current.model.modelRevision}} name={current.model.name}/>}
          <div className="rc-card-row"><TrainFront aria-hidden="true"/>{current.model.name.toUpperCase()}</div>
          <div className="rc-card-row"><Wrench aria-hidden="true"/> Wear <strong>{wear(current)}</strong></div>
+         {trainRates.map(rate=><div className="rc-card-row" key={rate.mode}>{rate.unit==='Wh'?<Zap aria-hidden="true"/>:<Fuel aria-hidden="true"/>}
+          <span>{rate.unit==='Wh'?'Electricity':rate.unit==='mL'?'Diesel':rate.mode}</span><strong>{decimal.format(Number(rate.quantityPerKm)/1000)} {rate.unit==='Wh'?'kWh':rate.unit==='mL'?'L':'kg'}/km</strong>
+         </div>)}
          {!detail&&<button className="rc-detail" type="button" onClick={()=>onSelect(current.trainId)}>ALL DETAILS</button>}
          {detail&&<dl className="rc-fleet-facts">
            <div><dt>Status</dt><dd>{status(current)}</dd></div>
@@ -141,11 +160,10 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
            {current.maintenance?.activeJob&&<div><dt>Maintenance time left (sim)</dt><dd>{current.maintenance.activeJob.job.endS>management.simTimeS?time(current.maintenance.activeJob.job.endS-management.simTimeS):'Completion due'}</dd></div>}
            {template&&<><div><dt>Route</dt><dd>{template.stations[0]?.name} → {template.stations.at(-1)?.name}</dd></div><div><dt>Track length</dt><dd>{kilometres(template.route.distanceM)}</dd></div><div><dt>Stops en route</dt><dd>{Math.max(0,template.stations.length-2)}</dd></div></>}
            <div><dt>Max speed</dt><dd>{decimal.format(current.model.model.maxSpeedKmh)} km/h</dd></div>
-           {current.trip?.motion&&<div><dt>Current speed</dt><dd>{decimal.format(current.trip.motion.speedMmPerS*.0036)} km/h</dd></div>}
            {'rangeM' in current.model.model&&<div><dt>Range</dt><dd>{kilometres(current.model.model.rangeM)}</dd></div>}
            {current.model.model.capacitySeats>0&&<div><dt>Passenger seats</dt><dd>{integer.format(current.model.model.capacitySeats)}</dd></div>}
            {current.model.model.cargoCapacityKg>0&&<div><dt>Cargo capacity</dt><dd>{integer.format(current.model.model.cargoCapacityKg)} kg</dd></div>}
-           {'energyPerKm' in current.model&&current.model.energyPerKm.map(rate=><div key={rate.unit}><dt>{rate.unit==='mL'?'Diesel':rate.unit==='Wh'?'Electricity':'Fuel'} per km</dt><dd>{decimal.format(Number(rate.quantityPerKm)/1000)} {rate.unit==='mL'?'L':rate.unit==='Wh'?'kWh':'kg'}</dd></div>)}
+           {renderDraw&&<div><dt>{metered?'Used on this trip':'Used on last trip'}</dt><dd data-testid="train-energy-used">{renderDraw}</dd></div>}
            {fare&&<div><dt>Configured base fare</dt><dd>{cash(fare.policy.baseMinor)}</dd></div>}
            {remainingDemand!==undefined&&<div><dt>Remaining passenger demand</dt><dd>{integer.format(remainingDemand)}</dd></div>}
          </dl>}

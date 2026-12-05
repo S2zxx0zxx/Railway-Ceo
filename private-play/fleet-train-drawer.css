@@ -47,3 +47,9 @@
 .rc-fleet-service-switch input:checked+i::before{transform:translateX(19px)}
 @media(prefers-reduced-motion:reduce){.rc-fleet-service-switch i::before{transition:none}}
 @media(max-width:380px){.rc-fleet-line>svg{display:none}.rc-fleet-arrival>svg{display:none}.rc-fleet-status-dot{width:10px;height:10px}}
+.rc-fleet-operation{margin:6px 0 8px;padding:6px;background:#fff;border-radius:5px;border:1px solid #cbd5e8;color:#243459}
+.rc-fleet-operation h3,.rc-fleet-operation h4{margin:0;font-size:clamp(10px,2.55vw,15px);letter-spacing:.04em}
+.rc-fleet-operation h4{margin-top:8px}
+.rc-fleet-operation p{margin:3px 0 0;color:#445578;font-size:clamp(9px,2.35vw,13px);overflow-wrap:anywhere}
+.rc-fleet-operation .rc-fleet-facts [data-active-leg]{background:#e0ebfe}
+.rc-fleet-operation .rc-fleet-receipt{min-height:36px;margin:6px 0 0;width:100%;font-size:clamp(9px,2.4vw,14px)}

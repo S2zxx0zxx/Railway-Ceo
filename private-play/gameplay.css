@@ -26,13 +26,18 @@
 .rc-first-map-coach{top:max(18vh,calc(env(safe-area-inset-top) + 85px));left:max(10px,8%);right:max(10px,8%);max-width:31rem;margin:auto;display:grid;gap:3px}
 .rc-first-map-coach strong{font-weight:700}
 .rc-first-map-coach span{font-size:.9em}
-.rc-game[data-welcome] .rc-side-nav{visibility:hidden}
 @media(orientation:landscape) and (max-height:500px){.rc-first-map-coach{top:88px}}
 .rc-game[data-welcome] .rc-map-note{top:auto;bottom:max(74px,calc(env(safe-area-inset-bottom) + 50px));max-width:calc(100% - 12px)}
 .rc-destination-panel{top:max(10vh,calc(env(safe-area-inset-top) + 56px));max-height:min(60dvh,330px);animation:rc-panel-enter .18s ease-out}
+.rc-selected-route-panel{max-width:400px;margin-inline:auto}.rc-selected-route-panel button{min-height:44px}.rc-selected-route-panel h2{margin-bottom:3px}
 .rc-destination-list{display:grid;gap:6px;margin-top:8px;text-align:left}
 .rc-destination-list button small{display:block;margin-top:2px;font-size:inherit;font-weight:500}
 .rc-destination-panel details{margin-top:8px;font-size:12px}
 .rc-destination-panel .rc-mode button[aria-pressed=false]{background:#edf2f7;color:#192044}
 @keyframes rc-panel-enter{from{opacity:.7;transform:translateY(-5px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.rc-destination-panel{animation:none}}
+
+.rc-hud .rc-ring{position:relative;border:0}
+.rc-hud .rc-ring>.rc-ring-meter{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.rc-hud .rc-ring>svg:not(.rc-ring-meter){width:51%;position:relative}
+@media (orientation:portrait) and (max-height:710px){.rc-side-nav{max-height:calc(100dvh - 125px);overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}}

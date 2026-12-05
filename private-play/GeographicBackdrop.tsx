@@ -106,10 +106,10 @@ export function GeographicBackdrop({bounds,onStatus}:{bounds:Bounds;onStatus?:(s
  const draw=(layer:typeof layers[number])=>filled.map(t=>paths[t.id]![layer]).join('');
  return <g data-geographic-backdrop={status} aria-hidden="true" pointerEvents="none">
   {filled.map(t=><rect key={t.id} data-geographic-tile={t.id} x={t.x} y={t.y}
-    width={t.size} height={t.size} fill="#a5d6df" shapeRendering="crispEdges"/>)}
-  <path d={draw('land')} fill="#d9e7be" fillRule="evenodd"/>
-  <path d={draw('lakes')} fill="#a1ccd7" fillRule="evenodd"/>
-  <path d={draw('rivers')} fill="none" stroke="#70afc3" strokeWidth="0.75"
+    width={t.size} height={t.size} fill="#bdd8e4" shapeRendering="crispEdges"/>)}
+  <path d={draw('land')} fill="#f1efe5" fillRule="evenodd"/>
+  <path d={draw('lakes')} fill="#bdd8e4" fillRule="evenodd"/>
+  <path d={draw('rivers')} fill="none" stroke="#91b7c7" strokeWidth="0.75"
     vectorEffect="non-scaling-stroke" strokeLinecap="round" strokeLinejoin="round"/>
  </g>;
 }

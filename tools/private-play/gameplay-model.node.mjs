@@ -1,6 +1,6 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
-import {trainBucket,fleetBucket,inServiceAtStation,serviceDestinations,passengerDestinations,destinationChoices,listedServiceChoices,stationBookingLabels,percentStock,tutorialStep} from '../../private-play/gameplay-model.mjs';
+import {trainBucket,fleetBucket,inServiceAtStation,serviceDestinations,passengerDestinations,destinationChoices,listedServiceChoices,sharedDestinationPath,stationBookingLabels,percentStock,tutorialStep} from '../../private-play/gameplay-model.mjs';
 test('train categories reflect observable state and durable arrival even after settlement projects IDLE',()=>{
  for(const s of ['RUNNING','DWELL'])assert.equal(trainBucket(s),'enroute');
  for(const s of ['ARRIVED','SETTLED','IDLE','ASSIGNED'])assert.equal(trainBucket(s),'station');
@@ -48,4 +48,20 @@ test('keeps one map destination while listing actual alternate services and inte
  ]);
  assert.deepEqual(stationBookingLabels(base),[]);
  assert.deepEqual(listedServiceChoices([base]).map(x=>x.label),['Tatanagar · 220 km']);
+});
+
+
+test('a 200 km locomotive includes the exact boundary and rejects longer rail routes in any direction',()=>{
+ const train={state:'IDLE',nodeId:'hub',model:{model:{id:'m',rangeM:200000,capacitySeats:80}}};
+ const build=(destination,distanceM)=>({id:destination,destination,origin:'hub',modelId:'m',route:{distanceM},claims:[{pricing:{kind:'passenger'}}],stations:[{id:'hub'},{id:destination}]});
+ const candidates=serviceDestinations(train,[build('east',200000),build('north',199999),build('west',200001),build('south',90000),build('hub',0)],'passenger');
+ assert.deepEqual([...destinationChoices(candidates).keys()],['south','north','east']);
+ assert.deepEqual(serviceDestinations({...train,nodeId:'elsewhere'},candidates,'passenger'),[]);
+});
+test('a destination preview is drawn early only when variants share the same directed geometry',()=>{
+ const first={id:'express',origin:'a',destination:'b',route:{edgeIds:['a-c','c-b']}};
+ assert.equal(sharedDestinationPath([first,{...first,id:'local'}]),first);
+ assert.equal(sharedDestinationPath([first,{...first,route:{edgeIds:['a-d','d-b']}}]),undefined);
+ assert.equal(sharedDestinationPath([first,{...first,route:{edgeIds:['c-b','a-c']}}]),undefined);
+ assert.equal(sharedDestinationPath([]),undefined);
 });

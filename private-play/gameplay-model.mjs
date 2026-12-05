@@ -36,6 +36,14 @@ export function destinationChoices(templates){
  }
  return choices;
 }
+// Variants that differ only in commercial stops can share a map preview.
+// Never choose arbitrarily between different physical paths to one station.
+export function sharedDestinationPath(variants){
+ const first=variants[0],edges=first?.route.edgeIds;
+ if(!edges?.length)return undefined;
+ return variants.every(t=>t.origin===first.origin&&t.destination===first.destination&&
+  t.route.edgeIds.length===edges.length&&t.route.edgeIds.every((id,i)=>id===edges[i]))?first:undefined;
+}
 export function percentStock(stock){if(!stock||BigInt(stock.capacity)<=0n)return null;return Number(BigInt(stock.onHand)*100n/BigInt(stock.capacity));}
 export function tutorialStep(trips){return trips.length===0?'create':trips.some(t=>t.closure?.outcome==='settled')?'done':'travel';}
 
