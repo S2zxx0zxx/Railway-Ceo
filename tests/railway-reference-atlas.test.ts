@@ -2,6 +2,7 @@ import {createElement} from 'react';
 import {matchAtlasDispatch} from '../private-play/atlas-dispatch';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {AtlasBackdrop,AtlasTrackLegend} from '../private-play/ReferenceAtlas';
+import {frameIndia} from '../private-play/camera-model.mjs';
 import {createHash} from 'node:crypto';
 import {describe, expect, it} from 'vitest';
 import {RailGraph} from '../src/rail/graph';
@@ -102,7 +103,7 @@ describe('private reference atlas',()=>{
    const markup=(showStationNames:boolean,zoom=1)=>renderToStaticMarkup(createElement(AtlasBackdrop,{
     atlas:{graph,admin:official,date:'2026-12-01',edition:'test'},
     bounds:{x:470,y:-90,width:380,height:420},zoom,showCities:false,showAdmin:true,showTracks:true,showPreview:false,
-    route:null,selected:[],showStationNames,
+    route:null,selected:[],showStationNames,markerPoints:[],
    }));
    const close=markup(true);
    expect(close).toContain('data-atlas-rail="yes"');
@@ -114,6 +115,20 @@ describe('private reference atlas',()=>{
    expect(markup(false)).not.toContain('data-atlas-label="station"');
    expect(markup(true,.12)).not.toContain('data-atlas-label="station"');
    expect(renderToStaticMarkup(createElement(AtlasTrackLegend,{graph}))).toContain('Power not recorded');
+ });
+ it('keeps the opening atlas sparse on narrow and wide phones',()=>{
+   for(const viewport of [{w:320,h:640},{w:390,h:844},{w:430,h:932},{w:800,h:366}]){
+    const {x,y,zoom}=frameIndia(viewport),width=viewport.w/zoom,height=viewport.h/zoom;
+    const html=renderToStaticMarkup(createElement(AtlasBackdrop,{
+     atlas:null,bounds:{x:x-width/2,y:y-height/2,width,height},zoom,
+     showCities:true,showAdmin:true,showTracks:false,showPreview:false,showStationNames:true,
+     route:null,selected:[],markerPoints:[],
+    }));
+    expect(html).toContain('data-atlas-label-tier="national"');
+    expect(html.match(/data-atlas-label="city"/g)?.length).toBeGreaterThanOrEqual(6);
+    expect(html.match(/data-atlas-label="city"/g)?.length).toBeLessThanOrEqual(7);
+    expect(html).not.toMatch(/data-atlas-label="(?:station|capital|unit)"/);
+   }
  });
  it('rejects fixture or provisional geometry as a real reference pack',()=>{
    expect(()=>decodeReferenceGraph(fixture())).toThrow('fictional graph');

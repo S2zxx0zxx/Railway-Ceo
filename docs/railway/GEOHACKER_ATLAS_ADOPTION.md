@@ -16,3 +16,7 @@ Reviewed [demo tree](https://github.com/geohacker/railways/tree/ea1a51a2e19608b0
 The search archive does not affect the simulation, saves, topology, bookings, or current service catalogue. Only three explicitly matched pilot codes can center on a station already installed in the game. A playable real network still needs independently accepted source tracks, confirmed station anchors, direction and connection QA, and device verification.
 
 Owner follow-up: live map navigation is train selection, Route/Suggest Route, then a destination dot. Removed the historical search UI and archive payload, including archive-to-map jumps and the scale overlay. Keep historic schedule tooling for offline source validation only.
+
+### Progressive geographic labels
+
+The opening map shows only seven major cities; panning/zooming admits progressively smaller places from the existing offline settlement inventory, without moving their longitude to fit another label. Place names do not add station markers or routes. For the display table, the upstream Pochinki outlier near Cuttack was replaced with the official city name and city reference coordinates (20°31′23″ N, 85°47′17″ E) from the [Cuttack District SIA study, §2.4](https://cuttack.odisha.gov.in/sites/default/files/2023-06/2022072036.pdf#page=30). This is a settlement label, not a railway station or track coordinate.

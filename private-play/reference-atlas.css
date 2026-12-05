@@ -1,7 +1,7 @@
-.rc-map-plane text[data-atlas-label]{fill:#4a514e;stroke:#f4f2e6;paint-order:stroke;stroke-linejoin:round}
-.rc-map-plane text[data-atlas-label="unit"]{fill:#6d6756;text-transform:uppercase;letter-spacing:.08em;font-weight:700}
-.rc-map-plane text[data-atlas-label="capital"]{fill:#453c3a;font-weight:700}
-.rc-map-plane text[data-atlas-label="station"]{fill:#2e5463;font-weight:650}
+.rc-map-plane text[data-atlas-label]{fill:#555e59;stroke:#f5f3eb;stroke-opacity:.89;paint-order:stroke;stroke-linejoin:round;font-weight:400}
+.rc-map-plane text[data-atlas-label="unit"]{fill:#796a80;font-style:italic;letter-spacing:.035em}
+.rc-map-plane text[data-atlas-label="capital"]{fill:#696579}
+.rc-map-plane text[data-atlas-label="station"]{fill:#45616a}
 .rc-game .rc-map-note a{color:inherit;text-decoration:underline;pointer-events:auto}
 
 .rc-map-plane text[data-destination-label]{fill:#153e72;stroke:#f8fafc;paint-order:stroke;stroke-linejoin:round;font-weight:700}

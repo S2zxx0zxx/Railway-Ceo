@@ -46,13 +46,13 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  const [energyUnit,setEnergyUnit]=useState<'mL'|'Wh'>('mL');
  const [showTrains,setShowTrains]=useState(true);
  const mapStatus=useReferenceAtlas(),atlas=mapStatus.kind==='ready'?mapStatus.atlas:null;
- const [showCities,setShowCities]=useState(false),[showAdmin,setShowAdmin]=useState(true);
+ const [showCities,setShowCities]=useState(true),[showAdmin,setShowAdmin]=useState(true);
  const [battery,setBattery]=useState(()=>{try{return localStorage.getItem('rc-map-battery')==='on';}catch{return false;}});
  const setBatterySaver=(value:boolean)=>{setBattery(value);try{localStorage.setItem('rc-map-battery',value?'on':'off');}catch{/* keep in session */}};
- const indiaFramed=useRef(false),zoomAnimation=useRef(0);
+ const indiaFramed=useRef(true),zoomAnimation=useRef(0);
  const [panelRevision,setPanelRevision]=useState<number>();
  const activePanel=useRef(sub);activePanel.current=sub;
- const [camera,setCamera]=useState({x:0,y:0,zoom:1}),[size,setSize]=useState({w:390,h:844});
+ const [camera,setCamera]=useState(()=>frameIndia({w:390,h:844})),[size,setSize]=useState({w:390,h:844});
  const lock=useRef(false),active=useRef(true),generation=useRef(0),initial=useRef(false),ready=useRef(false),wake=useRef<()=>void>(()=>{});
  const plane=useRef<HTMLDivElement>(null),pointers=useRef(new Map<number,{x:number;y:number}>()),drag=useRef(false);
  const source=session.mapSource;
@@ -82,7 +82,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  useEffect(()=>{
    if(followDispatchTab&&row){const tab=bucketFor(row);setDrawer(tab);if(tab==='station'||(tab==='yarded'&&(!row.tripId||row.state==='BLOCKED'||row.state==='OUT_OF_SERVICE')))setFollowDispatchTab(false);}
  },[followDispatchTab,row]);
- const load=async()=>{const g=++generation.current;const d=await session.store.management();if(active.current&&g===generation.current){if(d.view.recoveryRequired){onRecovery(true);return d;}setData(d);if(!initial.current){initial.current=true;const first=d.management.rows[0];if(first){setSelected(first.trainId);if(source){const pos=projectMapTrain(source.graph,first);const [x,y]=project(pos.coordinates);setCamera({x,y,zoom:1.7});}}}}return d;};
+ const load=async()=>{const g=++generation.current;const d=await session.store.management();if(active.current&&g===generation.current){if(d.view.recoveryRequired){onRecovery(true);return d;}setData(d);if(!initial.current){initial.current=true;const first=d.management.rows[0];if(first)setSelected(first.trainId);}}return d;};
  const loadPoints=()=>session.store.progressionView().then(v=>{if(active.current)setPoints(v.earnedPoints??null);}).catch(()=>{if(active.current)setPoints(null);});
  useEffect(()=>{active.current=true;void load().catch(e=>{if(active.current){setOpeningError(errorText(e));onError(e);}});void loadPoints();return()=>{active.current=false;generation.current++;};},[session]);
  useEffect(()=>{
@@ -257,6 +257,10 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  const unit=1/camera.zoom;
  const parkYard=row&&m?.yards.find(y=>y.owned&&y.nodeId===row.nodeId&&y.occupied<y.capacity&&y.baseOccupied<y.base.capacity);
  const backdropBounds=useMemo(()=>({x:camera.x-size.w/2/camera.zoom,y:camera.y-size.h/2/camera.zoom,width:size.w/camera.zoom,height:size.h/camera.zoom}),[camera,size]);
+ const markerPoints=useMemo(()=>[
+  ...(showTrains||starterPrompt?positions.map(t=>project(t.coordinates)):[]),
+  ...destinationStations.map(({station})=>project(station.coordinates)),
+ ],[positions,showTrains,starterPrompt,destinationStations]);
  const fuel=percentStock(m?.inventory.find(i=>i.unit==='mL')),electric=percentStock(m?.inventory.find(i=>i.unit==='Wh'));
  if(!data||openingError)return <main className="rc-create" aria-label="Opening railway map" aria-busy={!openingError}>
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
@@ -281,7 +285,7 @@ export function PrivateGameplay({session,companyName,onReady,onError,onRecovery,
  onPointerUp={e=>pointers.current.delete(e.pointerId)} onPointerCancel={e=>pointers.current.delete(e.pointerId)} onLostPointerCapture={e=>pointers.current.delete(e.pointerId)}>
  <GeographicBackdrop bounds={backdropBounds} onStatus={setGeography}/>
  <AtlasBackdrop atlas={atlas} bounds={backdropBounds} zoom={camera.zoom} showCities={showCities} showAdmin={showAdmin}
-   showTracks={showTracks} route={null} selected={[]} showPreview={false} showStationNames={showLabels&&!picking&&!drawer}/>
+   showTracks={showTracks} route={null} selected={[]} showPreview={false} showStationNames={showLabels&&!picking&&!drawer} markerPoints={markerPoints}/>
  {showTracks&&source?.scope==='PROVISIONAL_CORRIDOR_MAP'&&mapChoices&&graph?.edges.map(e=><path data-configured-link key={e.id} d={line(e.geometry)} stroke="#56626c" opacity=".40" strokeDasharray={`${3*unit} ${3*unit}`} strokeWidth={1.25*unit} fill="none" pointerEvents="none"/>)}
  {showTracks&&displayedRoute.map(t=>{const path=m?.templates.find(x=>x.id===t.receipt.templateId);return path&&source?<g key={t.receipt.tripId} pointerEvents="none">{path.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke={m?.licensedRoutes?.routes.find(r=>r.routeId===path.route.id)?.settings.color??'#9636a3'} strokeWidth={4.5*unit} strokeLinecap="round" fill="none"/>)}</g>:null;})}
  {chosen&&source&&<g>{chosen.route.edgeIds.map((id,i)=><path key={i} d={line(source.graph.edge(id).geometry)} stroke="#2575d8" strokeWidth={4*unit} fill="none" pointerEvents="none"/>)}</g>}
