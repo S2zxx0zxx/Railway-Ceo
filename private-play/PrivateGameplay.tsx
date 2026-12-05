@@ -1,3 +1,4 @@
+import {PLAYABLE_NETWORK_REVISION} from '../src/rail/guest/playable-network';
 import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
 import {SatelliteBackdrop} from './SatelliteBackdrop';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -10,7 +11,7 @@ import {RailwayFinanceScreen} from '../src/ui/railway/FinanceScreen';
 import {confirmReviewed} from '../src/ui/railway/confirm-reviewed';
 import {MissionChecklist} from './MissionChecklist';
 import {ServicePanel} from './ServicePanel';
-import {fleetBucket,serviceDestinations,destinationChoices,listedServiceChoices,sharedDestinationPath,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
+import {fleetBucket,serviceDestinations,destinationChoices,listedServiceChoices,sharedDestinationPath,suggestPlayableRoute,tutorialStep,type TrainBucket,type ServiceKind} from './gameplay-model.mjs';
 import {FleetTrainDrawer} from './FleetTrainDrawer';
 import {RouteTicketReview,DepartureReceiptPanel,type RouteTicketDraft} from './RouteTicketReview';
 import {GeographicBackdrop,type GeographicStatus} from './GeographicBackdrop';
@@ -80,6 +81,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const m=data?.management;
  const rowsById=useMemo(()=>new Map(m?.rows.map(t=>[t.trainId,t])),[m?.rows]);
  const row=rowsById.get(selected);
+ const simulationRate=companyRules?.choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION?data?.view.clock?.policy.simSecondsPerWallSecond:undefined;
  const trainRangeM=row&&'rangeM' in row.model.model?row.model.model.rangeM:undefined;
  const positions=useMemo(()=>source&&m?m.rows.map(r=>projectMapTrain(source.graph,r)):[],[source,m]);
  const starterPrompt=!!m&&!m.trips.length&&!starterSeen&&!drawer&&!picking&&positions.length===1?positions[0]?.trainId:undefined;
@@ -296,11 +298,13 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   stroke="#2575d8" strokeWidth={4*unit} strokeLinecap="round" strokeLinejoin="round" fill="none" pointerEvents="none"/>}
  {destinationStations.map(({station:s,template})=>{
   const [x,y]=project(s.coordinates),marked=!!chosen||s.id===variantStation,eligible=canAct&&!marked;
+  const nearest=destinationStations.reduce((min,{station:other})=>{if(other.id===s.id)return min;const [ox,oy]=project(other.coordinates);return Math.min(min,Math.hypot(ox-x,oy-y));},Infinity);
+  const hit=Math.min(22*unit,nearest/2);
   return <g key={s.id} data-destination-station={s.id} data-distance-m={template.route.distanceM} role={eligible?'button':undefined} tabIndex={eligible?0:undefined} aria-label={(marked?'Selected destination ':'Destination ')+s.name} pointerEvents={eligible?undefined:'none'}
    onKeyDown={e=>{if(eligible&&(e.key==='Enter'||e.key===' ')){e.preventDefault();pickDestination(template);}}} onClick={()=>{if(!drag.current&&eligible)pickDestination(template);}}>
-   {eligible&&<circle cx={x} cy={y} r={22*unit} fill="transparent"/>}<circle cx={x} cy={y} r={7.5*unit} fill={marked?'#2575d8':'white'} stroke={marked?'white':'#2575d8'} strokeWidth={2.7*unit}/>{stationLabels.has(s.id)&&<text data-destination-label x={x+10*unit} y={y-6*unit} textAnchor="start" fontSize={11*unit} strokeWidth={3*unit}>{s.name}</text>}</g>;
+   {eligible&&<circle cx={x} cy={y} r={hit} fill="transparent"/>}<circle cx={x} cy={y} r={7.5*unit} fill={marked?'#2575d8':'white'} stroke={marked?'white':'#2575d8'} strokeWidth={2.7*unit} pointerEvents="none"/>{stationLabels.has(s.id)&&<text pointerEvents="none" data-destination-label x={x+10*unit} y={y-6*unit} textAnchor="start" fontSize={11*unit} strokeWidth={3*unit}>{s.name}</text>}</g>;
  })}
- {(showTrains||starterPrompt?positions:[]).map(t=>{const [x,y]=project(t.coordinates);return <g key={t.trainId} data-testid={'ui05-marker-'+t.trainId} data-x={x} data-y={y} role="button" tabIndex={0} aria-label={displayTrain(t.trainId)} onClick={()=>{if(!drag.current)selectTrain(t.trainId,tutorial!=='create');}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectTrain(t.trainId,tutorial!=='create');}}}>{source&&!battery&&<VerifiedTrainTween graph={source.graph} motion={rowsById.get(t.trainId)?.trip?.motion}/>}<circle cx={x} cy={y} r={22*unit} fill="transparent"/>{starterPrompt===t.trainId&&<path className="rc-starter-arrow" transform={'translate('+x+' '+y+') scale('+unit+')'} d="M0 19 9 29H4V39H-4V29H-9Z" fill="#c62f37" stroke="white" pointerEvents="none"/>}<circle cx={x} cy={y} r={13*unit} fill="white" stroke={t.state==='RUNNING'||t.state==='DWELL'?'#9636a3':'#377c3c'} strokeWidth={3*unit}/><g transform={'translate('+(x-7*unit)+' '+(y-6*unit)+') scale('+unit+')'} fill="#192044"><rect x="0" y="1" width="14" height="9" rx="3"/><circle cx="3" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><rect x="9" y="3" width="3" height="3" fill="white"/></g></g>;})}
+ {(showTrains||starterPrompt?positions:[]).map(t=>{const [x,y]=project(t.coordinates);return <g key={t.trainId} data-testid={'ui05-marker-'+t.trainId} data-x={x} data-y={y} pointerEvents={picking?'none':undefined} role={picking?undefined:'button'} tabIndex={picking?-1:0} aria-label={displayTrain(t.trainId)} onClick={()=>{if(!drag.current)selectTrain(t.trainId,tutorial!=='create');}} onKeyDown={e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();selectTrain(t.trainId,tutorial!=='create');}}}>{source&&!battery&&<VerifiedTrainTween graph={source.graph} motion={rowsById.get(t.trainId)?.trip?.motion}/>}<circle cx={x} cy={y} r={22*unit} fill="transparent"/>{starterPrompt===t.trainId&&<path className="rc-starter-arrow" transform={'translate('+x+' '+y+') scale('+unit+')'} d="M0 19 9 29H4V39H-4V29H-9Z" fill="#c62f37" stroke="white" pointerEvents="none"/>}<circle cx={x} cy={y} r={13*unit} fill="white" stroke={t.state==='RUNNING'||t.state==='DWELL'?'#9636a3':'#377c3c'} strokeWidth={3*unit}/><g transform={'translate('+(x-7*unit)+' '+(y-6*unit)+') scale('+unit+')'} fill="#192044"><rect x="0" y="1" width="14" height="9" rx="3"/><circle cx="3" cy="11" r="2"/><circle cx="11" cy="11" r="2"/><rect x="9" y="3" width="3" height="3" fill="white"/></g></g>;})}
  </svg></div>
  <header className="rc-hud"><div className="rc-hud-value"><small>ACCOUNT</small><strong>{m?cash(m.liquidity.availableCashMinor):'—'}</strong></div><div className="rc-hud-value"><small>POINTS</small><strong className="rc-points">{points??'—'}</strong></div><div className="rc-hud-spacer"/>
  <EnergyRing unit="mL" stock={m?.inventory.find(i=>i.unit==='mL')} open={()=>openEnergy('mL')}/>
@@ -339,7 +343,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   </div>
   <p data-train-range-m={trainRangeM}>{choices.size} service destinations in range{listedChoices.length>choices.size?' · '+listedChoices.length+' service variants':''} · {trainRangeM===undefined?'No powered unit range':(trainRangeM/1000)+' km train range'}</p>
   <div className="rc-panel-actions"><button className="rc-cancel" disabled={busy} onClick={cancelPicker}>CANCEL</button>
-   <button disabled={!canAct||!candidates.length} onClick={()=>pickDestination(candidates[0]!)}><Shuffle size={15}/> SUGGEST ROUTE</button></div></>}
+   <button disabled={!canAct||!candidates.length} onClick={()=>{const t=suggestPlayableRoute(candidates,simulationRate);if(t)pickDestination(t);}}><Shuffle size={15}/> SUGGEST ROUTE</button></div></>}
   {activeVariants?<div aria-label="Services to selected destination" role="region">
    <div className="rc-destination-list">{activeVariants.map(({template,label,detail})=><button key={template.id} data-route-template={template.id} type="button" disabled={!canAct} onClick={()=>choose(template)}>{label}{detail&&<small>{detail}</small>}</button>)}</div>
    {!selectedPath&&<p>These services follow different paths. Choose a service to show its route.</p>}
@@ -350,11 +354,12 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  </section>}
  {picking&&chosen&&!showRouteTicket&&<section className="rc-panel rc-destination-panel rc-selected-route-panel" aria-label="Selected route">
   <h2>{chosen.stations.at(-1)?.name}</h2>
-  <p>{(chosen.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} km by rail</p>
+  <p>{(chosen.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} km{chosen.risks.some(x=>x.id==='game-distance')?' · game-modelled':chosen.risks.some(x=>x.id==='dated-chainage')?' · 2025 chainage':' by rail'}</p>
+  {simulationRate!==undefined&&<p>Base run ≈ {Math.ceil(chosen.durationS/simulationRate)} real sec · {simulationRate}× game clock</p>}
   <div className="rc-panel-actions"><button type="button" className="rc-cancel" onClick={backToPicker}>ALL STATIONS</button>
    <button type="button" disabled={!canAct} onClick={()=>setShowRouteTicket(true)}>REVIEW TICKET</button></div>
  </section>}
- {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
+ {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} simulationRate={simulationRate} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
    availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
    onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
    series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}

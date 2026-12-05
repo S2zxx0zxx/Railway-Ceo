@@ -1,3 +1,4 @@
+import {PLAYABLE_NETWORK_REVISION} from '../src/rail/guest/playable-network';
 import {PRIVATE_LONG_SAVE} from '../src/rail/offline/private-save-profile';
 import {PRIVATE_PAID_MISSIONS} from '../src/rail/progression/paid-missions';
 import {PRIVATE_FLEET_PROGRESS} from '../src/rail/progression/fleet-progress';
@@ -15,7 +16,7 @@ import {PRIVATE_FREIGHT_COHORT_REVISION,PRIVATE_FREIGHT_RETURN_REVISION,PRIVATE_
 
 /** Only creation uses these defaults. Reopening uses the persisted recipe. */
 export const NEW_PRIVATE_COMPANY_POLICY=Object.freeze({
- ...NEW_PRIVATE_MARKET_CHOICE,economyStart:'starter-v2',
+ ...NEW_PRIVATE_MARKET_CHOICE,playableNetworkRevision:PLAYABLE_NETWORK_REVISION,economyStart:'starter-v2',
  freightLoadRevision:PRIVATE_SHARED_FREIGHT_LOAD_REVISION,freightCohortRevision:PRIVATE_FREIGHT_COHORT_REVISION,
  freightReturnRevision:PRIVATE_FREIGHT_RETURN_REVISION,tractionRevision:PRIVATE_LOADED_TRACTION_REVISION,
  longSaveRevision:PRIVATE_LONG_SAVE,
