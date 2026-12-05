@@ -126,6 +126,27 @@ export function continuousMovementWork(edges: readonly ContinuousEdge[]) {
 
 type MechanicalWork = ReturnType<typeof continuousWheelWorkForVerifiedProfile>;
 
+/** Prefix of the exact signed work law at the same physical edge time. */
+export function wheelWorkPrefix(wheel:MechanicalWork, elapsedS:number):MechanicalWork {
+  if(elapsedS>=wheel.profile.durationS)return wheel;
+  let remaining=Math.max(0,elapsedS);
+  const parts:WheelPart[]=[];
+  for(const part of wheel.parts){
+    if(remaining<=0)break;
+    if(remaining>=part.durationS){parts.push(part);remaining-=part.durationS;continue;}
+    const fraction=remaining/part.durationS,v0=part.entryMps,v1=v0+(part.exitMps-v0)*fraction;
+    const {baseN:a,linearNPerMps:b,quadraticNPerMpsSquared:c}=part.tractionForce;
+    const polynomial=part.powerPolynomialW?subRamp(part.powerPolynomialW,0,fraction):undefined;
+    const mean=polynomial?rampMean(polynomial):a*(v0+v1)/2+b*(v0*v0+v0*v1+v1*v1)/3+c*(v0+v1)*(v0*v0+v1*v1)/4;
+    const work=mean*remaining;
+    parts.push({...part,durationS:remaining,exitMps:v1,tractionJ:part.tractionJ>0?Math.max(0,work):0,
+      brakingJ:part.brakingJ>0?Math.max(0,-work):0,...(polynomial?{powerPolynomialW:polynomial}:{})});
+    break;
+  }
+  return {profile:{...wheel.profile,durationS:Math.max(0,elapsedS)},parts,
+    tractionJ:parts.reduce((sum,p)=>sum+p.tractionJ,0),brakingJ:parts.reduce((sum,p)=>sum+p.brakingJ,0)};
+}
+
 /**
  * Convert each physical wheel interval to diesel shaft work using an explicit
  * traction transmission efficiency and shaft-driven auxiliary load. Returns

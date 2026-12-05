@@ -1,8 +1,9 @@
 import {useMemo,useState,type CSSProperties} from 'react';
-import {ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CircleDot, Clock, MapPin, TrainFront, Warehouse, Wrench, X} from 'lucide-react';
+import {ArrowLeft, ArrowRight, ChevronLeft, ChevronRight, CircleDot, Clock, Fuel, Zap, MapPin, TrainFront, Warehouse, Wrench, X} from 'lucide-react';
 import type {Management} from '../src/rail/map/projection';
 import {ModelArtwork} from '../src/ui/railway/ModelArtwork';
 import {inServiceAtStation,type TrainBucket} from './gameplay-model.mjs';
+import {amount} from './EnergyMarketPanel';
 import './fleet-train-drawer.css';
 
 type Row=Management['rows'][number];
@@ -105,6 +106,12 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
  const chooseAll=(value:boolean)=>setChecked(value?new Set(reviewableIds):new Set());
  const title=(row:Row)=>history.aliases.get(row.trainId)??trainName(row.trainId);
  const currentTrip=current?history.latest.get(current.trainId):undefined;
+ const metered=current?.trip?.energyUsed;
+ const closed=currentTrip?.energy?.closed?.consumed;
+ const consumed=new Map<string,bigint>();
+ for(const a of metered??closed??[])consumed.set(a.unit,(consumed.get(a.unit)??0n)+BigInt(a.quantity));
+ const trainRates=current&&'energyPerKm' in current.model?current.model.energyPerKm:[];
+ const renderDraw=[...consumed].map(([u,n])=>u==='mL'||u==='Wh'?amount(n,u):decimal.format(Number(n)/1000)+' kg').join(' · ');
  const assignment=current?management.licensedRoutes?.assignments.find(item=>item.trainId===current.trainId):undefined;
  const routeId=assignment?.routeId??current?.routeId;
  const route=management.licensedRoutes?.routes.find(item=>item.routeId===routeId);
@@ -133,6 +140,9 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
           <ModelArtwork reference={{...management.catalogIdentity,modelId:current.model.model.id,modelRevision:current.model.modelRevision}} name={current.model.name}/>}
          <div className="rc-card-row"><TrainFront aria-hidden="true"/>{current.model.name.toUpperCase()}</div>
          <div className="rc-card-row"><Wrench aria-hidden="true"/> Wear <strong>{wear(current)}</strong></div>
+         {trainRates.map(rate=><div className="rc-card-row" key={rate.mode}>{rate.unit==='Wh'?<Zap aria-hidden="true"/>:<Fuel aria-hidden="true"/>}
+          <span>{rate.unit==='Wh'?'Electricity':rate.unit==='mL'?'Diesel':rate.mode}</span><strong>{decimal.format(Number(rate.quantityPerKm)/1000)} {rate.unit==='Wh'?'kWh':rate.unit==='mL'?'L':'kg'}/km</strong>
+         </div>)}
          {!detail&&<button className="rc-detail" type="button" onClick={()=>onSelect(current.trainId)}>ALL DETAILS</button>}
          {detail&&<dl className="rc-fleet-facts">
            <div><dt>Status</dt><dd>{status(current)}</dd></div>
@@ -145,7 +155,8 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
            {'rangeM' in current.model.model&&<div><dt>Range</dt><dd>{kilometres(current.model.model.rangeM)}</dd></div>}
            {current.model.model.capacitySeats>0&&<div><dt>Passenger seats</dt><dd>{integer.format(current.model.model.capacitySeats)}</dd></div>}
            {current.model.model.cargoCapacityKg>0&&<div><dt>Cargo capacity</dt><dd>{integer.format(current.model.model.cargoCapacityKg)} kg</dd></div>}
-           {'energyPerKm' in current.model&&current.model.energyPerKm.map(rate=><div key={rate.unit}><dt>{rate.unit==='mL'?'Diesel':rate.unit==='Wh'?'Electricity':'Fuel'} per km</dt><dd>{decimal.format(Number(rate.quantityPerKm)/1000)} {rate.unit==='mL'?'L':rate.unit==='Wh'?'kWh':'kg'}</dd></div>)}
+           {renderDraw&&<div><dt>{metered?'Used on this trip':'Used on last trip'}</dt><dd data-testid="train-energy-used">{renderDraw}</dd></div>}
+           {current.trip?.motion&&<div><dt>Distance travelled</dt><dd>{kilometres(current.trip.motion.distanceM)}</dd></div>}
            {fare&&<div><dt>Configured base fare</dt><dd>{cash(fare.policy.baseMinor)}</dd></div>}
            {remainingDemand!==undefined&&<div><dt>Remaining passenger demand</dt><dd>{integer.format(remainingDemand)}</dd></div>}
          </dl>}

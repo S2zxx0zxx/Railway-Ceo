@@ -408,13 +408,16 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     const text=slots.map(x=>integer(x,'booked station kg',0,base.payloadCapacityKg).toString(36)).join('.');
     return getPlan(id(baseId+':seg-'+text));
   }
-  function preciseWheelWork(planId:string){
+  const workCache=new WeakMap<Phase,ReturnType<typeof continuousWheelWorkForVerifiedProfile>>();
+  function precisePhaseWork(planId:string,phase:Phase,index:number){
     const p=getPlan(planId), inputs=(p.payloadMassKg===undefined?preciseWorkInputs.get(planId):loadedEntry(planId).inputs)??fail('continuous-v2 motion required for shaft work');
-    return Object.freeze(p.phases.filter(x=>x.kind==='MOVE').map((phase,i)=>{
-      if(!phase.continuous||phase.runningUs===undefined||!phase.edgeId)return fail('missing verified physical energy phase');
-      return Object.freeze({edgeId:phase.edgeId,runningUs:phase.runningUs,
-        work:continuousWheelWorkForVerifiedProfile(inputs[i],phase.continuous.profile)});
-    }));
+    if(!phase.continuous||phase.runningUs===undefined||!phase.edgeId)return fail('missing verified physical energy phase');
+    let work=workCache.get(phase);
+    if(!work){work=continuousWheelWorkForVerifiedProfile(inputs[index],phase.continuous.profile);workCache.set(phase,work);}
+    return {edgeId:phase.edgeId,runningUs:phase.runningUs,work};
+  }
+  function preciseWheelWork(planId:string){
+    return Object.freeze(getPlan(planId).phases.filter(x=>x.kind==='MOVE').map((phase,i)=>Object.freeze(precisePhaseWork(planId,phase,i))));
   }
   const getTrain=(key:string)=>trains.get(key)??fail('unknown owned train');
   const scenarioSha256=await digest({schemaVersion:1,graphSha256:graph.graphSha256,catalogSha256:catalog.sha256,infrastructure:infra,plans,roster,limits});
@@ -744,5 +747,5 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     }
   }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,preciseWheelWork,payloadPlan,segmentPayloadPlan,inspectPlan:getPlan,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,previewTimetableReservation,reserveTimetabled,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
+  return Object.freeze({workerRecipe,scenarioSha256,preciseWheelWork,precisePhaseWork,payloadPlan,segmentPayloadPlan,inspectPlan:getPlan,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,previewTimetableReservation,reserveTimetabled,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
 }

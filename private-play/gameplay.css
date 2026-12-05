@@ -37,3 +37,7 @@
 .rc-destination-panel .rc-mode button[aria-pressed=false]{background:#edf2f7;color:#192044}
 @keyframes rc-panel-enter{from{opacity:.7;transform:translateY(-5px)}to{opacity:1;transform:none}}
 @media(prefers-reduced-motion:reduce){.rc-destination-panel{animation:none}}
+
+.rc-hud .rc-ring{position:relative;border:0}
+.rc-hud .rc-ring>.rc-ring-meter{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
+.rc-hud .rc-ring>svg:not(.rc-ring-meter){width:51%;position:relative}

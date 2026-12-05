@@ -233,6 +233,48 @@ try {
   assert.equal(await game.getByRole('button',{name:'Find on map',exact:true}).count(),0,'Map does not require search');
   assert.equal(await game.getByRole('searchbox').count(),0,'No station or train-number input');
   assert.equal(await game.locator('[data-atlas-scale-metres]').count(),0,'No scale overlay');
+  const energyQA=cli['energy-live']==='1';
+  const energyBefore=cli['energy-before']==='1';
+  const ring=(u)=>game.locator('.rc-ring[data-unit="'+u+'"]');
+  const quantity=async(u)=>BigInt(await ring(u).getAttribute('data-quantity'));
+  const activeUnit=starter==='electric'?'Wh':'mL',idleUnit=activeUnit==='Wh'?'mL':'Wh';
+  let startDraw,otherDraw,settledDraw;
+  if(energyQA||energyBefore){
+    for(const [u,label,title,unit,add] of [['mL','Fuel','FUEL','L',50],['Wh','Electricity','SPOT MARKET','kWh',250]]){
+      await game.getByRole('button',{name:new RegExp('^'+label+' inventory')}).tap();
+      const market=page.getByRole('dialog',{name:title});
+      const meter=market.getByRole('meter',{name:'Storage utilisation'});
+      await meter.waitFor();
+      await page.screenshot({path:`${outDir}/energy_${u}_${energyBefore?'before':'after'}.png`});
+      if(energyQA){
+        assert.match(await meter.getAttribute('aria-valuetext'),new RegExp(' of 30,000 '+unit+'$'));
+        const input=market.getByLabel('Purchase quantity in '+unit,{exact:true});
+        await input.fill('30001');
+        assert.equal(await market.getByRole('button',{name:'REVIEW PURCHASE'}).isEnabled(),false);
+        await input.fill('0');
+        await market.getByRole('button',{name:'Set maximum purchasable quantity'}).tap();
+        assert.ok(Number(await input.inputValue())<=18000);
+        await input.fill('0');
+        await market.getByRole('button',{name:'+'+add+' '+unit,exact:true}).tap();
+        assert.equal(await input.inputValue(),String(add));
+        const old=await quantity(u);
+        await market.getByRole('button',{name:'REVIEW PURCHASE'}).tap();
+        await market.getByText('Exact debit').waitFor();
+        const debit=await market.getByText('Exact debit').locator('..').locator('dd').textContent();
+        const estimated=await market.getByText('Estimated total').locator('..').locator('dd').textContent();
+        assert.ok(debit!=='₹0.00');
+        assert.equal(debit,estimated);
+        await market.getByRole('button',{name:'CONFIRM TRANSACTION',exact:true}).tap();
+        await market.getByText('Saved: Purchase '+add+' '+unit,{exact:true}).waitFor();
+        await page.waitForFunction(([unit,target])=>document.querySelector('.rc-ring[data-unit="'+unit+'"]').dataset.quantity===target,[u,String(old+BigInt(add)*1000n)]);
+        console.log('REFILL',JSON.stringify({u,add,debit,stock:String(await quantity(u))}));
+      }
+      await market.getByRole('button',{name:'Close '+title.toLowerCase(),exact:true}).tap();
+    }
+    if(energyBefore){ assert.deepEqual(pageErrors,[]); console.log('BASELINE_ENERGY_SCREENSHOTS PASS'); }
+    if(energyQA){startDraw=await quantity(activeUnit);otherDraw=await quantity(idleUnit);}
+  }
+  if(!energyBefore){
   if(cli['gameplay-panels']){
     const field=game.locator('.rc-map-plane > svg');
     const full=Number((await field.getAttribute('viewBox')).split(' ')[2]);
@@ -407,6 +449,15 @@ try {
   await compact.click();
   await game.getByRole('button',{name:'Back to train list'}).waitFor();
   if(custom)await game.getByText('₹20.50',{exact:true}).waitFor();
+  if(energyQA){
+    const used=game.getByTestId('train-energy-used');
+    await used.waitFor();
+    assert.match(await used.textContent(),activeUnit==='Wh'?/ kWh$/:/ L$/);
+    assert.ok(await quantity(activeUnit)<startDraw);
+    assert.equal(await quantity(idleUnit),otherDraw);
+    const inMotion=await quantity(activeUnit);
+    await page.waitForFunction(([u,old])=>BigInt(document.querySelector('.rc-ring[data-unit="'+u+'"]').dataset.quantity)<BigInt(old),[activeUnit,String(inMotion)]);
+  }
   await page.screenshot({path:`${outDir}/03_enroute_details_390.png`});
   await game.getByRole('button',{name:'Back to train list'}).click();
   await compact.waitFor();
@@ -415,6 +466,18 @@ try {
     const stationTab=game.getByRole('button',{name:'STATION (1)',exact:true});
     await stationTab.waitFor({timeout:120000});await stationTab.click();
     await game.getByRole('button',{name:'Open A-Line train details'}).waitFor();
+    if(energyQA){
+      await compact.tap();
+      await game.getByText('Used on last trip',{exact:true}).waitFor();
+      const text=await game.getByTestId('train-energy-used').textContent();
+      const [quantityText]=text.split(' ');
+      const [whole,fraction='']=quantityText.replaceAll(',','').split('.');
+      const exact=BigInt(whole)*1000n+BigInt(fraction.padEnd(3,'0'));
+      settledDraw=await quantity(activeUnit);
+      assert.equal(startDraw-settledDraw,exact);
+      assert.equal(await quantity(idleUnit),otherDraw);
+      console.log('TRIP_DRAW',JSON.stringify({unit:activeUnit,draw:text,start:String(startDraw),end:String(settledDraw),other:String(otherDraw)}));
+    }
     await page.screenshot({path:`${outDir}/03_arrived_390.png`});
   }
   const fleetClose=game.getByRole('button',{name:'Close train list'});
@@ -562,11 +625,17 @@ try {
   assert.equal(await page.getByRole('button',{name:'Resume guest company',exact:true}).count(),0);
   await game.waitFor({timeout:30000});
 
+  if(energyQA){
+    assert.equal(await quantity(activeUnit),settledDraw);
+    assert.equal(await quantity(idleUnit),otherDraw);
+    console.log('LIVE_ENERGY_RELOAD PASS');
+  }
   assert.deepEqual(pageErrors, [], 'Unexpected page errors: ' + pageErrors.join('; '));
   assert.deepEqual(externalRequests, [], 'Unexpected external requests: ' + externalRequests.join('; '));
   if(launchOnly)console.log(`LAUNCH_UI PASS (${hub.id}, ${difficulty}, ${starter}; 390×844 and 320×640; recovery round trip, missing config preserved; no route action)`);
   else if(routeOnly)console.log(`ROUTE_UI PASS (${hub.id}, ${difficulty}, ${starter}; true rail destination, reviewed tickets, explicit quote/dispatch, compact A-Line, movement, arrival, resume)`);
   else console.log('PRIVATE_PLAY_UI_QA PASS (390x844, 702x1536, 800x366, splash+WebPs, dispatch, clock, buy-train, expand-yard, IPO, reload)');
+  }
 } finally {
   scripts.release();
   artManifest.release();

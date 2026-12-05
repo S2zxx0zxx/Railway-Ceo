@@ -9,7 +9,7 @@ import { canonicalRequest, profileHash, digest } from '../routing';
 import { validateRouteSnapshot } from '../quotes';
 import { appendTrustedArray,trustAndFreeze } from '../authenticated-state';
 import { continuousElectricEnergy } from '../movement/continuous-electric';
-import { continuousDieselConsumption } from '../movement/continuous-work';
+import { continuousDieselConsumption,wheelWorkPrefix } from '../movement/continuous-work';
 import {
   compactAppendLog,
   DOMAIN_COMPACT_TRIGGER,
@@ -636,13 +636,13 @@ export function prepareBoundDieselModel(input:unknown,loadFactorBps:number,motio
  });
  return freeze(dieselBinding({policy,loadFactorBps,rows}));
 }
-export function boundDieselRequirements(binding:ReadonlyTree<DieselBinding>,idleS:readonly number[],runningEdges=binding.rows.length){
+export function boundDieselRequirements(binding:ReadonlyTree<DieselBinding>,idleS:readonly number[],runningEdges=binding.rows.length,partial=0n){
  if(idleS.length>binding.rows.length)fail('diesel prefix exceeds route');
  integer(runningEdges,'diesel running prefix edge count',0,idleS.length);
  const run=binding.rows.slice(0,runningEdges).reduce((sum,row)=>sum+BigInt(row.runningMassUg),0n);
  const dwell=idleS.reduce((sum,t)=>sum+BigInt(integer(t,'diesel dwell seconds')),0n);
  const idleRate=binding.policy.dwellMode==='idle'?BigInt(binding.policy.idleMassMgPerHour)*1000n:0n;
- const use=ceil(run*3600n+idleRate*dwell,BigInt(binding.policy.densityMgPerMl)*1000n*3600n);
+ const use=ceil((run+partial)*3600n+idleRate*dwell,BigInt(binding.policy.densityMgPerMl)*1000n*3600n);
  return freeze(use===0n?[]:[decodeEnergyAmount({unit:'mL',quantity:qty(use)})]);
 }
 export const decodeContinuousElectricPolicy=object({
@@ -665,14 +665,34 @@ export function prepareBoundElectricModel(input:unknown,loadFactorBps:number,mot
  const projected=continuousElectricEnergy(motion.map(m=>m.work),{...policy,stationaryDurationUs:0});
  return freeze(electricBinding({policy,loadFactorBps,rows:projected.rows.map((row,i)=>({...row,edgeId:motion[i].edgeId,runningUs:motion[i].runningUs}))}));
 }
-export function boundElectricRequirements(binding:ReadonlyTree<ElectricBinding>,idleS:readonly number[],runningEdges=binding.rows.length){
+export function boundElectricRequirements(binding:ReadonlyTree<ElectricBinding>,idleS:readonly number[],runningEdges=binding.rows.length,partial=0n){
  if(idleS.length>binding.rows.length)fail('electric prefix exceeds route');
  integer(runningEdges,'electric running prefix edge count',0,idleS.length);
  const run=binding.rows.slice(0,runningEdges).reduce((sum,row)=>sum+BigInt(row.grossImportNumerator),0n);
  const dwell=idleS.reduce((sum,t)=>sum+BigInt(integer(t,'electric dwell seconds')),0n);
  const divisor=BigInt(binding.policy.tractionEfficiencyBps)*usPerSecond;
- const use=ceil(run+BigInt(binding.policy.stationaryAuxiliaryPowerW)*dwell*divisor,3600n*divisor);
+ const use=ceil(run+partial+BigInt(binding.policy.stationaryAuxiliaryPowerW)*dwell*divisor,3600n*divisor);
  return freeze(use===0n?[]:[decodeEnergyAmount({unit:'Wh',quantity:qty(use)})]);
+}
+/** Project an unposted draw. Settlement independently uses the same compiled
+ * edge totals; each partial is capped at its original quantized edge total. */
+export function boundEnergyProgress(binding:{diesel?:ReadonlyTree<DieselBinding>;electric?:ReadonlyTree<ElectricBinding>},
+ idleS:readonly number[],completed:number,partial?:{work:Wheel;elapsedS:number}){
+ const {diesel,electric}=binding;
+ const wheel=partial&&partial.elapsedS>0?wheelWorkPrefix(partial.work,partial.elapsedS):undefined;
+ if(diesel){
+  const edge=BigInt(diesel.rows[completed]?.runningMassUg??0);
+  const measured=wheel?BigInt(integer(Math.round(continuousDieselConsumption([wheel],diesel.policy).massMg*1000))):0n;
+  return boundDieselRequirements(diesel,idleS,completed,measured>edge?edge:measured);
+ }
+ if(electric){
+  const edge=BigInt(electric.rows[completed]?.grossImportNumerator??0);
+  // Storage/export is booked separately; it cannot be counted as less draw.
+  const measured=wheel?BigInt(continuousElectricEnergy([wheel],{...electric.policy,stationaryDurationUs:0,
+   edgeAllocations:[{gridPowerW:0,storagePowerW:0}]}).rows[0].grossImportNumerator):0n;
+  return boundElectricRequirements(electric,idleS,completed,measured>edge?edge:measured);
+ }
+ return [];
 }
 const planInputShape={schemaVersion:version1,tripId:id,trainId:id,calibrationId:id,segments:list(factorRow,1,100000)};
 const planLegacy=object(planInputShape),planPreciseShape={...planInputShape,timeBasis:enumeration(['micros-v1'])};
