@@ -18,6 +18,15 @@ const families={
  'rc-fl-01':{powerW:3_400_000,efficiencyBps:8500,effortN:400_000,drivenKg:180_000,auxW:45_000},
  'rc-fl-02':{powerW:5_200_000,efficiencyBps:9200,effortN:465_000,drivenKg:212_000,auxW:60_000},
 } as const;
+/** The exact rated inputs used by the movement solver, not borrowed train specs. */
+export function privateTractionRatings(modelId:string,mode:string){
+ if(!Object.hasOwn(families,modelId)||(mode!=='diesel'&&mode!=='electric'))return undefined;
+ const family=families[modelId as keyof typeof families];
+ return {
+  wheelPowerW:mode==='diesel'?Math.floor((family.powerW-family.auxW)*family.efficiencyBps/10_000):family.powerW,
+  maxTractiveEffortN:family.effortN,
+ };
+}
 const densityMgPerMl=840;
 const bsfcCurve=[
  {loadBps:0,bsfcMgPerKWh:272_000},{loadBps:2500,bsfcMgPerKWh:242_000},
@@ -37,7 +46,7 @@ export async function buildPrivateTraction(model:ProfileInput,steps:RouteSuccess
  const referenceWattHoursPerKm=diesel?Number(nominal)*densityMgPerMl/216_000*1000:Number(nominal);
  const forceTarget=(referenceWattHoursPerKm*referenceKmh-family.auxW)*(family.efficiencyBps/10_000)/v;
  if(!Number.isFinite(forceTarget)||forceTarget<=0)throw RangeError('private traction design needs positive reference resistance');
- const powerW=diesel?Math.floor((family.powerW-family.auxW)*family.efficiencyBps/10_000):family.powerW;
+ const {wheelPowerW:powerW,maxTractiveEffortN}=privateTractionRatings(model.id,mode)!;
  const calibration={
   revision:PRIVATE_TRACTION_REVISION,modelId:model.id,nominal,referenceKmh,consistMassKg,
   family,mode,densityMgPerMl,bsfcCurve,networkAssumption:'provisional-flat-not-surveyed',
@@ -49,7 +58,7 @@ export async function buildPrivateTraction(model:ProfileInput,steps:RouteSuccess
  const edges=[...new Set(steps.map(s=>s.edgeId))].map(edgeId=>({
   edgeId,mode,sourceSha256,adhesionBps:2200,
   poweredMassKg:Math.min(consistMassKg,family.drivenKg),brakedMassKg:consistMassKg,consistMassKg,powerW,
-  maximumTractiveEffortN:family.effortN,maximumServiceBrakeN:Math.floor(consistMassKg*(isFreight?0.45:0.65)),
+  maximumTractiveEffortN:maxTractiveEffortN,maximumServiceBrakeN:Math.floor(consistMassKg*(isFreight?0.45:0.65)),
   davisA_N:Math.floor(forceTarget*0.70),davisB_NPerMps:Math.floor(forceTarget*0.15/v),
   davisC_NPerMpsSquared:Math.floor(forceTarget*0.15/(v*v)),curveResistanceN:0,gradientPermille:0,
   brakeResponse:{mode:'linear-force-v1',reactionMs:isFreight?2000:1200,buildUpMs:isFreight?3000:1800},

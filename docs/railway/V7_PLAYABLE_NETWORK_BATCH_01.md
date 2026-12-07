@@ -30,3 +30,9 @@ This is a first playable expansion, not an exact India-wide rail graph. The orig
 - Only a stationary train’s own assignment may change while another train is moving under this policy. A train with a reserved trip, active movement or service stays protected. Buying, editing and deleting licences still use the previous global guard.
 - In a standard ₹10 lakh / one-starter opening, the integration test borrows from the in-game bank and buys the electric model. Diesel and electric are dispatched in opposite directions on the same track, one departure is rebooked to avoid a collision, and both arrivals and separate energy units are checked after worker-recipe rebuild. This does not certify five train purchases, nationwide track coverage, or Android installation.
 - A cold worker restore stages purchased rolling stock from the checkpoint before validating its movement and reservation records. It then checks the roster against accounting ownership and the configured yard before syncing it into the live simulator. No historical save is rewritten or re-signed by this change.
+
+## Reference comparison: confirmed onboarding
+
+The public Train Manager web sign-in, Kolkata Easy company setup, and locomotive screen were exercised directly. That session reached 100% loading after choosing a train, then failed to initialize WebGL. This is not a map, routing, dispatch or economy comparison with the reference game. No competitor code, artwork, names, numbers or train identities were added.
+
+The starter cards now show the Railway CEO solver's own wheel-power limit and tractive effort where placeholders were previously shown. Nominal energy use remains explicitly separate from incurred trip consumption. Starting cash, roster, artwork, simulation values and saved identities are unchanged.
