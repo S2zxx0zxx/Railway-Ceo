@@ -41,3 +41,8 @@
 .rc-hud .rc-ring>.rc-ring-meter{width:100%;height:100%;position:absolute;inset:0;pointer-events:none}
 .rc-hud .rc-ring>svg:not(.rc-ring-meter){width:51%;position:relative}
 @media (orientation:portrait) and (max-height:710px){.rc-side-nav{max-height:calc(100dvh - 125px);overflow-y:auto;scrollbar-width:none;overscroll-behavior:contain}}
+.rc-map-calls{margin:7px 0;border:1px solid #c9d9ed;border-radius:6px;text-align:left;padding:5px 8px;font-size:12px}
+.rc-map-calls summary{cursor:pointer;color:#234b70}
+.rc-map-calls ol{list-style:none;margin:4px 0;padding:0;border-left:2px solid #a9c6e8}
+.rc-map-calls button{background:transparent;color:#234b70;text-align:left;min-height:30px;width:100%;padding:4px 8px}
+.rc-map-calls button:is(:hover,:focus-visible){background:#e7f1fb}

@@ -16,7 +16,7 @@ async function openPack(){
  return decodeSatellitePack(JSON.parse(new TextDecoder().decode(bytes)));
 }
 
-export function SatelliteBackdrop({bounds,zoom,onStatus,visible=true}:{bounds:AtlasBounds;zoom:number;visible?:boolean;onStatus:(active:boolean)=>void}){
+export function SatelliteBackdrop({bounds,zoom,onStatus,visible=true,lightTerrain=false}:{bounds:AtlasBounds;zoom:number;visible?:boolean;lightTerrain?:boolean;onStatus:(active:boolean)=>void}){
  const [pack,setPack]=useState<SatellitePack>();
  const [baseReady,setBaseReady]=useState(false);
  useEffect(()=>{
@@ -29,7 +29,9 @@ export function SatelliteBackdrop({bounds,zoom,onStatus,visible=true}:{bounds:At
  useEffect(()=>{onStatus(baseReady);return ()=>onStatus(false);},[baseReady,onStatus]);
  const detail=useMemo(()=>pack&&baseReady&&visible?visibleSatelliteTiles(pack,bounds,zoom):[],[pack,baseReady,bounds,zoom,visible]);
  if(!pack)return null;
- return <g aria-hidden="true" pointerEvents="none" visibility={visible?'visible':'hidden'} data-satellite-backdrop={baseReady?'ready':'loading'}>
+ return <g aria-hidden="true" pointerEvents="none" visibility={visible?'visible':'hidden'} data-satellite-backdrop={baseReady?'ready':'loading'}
+  data-light-terrain={lightTerrain||undefined} opacity={lightTerrain ? .40 : 1}
+  style={lightTerrain?{filter:'saturate(.72) brightness(1.13) contrast(.79)'}:undefined}>
   {[pack.world,...detail].map(t=><image key={t.file} data-satellite-tile={t.file} data-satellite-tier={t.tier}
     href={url(t.file)} x={t.x} y={t.y} width={t.width} height={t.height} preserveAspectRatio="none"
     onLoad={t.tier==='world'?()=>setBaseReady(true):undefined}

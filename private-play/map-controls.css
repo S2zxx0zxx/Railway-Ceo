@@ -40,3 +40,5 @@
 }
 .rc-track-key{display:flex;align-items:center;gap:6px;font-size:11px;line-height:1.3;margin:8px 0 0}
 .rc-track-key i{display:block;width:13px;height:3px;border-radius:3px;background:#d99c25;flex:none}
+
+.rc-map-theme-terrain{background:linear-gradient(147deg,#b2cedd 23%,#ede9d9 24%,#cedbc3 72%,#ebe3d1 73%);color:#3d5e60}

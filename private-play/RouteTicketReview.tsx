@@ -72,6 +72,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
   const stationLabels=stationBookingLabels(template);
   const inspection=template.inspection;
   const routeColor=registered?.settings.color??color;
+  const lineLabel=template.risks.find(r=>r.id==='batch01-line-label')?.reason;
   return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
     <header className="rc-ticket-header"><button type="button" disabled={busy} onClick={onBack} aria-label="Back from route review"><ArrowLeft size={21}/></button><h2>{quote?'DEPARTURE REVIEW':'NEW ROUTE'}</h2></header>
     <div className="rc-ticket-scroll">
@@ -81,8 +82,11 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
           <label>Line name<input value={registered?.settings.name??name} maxLength={80} disabled={!editable} onChange={e=>setName(e.currentTarget.value)}/></label>
           <label>Line color<input type="color" value={routeColor} disabled={!editable} onChange={e=>setColor(e.currentTarget.value.toLowerCase())}/></label>
         </div>
+        {lineLabel&&<p className="rc-ticket-line-name">{lineLabel}</p>}
         <ol className="rc-ticket-path" aria-label="Ordered station stops" style={{'--rc-line':routeColor} as CSSProperties}>
-          {template.stations.map((s,i)=><li key={s.id+':'+i}>{s.name}</li>)}
+          {template.stations.map((s,i)=><li key={s.id+':'+i} data-call={i===0?'origin':i===template.stations.length-1?'destination':'intermediate'}>
+           <span className="rc-ticket-stop-dot" aria-hidden="true">{i+1}</span><span>{s.name}</span>
+          </li>)}
         </ol>
         {rows([
           ['Track length',distance(template.route.distanceM)],
