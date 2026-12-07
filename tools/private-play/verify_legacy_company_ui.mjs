@@ -65,6 +65,11 @@ try{
   const picker=game(p).getByRole('region',{name:'Route selection'});
   await picker.getByRole('button',{name:/SUGGEST ROUTE/}).click();
   const ticket=game(p).getByRole('region',{name:'Route and ticket review'});
+  const reviewButton=game(p).getByRole('button',{name:'REVIEW TICKET',exact:true});
+  const alternatives=game(p).getByRole('region',{name:'Services to selected destination'});
+  await ticket.or(reviewButton).or(alternatives).first().waitFor({timeout:35000});
+  if(await alternatives.isVisible())await alternatives.locator('[data-route-template]').first().click();
+  if(await reviewButton.isVisible())await reviewButton.click();
   await ticket.getByRole('button',{name:/^(PREPARE DEPARTURE|PREVIEW ROUTE LICENCE)$/}).click({timeout:35000});
   const licence=ticket.getByRole('button',{name:'CONFIRM LICENCE',exact:true});
   const depart=ticket.getByRole('button',{name:'DEPART',exact:true});
@@ -80,7 +85,9 @@ try{
  await p.screenshot({path:`${out}/legacy-settings-before.png`,animations:'disabled'});
  const originalChoice=await getOriginalChoice(p);
  assert.ok(originalChoice);
- assert.equal(JSON.parse(originalChoice).supplierImportRevision,undefined);
+ if(process.env.RAILWAY_LEGACY_EXPECT_NETWORK!==undefined){
+  assert.equal(JSON.parse(originalChoice).playableNetworkRevision??'',process.env.RAILWAY_LEGACY_EXPECT_NETWORK);
+ }else assert.equal(JSON.parse(originalChoice).supplierImportRevision,undefined);
  const original=await readSave(p);
  assert.ok(original);
  if(process.env.RAILWAY_LEGACY_PAID_PROBE==='1')assert.equal(original.paidReceiptCount,1,'old build must have a stored paid dispatch');

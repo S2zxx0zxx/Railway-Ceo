@@ -15,11 +15,11 @@ import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1,privatePlayableClock } from './private-runtime-policy';
-import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
+import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,isPlayableNetworkRevision,type PlayableNetworkRevision,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { digest, findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, PRIVATE_FAIR_TIMETABLE, prepareDispatch } from '../dispatch';
+import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, PRIVATE_FAIR_TIMETABLE,PRIVATE_SCOPED_ROUTE_ASSIGNMENTS, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
 import { createRevenueBook,calculateFare } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
@@ -78,7 +78,7 @@ export interface IndianScenarioChoice {
   starterModelId: IndianStarterModelId;
   seed?: number;
   /** Missing on legacy saves: retain the exact authenticated graph and pacing. */
-  playableNetworkRevision?: typeof PLAYABLE_NETWORK_REVISION;
+  playableNetworkRevision?: PlayableNetworkRevision;
   /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
   economyStart?: 'starter-v2';
   /** Missing on existing choices to preserve their original dispatch recipe. */
@@ -192,7 +192,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const seed = choice.seed ?? 20261130;
   const isEasy = choice.difficulty === 'easy';
   const crewRestS=choice.crewRestRevision===PRIVATE_CREW_REST_REVISION?(isEasy?900:1800):undefined;
-  const territoryEnabled=choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION;
+  const territoryEnabled=isPlayableNetworkRevision(choice.playableNetworkRevision);
   const difficulty=isEasy?'easy':'realism';
   const timingPolicy=privateRuntimePolicyV1(difficulty);
   const offlinePolicy=territoryEnabled?privatePlayableClock(timingPolicy.offlinePolicy,difficulty):timingPolicy.offlinePolicy;
@@ -286,8 +286,12 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const prof = catalog.profile(ref);
       const profHash = await profileHash(prof);
       const op = entry.model.traction === 'electric' ? acOp : dieselOp;
+      const tid = `${spec.id}--${modelId}`;
+      const boundServiceId=spec.exactEdgeIds&&choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION?tid:spec.id;
       const req = {
-        routeId: spec.id,
+        // A commercial licence binds both the path and the engine profile.
+        // Keep older company identities intact; only fresh V2 territory plans get model-specific licences.
+        routeId: boundServiceId,
         graphSha256: graph.graphSha256,
         trainProfileSha256: profHash,
         policySha256: routingPolicyHash,
@@ -303,9 +307,8 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const found = await findRoute(graph, req);
       if (!found.ok) continue;
 
-      const tid = `${spec.id}--${modelId}`;
       const planId = `plan-${tid}`;
-      const serviceId = `svc-${spec.id}`;
+      const serviceId = `svc-${boundServiceId}`;
       const dwellS = spec.stops.length > 2 ? new Array(spec.stops.length - 2).fill(180) : [];
       const freightBoard=spec.segmentPayload?.freightBoardIndex??0;
       const freightLoad=!spec.sealedCargo&&freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[freightBoard],spec.stops[spec.stops.length-1]):undefined;
@@ -940,6 +943,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxBulk: 20,
     allowDynamicFares: true,
     ...(choice.fairTimetableRevision===PRIVATE_FAIR_TIMETABLE?{fairTimetable:PRIVATE_FAIR_TIMETABLE}:{}),
+    ...(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION?{scopedRouteAssignments:PRIVATE_SCOPED_ROUTE_ASSIGNMENTS}:{}),
     // Fictional game throughput, not reported mineral or steel production.
     ...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?{industryPolicy:{schemaVersion:1,periodS:DAY_S,mineWarehouseKg:3_000_000,
       mineOpeningKg:1_100_000,mineKgPerPeriod:550_000,plantInputCapKg:2_400_000,plantOutputCapKg:1_800_000,

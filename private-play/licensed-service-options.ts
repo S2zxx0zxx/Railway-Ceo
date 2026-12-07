@@ -4,12 +4,15 @@ type Template=Management['templates'][number];
 type LicenceView=Pick<Management,'licensedRoutes'|'templates'>;
 export type ServiceKind='passenger'|'freight';
 
+export function licenceFor(view:Pick<Management,'licensedRoutes'>,t:Template){
+ return view.licensedRoutes?.routes.find(r=>r.routeId===t.route.id&&
+   r.catalogReference.modelId===t.modelId&&r.settings.serviceId===t.serviceId);
+}
 export function licensedReturns(view:LicenceView,out:Template,kind?:ServiceKind){
- const licences=new Set(view.licensedRoutes?.routes.map(r=>r.routeId));
- if(out.relocationYardId||!licences.has(out.route.id)||out.claims.length===0)return [];
+ if(out.relocationYardId||!licenceFor(view,out)||out.claims.length===0)return [];
  return view.templates.filter(t=>t.id!==out.id&&!t.relocationYardId
   &&t.origin===out.destination&&t.destination===out.origin&&t.modelId===out.modelId
-  &&licences.has(t.route.id)&&t.claims.some(c=>(!kind||c.pricing.kind===kind)
+  &&licenceFor(view,t)&&t.claims.some(c=>(!kind||c.pricing.kind===kind)
     &&out.claims.some(o=>o.pricing.kind===c.pricing.kind)));
 }
 

@@ -2,7 +2,11 @@ import data from './playable-network-batch01.json';
 import {sha256Sync} from '../domain-checkpoint';
 import {buildIndianCorridorGraphPack, PROVISIONAL_IN_REGION_ID} from './private-indian-network';
 
-export const PLAYABLE_NETWORK_REVISION='howrah-batch01-playable-v1' as const;
+export const PLAYABLE_NETWORK_V1='howrah-batch01-playable-v1' as const;
+export const PLAYABLE_NETWORK_REVISION='howrah-batch01-playable-v2' as const;
+export type PlayableNetworkRevision=typeof PLAYABLE_NETWORK_V1|typeof PLAYABLE_NETWORK_REVISION;
+export const isPlayableNetworkRevision=(value:unknown):value is PlayableNetworkRevision=>
+ value===PLAYABLE_NETWORK_V1||value===PLAYABLE_NETWORK_REVISION;
 export const DATED_CHAINAGE_NOTICE='2025 published chainage. Track geometry and limits are modelled for gameplay.';
 export const GAME_DISTANCE_NOTICE='Game-modelled distance and track limits. Not surveyed railway track.';
 export type NetworkLine = {
@@ -77,7 +81,7 @@ export function buildExpandedIndianCorridorGraphPack(){
    if(a.from===b.to)continue;
    base.turnRules.push({incoming:a.id,outgoing:b.id,permitted:true,penaltyS:0,reversal:false});
  }
- return {...base,graphSha256:sha256Sync(JSON.stringify({...base,graphSha256:undefined,revision:PLAYABLE_NETWORK_REVISION}))};
+ return {...base,graphSha256:sha256Sync(JSON.stringify({...base,graphSha256:undefined,revision:PLAYABLE_NETWORK_V1}))};
 }
 
 export function buildBatch01Services(){

@@ -6,7 +6,7 @@ import {money} from '../src/ui/railway/FinanceStatements';
 import {confirmReviewed,type ClockReview,type RunSerialized,type SavedCursor} from '../src/ui/railway/confirm-reviewed';
 import {GameOverlay,OverlayBand,OverlayTabs} from './GameOverlay';
 import './scheduling-panel.css';
-import {licensedReturns,serviceRouteLabel as routeName} from './licensed-service-options';
+import {licenceFor,licensedReturns,serviceRouteLabel as routeName} from './licensed-service-options';
 
 type Store=GuestSession['store'];
 type Series=Management['commercialSeries'][number];
@@ -32,8 +32,7 @@ export function scheduleTime(seconds:number){
  return 'Day '+(Math.floor(seconds/86400)+1)+' · '+[h,m,s].map(x=>String(x).padStart(2,'0')).join(':');
 }
 export function scheduleOptions(m:Pick<Management,'licensedRoutes'|'templates'|'rows'|'commercialSeries'>){
- const licensed=new Set(m.licensedRoutes?.routes.map(r=>r.routeId));
- const plans=m.templates.filter(t=>licensed.has(t.route.id)&&t.claims.length>0&&!t.relocationYardId);
+ const plans=m.templates.filter(t=>licenceFor(m,t)&&t.claims.length>0&&!t.relocationYardId);
  const running=new Set(m.commercialSeries.filter(s=>s.status==='running').map(s=>s.trainId));
  return m.rows.filter(r=>active(r)&&!running.has(r.trainId)).flatMap(train=>{
   const model=plans.filter(t=>t.modelId===train.model.model.id);

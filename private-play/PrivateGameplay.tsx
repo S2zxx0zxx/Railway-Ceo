@@ -1,5 +1,5 @@
-import {licensedReturns} from './licensed-service-options';
-import {PLAYABLE_NETWORK_REVISION} from '../src/rail/guest/playable-network';
+import {licenceFor,licensedReturns} from './licensed-service-options';
+import {isPlayableNetworkRevision} from '../src/rail/guest/playable-network';
 import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
 import {SatelliteBackdrop} from './SatelliteBackdrop';
 import {useEffect,useMemo,useRef,useState} from 'react';
@@ -82,7 +82,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const m=data?.management;
  const rowsById=useMemo(()=>new Map(m?.rows.map(t=>[t.trainId,t])),[m?.rows]);
  const row=rowsById.get(selected);
- const simulationRate=companyRules?.choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION?data?.view.clock?.policy.simSecondsPerWallSecond:undefined;
+ const simulationRate=isPlayableNetworkRevision(companyRules?.choice.playableNetworkRevision)?data?.view.clock?.policy.simSecondsPerWallSecond:undefined;
  const trainRangeM=row&&'rangeM' in row.model.model?row.model.model.rangeM:undefined;
  const positions=useMemo(()=>source&&m?m.rows.map(r=>projectMapTrain(source.graph,r)):[],[source,m]);
  const starterPrompt=!!m&&!m.trips.length&&!starterSeen&&!drawer&&!picking&&positions.length===1?positions[0]?.trainId:undefined;
@@ -94,7 +94,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const chosen=candidates.find(t=>t.id===target);
  const variants=listedChoices.filter(x=>x.template.stations.at(-1)?.id===variantStation);
  const activeVariants=variants.length>1?variants:null;
- const registered=m?.licensedRoutes?.routes.find(r=>r.routeId===chosen?.route.id);
+ const registered=m&&chosen?licenceFor(m,chosen):undefined;
+ const licenceConflict=!!chosen&&!registered&&!!m?.licensedRoutes?.routes.some(r=>r.routeId===chosen.route.id);
  const offer=m?.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.expiresAtSimS>m.simTimeS);
  const bucketFor=(train:Management['rows'][number])=>fleetBucket(train);
  const receipt=m?.trips.find(t=>t.receipt.tripId===receiptId);
@@ -157,9 +158,9 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  async function executeChecked(cmd:Command,d:Data){const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);await session.store.execute(cmd,cursor(d.view));return load();}
  async function assignAndQuote(t:Template,trainId:string,d:Data,planFuture=false){
   let registry=d.management.licensedRoutes;if(!registry)throw Error('Route registry unavailable');
-  let registered=registry.routes.find(x=>x.routeId===t.route.id);if(!registered)throw Error('Route licence missing');
+  let registered=licenceFor(d.management,t);if(!registered)throw Error('Licence missing for this train model and route');
   const previous=registry.assignments.find(a=>a.trainId===trainId);
-  if(previous&&previous.routeId!==registered.routeId){const old=registry.routes.find(x=>x.routeId===previous.routeId);if(!old)throw Error('Previous route missing');d=await executeChecked({requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'unassign',routeId:old.routeId,routeVersion:old.version,expectedRouteRevision:registry.revision,trainId}},d);registry=d.management.licensedRoutes!;registered=registry.routes.find(x=>x.routeId===t.route.id)!;}
+  if(previous&&previous.routeId!==registered.routeId){const old=registry.routes.find(x=>x.routeId===previous.routeId);if(!old)throw Error('Previous route missing');d=await executeChecked({requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'unassign',routeId:old.routeId,routeVersion:old.version,expectedRouteRevision:registry.revision,trainId}},d);registry=d.management.licensedRoutes!;registered=licenceFor(d.management,t);if(!registered)throw Error('Licence changed; choose the route again');}
   if(!registry.assignments.some(a=>a.trainId===trainId&&a.routeId===registered!.routeId))d=await executeChecked({requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'assign',routeId:registered.routeId,routeVersion:registered.version,expectedRouteRevision:registry.revision,trainId}},d);
   const qid=key(),lead=planFuture?d.management.futureReservationMaxS:null;
   if(planFuture&&!lead)throw Error('Advance reservation is not enabled for this saved company.');
@@ -167,7 +168,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  }
  const prepare=(draft:RouteTicketDraft)=>void run(async()=>{if(!chosen||!row)return;const d=await load();const current=d.management.rows.find(x=>x.trainId===row.trainId);const t=chosen.relocationYardId?d.management.templates.find(x=>x.id===chosen.id&&x.origin===current?.nodeId&&x.modelId===current?.model.model.id):
    serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);if(!t||!current)throw Error('Route no longer eligible');const reg=d.management.licensedRoutes;if(!reg)throw Error('Route registry unavailable');
-  if(reg.routes.some(x=>x.routeId===t.route.id)){await assignAndQuote(t,current.trainId,d);return;}
+  if(licenceFor(d.management,t)){await assignAndQuote(t,current.trainId,d);return;}
+  if(reg.routes.some(x=>x.routeId===t.route.id))throw Error('This saved licence belongs to another train model. Choose a different route.');
   const cmd={requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'create',templateId:t.id,expectedRouteRevision:reg.revision,name:draft.name,color:draft.color,...(d.management.allowDynamicFares&&draft.fares.length?{fares:draft.fares}:{})}};
   const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);const fee=(checked.result as {feeMinor?:string}).feeMinor;if(typeof fee!=='string')throw Error('Exact licence fee unavailable');setPrepared({command:cmd,cursor:cursor(d.view),fee});
  });
@@ -360,7 +362,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   <div className="rc-panel-actions"><button type="button" className="rc-cancel" onClick={backToPicker}>ALL STATIONS</button>
    <button type="button" disabled={!canAct} onClick={()=>setShowRouteTicket(true)}>REVIEW TICKET</button></div>
  </section>}
- {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} simulationRate={simulationRate} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
+ {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} licenceConflict={licenceConflict} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} simulationRate={simulationRate} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
    availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
    onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
    series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}

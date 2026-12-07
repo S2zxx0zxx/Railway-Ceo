@@ -43,8 +43,8 @@ function duration(s:number){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor}:{
-  template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
+export function RouteTicketReview({template,registered,licenceConflict=false,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor}:{
+  template:Template;registered?:Registered|null;licenceConflict?:boolean;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;returnOptions?:readonly Template[];onRegisterSeries?:(hours:number,count:number,returnId:string)=>void;onCancelSeries?:()=>void;
   industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
@@ -94,7 +94,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
           ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),
           ...(remainingDemand===undefined?[]:[['Remaining demand',count(remainingDemand)]] as const),
           ['Subsidy',inspection?.subsidyProgramId?'Configured; awarded at settlement if eligible':'No programme for this service'],
-          ['Railway usage licence',isPrepared?money(feeMinor):registered?'Already licensed':'Calculated in licence preview'],
+          ['Railway usage licence',licenceConflict?'Licensed for another train model':isPrepared?money(feeMinor):registered?'Already licensed':'Calculated in licence preview'],
         ])}
       </section>
       {industry&&(template.route.id==='dhn-tata-coal'||template.route.id==='tata-bsp-steel')&&<section className="rc-ticket-box" aria-label="Industrial stock">
@@ -149,7 +149,7 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
       </details>}
       {busy&&<p className="rc-ticket-loading"  role="status">Checking saved route and ticket terms…</p>}
     </div>
-    <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
+    <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||licenceConflict||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
   </section>;
 }
 

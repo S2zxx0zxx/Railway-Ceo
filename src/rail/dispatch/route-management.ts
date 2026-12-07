@@ -37,10 +37,13 @@ export async function prepareRouteLicencePurchase(graph:RailGraph,input:unknown,
 }
 const commandShape={eventId:id,expectedRouteRevision:integer,expectedAccountingRevision:integer,expectedAccountingSha256:sha256,routeId:id,routeVersion:integer};
 const remove=object({...commandShape,type:enumeration(['delete'])}),assignment=object({...commandShape,type:enumeration(['assign','unassign']),trainId:id});
-export async function prepareRouteMutation(graph:RailGraph,input:unknown,c:AccountingSources,governance:unknown,cmd:unknown){
+export async function prepareRouteMutation(graph:RailGraph,input:unknown,c:AccountingSources,governance:unknown,cmd:unknown,verifiedStationaryTrainId?:string){
  const q=record(cmd,'command').type==='delete'?remove(cmd):assignment(cmd),b=await verifyLicensedRoutes(graph,c.catalog,c.routes),v=await inspectAccountingBook(input,c),at=v.liquidityView.simTimeS;
  if(q.expectedRouteRevision!==b.revision||q.expectedAccountingRevision!==v.revision||q.expectedAccountingSha256!==await accountingSnapshotHash(input,c))fail('STALE_ROUTE_OR_ACCOUNTING_REVISION');
- noActive(c);if((await evaluateSolvency(input,c,governance)).stage!=='HEALTHY')fail('route mutation requires healthy company');
+ // The dispatch authority may certify that only this stationary train's
+ // assignment changes. Licence purchases and deletes keep the global guard.
+ if(!('trainId' in q)||q.trainId!==verifiedStationaryTrainId)noActive(c);
+ if((await evaluateSolvency(input,c,governance)).stage!=='HEALTHY')fail('route mutation requires healthy company');
  if(q.type==='assign'){
   const op=decodeOperatingBook(c.catalog,c.operations),train=op.opening.find(x=>x.train.id===q.trainId)??fail('unknown owned train'),route=inspectLicensedRoutes(b).routes.find(x=>x.routeId===q.routeId)??fail('unknown route');
   if(train.catalogReference.modelId!==route.catalogReference.modelId||train.catalogReference.modelRevision!==route.catalogReference.modelRevision||inspectMaintenanceAvailability(c.catalog,op,q.trainId,at)!=='AVAILABLE')fail('incompatible or unavailable train');
