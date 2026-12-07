@@ -1,3 +1,4 @@
+import {openingPassengerReturn} from './railway-opening-route-fixture';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {ShareActivity} from '../src/ui/railway/FinanceVisibility';
@@ -19,12 +20,16 @@ it('rejects mutated game policy and issues only after actual qualifying commerci
   const start=sum();
   await expect(a.finance(issue,start)).rejects.toThrow('IPO_COMPANY_IMMATURE');
   expect(sum()).toBe(start);
+  const openingManagement=await a.inspectManagement();
+  const outward=openingManagement.templates.find(t=>t.id===s.starterTemplateId)!;
+  const returnService=openingPassengerReturn(openingManagement,outward);
   const go=async(target:number,i:number)=>{
    await a.advance(target,1000,sum());
    let m=await a.inspectManagement();
    const train=m.rows.find(x=>x.trainId===trainId)!;
-   const template=m.templates.find(t=>t.origin===train.nodeId&&t.modelId===train.model.model.id&&t.claims.some(c=>c.pricing.kind==='passenger'))!;
-   expect(template).toBeDefined();
+   const template=i%2?outward:returnService;
+   expect(template.origin).toBe(train.nodeId);
+   expect(template.modelId).toBe(train.model.model.id);
    let registry=m.licensedRoutes!,assigned=registry.assignments.find(x=>x.trainId===trainId);
    if(assigned&&assigned.routeId!==template.route.id){
     const prev=registry.routes.find(x=>x.routeId===assigned!.routeId)!;

@@ -6,9 +6,9 @@ import {money} from '../src/ui/railway/FinanceStatements';
 import {confirmReviewed,type ClockReview,type RunSerialized,type SavedCursor} from '../src/ui/railway/confirm-reviewed';
 import {GameOverlay,OverlayBand,OverlayTabs} from './GameOverlay';
 import './scheduling-panel.css';
+import {licensedReturns,serviceRouteLabel as routeName} from './licensed-service-options';
 
 type Store=GuestSession['store'];
-type Template=Management['templates'][number];
 type Series=Management['commercialSeries'][number];
 type Train=Management['rows'][number];
 type Industry=NonNullable<Management['industry']>;
@@ -21,7 +21,6 @@ type Tab='schedules'|'industry';
 const tabs=[{id:'schedules',label:'Timetable'},{id:'industry',label:'Industry'}] as const;
 const active=(train:Train)=>train.nodeId!==null&&!train.tripId&&['IDLE','ASSIGNED'].includes(train.state);
 const trainName=(row:Train)=>row.model.name+' · '+row.trainId.replace(/^trn-0*/,'TRAIN-');
-const routeName=(t:Template|undefined)=>t?.stations.map(s=>s.name).join(' → ')??'Route not available in this save';
 const cursor=(view:{revision:number;tag:string})=>({revision:view.revision,tag:view.tag});
 const formatKg=(kg:string)=>BigInt(kg).toLocaleString('en-IN')+' kg';
 const quantity=(n:string,unit:string)=>unit==='Wh'||unit==='mL'
@@ -39,7 +38,7 @@ export function scheduleOptions(m:Pick<Management,'licensedRoutes'|'templates'|'
  return m.rows.filter(r=>active(r)&&!running.has(r.trainId)).flatMap(train=>{
   const model=plans.filter(t=>t.modelId===train.model.model.id);
   const outbound=model.filter(t=>t.origin===train.nodeId).flatMap(t=>{
-   const reciprocal=model.filter(b=>b.id!==t.id&&b.origin===t.destination&&b.destination===t.origin);
+   const reciprocal=licensedReturns(m,t);
    return reciprocal.length?[{template:t,reciprocal}]:[];
   });
   return outbound.length?[{train,outbound}]:[];

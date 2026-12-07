@@ -17,3 +17,9 @@
 ## Acceptance scope
 
 This is a first playable expansion, not an exact India-wide rail graph. The original station catalog outside the three dated corridors must not be marked verified; added synthetic links are not real evidence. Ready-for-merge also requires smoke on the current exact draft, gameplay checks (fresh, five different models, heavy freight, competition on one block, restart, upgrade from V7), and install validation of a private Android APK from the accepted source.
+
+## Reciprocal route licences
+
+- Two paths can connect the same stations without being the same service. A recurring service uses exact outbound and return template IDs and the corresponding saved licences. The route ticket shows the eligible licensed returns and asks the player to choose when more than one is available. The Timetable also identifies paths by line and rail distance. The saved licences, routes, fees and financial thresholds are unchanged.
+- Existing timetable, metering and active-campaign checks follow the sponsored return in the actual licence registry instead of the first endpoint match. The positive IPO/stock/dividend sequence uses the sponsored opening pair, not an arbitrary newly surfaced short service. An operating loss remains a reason to block an IPO.
+- The Howrah alternatives regression checks that creating neither licence cannot start repeats, both alternative returns stay distinct after licensing, and the explicitly chosen route actually departs on the scheduler and survives reopen.

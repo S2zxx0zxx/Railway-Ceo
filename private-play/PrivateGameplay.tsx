@@ -1,3 +1,4 @@
+import {licensedReturns} from './licensed-service-options';
 import {PLAYABLE_NETWORK_REVISION} from '../src/rail/guest/playable-network';
 import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
 import {SatelliteBackdrop} from './SatelliteBackdrop';
@@ -187,7 +188,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   await assignAndQuote(t,current.trainId,d,true);
  });
  const depart=()=>void run(async()=>{if(!quoteId||!row)return;const d=await load();const offer=d.management.quotes.find(o=>o.quote.quote.id===quoteId&&o.quote.quote.trainId===row.trainId);if(!offer||offer.quote.quote.expiresAtSimS<=d.management.simTimeS||(offer.quote.plannedDepartureSimS!==undefined&&offer.quote.plannedDepartureSimS<=d.management.simTimeS)){setQuoteId('');throw Error('Departure quote expired or is no longer valid. Prepare a new quote before departing.');}await executeChecked({requestId:key(),kind:'dispatch',input:{commandId:key(),quoteId}},d);const next=await load();const t=next.management.trips.find(x=>x.receipt.quoteId===quoteId);if(!t)throw Error('Departure receipt not found; inspect saved history');setReceiptId(t.receipt.tripId);setPicking(false);setTarget('');setQuoteId('');setPrepared(null);setShowTrainDetail(false);setDrawer('enroute');setFollowDispatchTab(true);});
- const seriesAction=(type:'register'|'cancel',repeatHours?:number,count?:number)=>void run(async()=>{
+ const seriesAction=(type:'register'|'cancel',repeatHours?:number,count?:number,returnId?:string)=>void run(async()=>{
   if(!chosen||!row)return;
   const d=await load(),m=d.management;
   if(!m.futureReservationMaxS||!m.licensedRoutes)throw Error('Recurring reservations are unavailable for this saved company.');
@@ -196,8 +197,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    if(!existing)throw Error('No running service series for this train.');
    await executeChecked({requestId:key(),kind:'commercial-series',input:{type,seriesId:existing.seriesId}},d);return;
   }
-  const reciprocal=m.templates.find(t=>t.origin===chosen.destination&&t.destination===chosen.origin&&t.modelId===chosen.modelId&&
-   t.claims.some(c=>c.pricing.kind===(serviceKind==='freight'?'freight':'passenger'))&&m.licensedRoutes!.routes.some(r=>r.routeId===t.route.id));
+  const outbound=m.templates.find(t=>t.id===chosen.id);
+  const reciprocal=outbound&&licensedReturns(m,outbound,serviceKind==='freight'?'freight':'passenger').find(t=>t.id===returnId);
   if(!reciprocal)throw Error('Licence the reciprocal commercial route before starting a recurring service.');
   await executeChecked({requestId:key(),kind:'commercial-series',input:{type,seriesId:key(),trainId:row.trainId,outboundTemplateId:chosen.id,inboundTemplateId:reciprocal.id,
     firstDepartureSimS:m.simTimeS+600,intervalS:Number(repeatHours)*3600,count}},d);
@@ -363,7 +364,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
    onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
    series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}
-   onRegisterSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?(h,n)=>seriesAction('register',h,n):undefined}
+   returnOptions={licensedReturns(m,chosen,serviceKind==='freight'?'freight':'passenger')}
+   onRegisterSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?(h,n,id)=>seriesAction('register',h,n,id):undefined}
    onCancelSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
  {receipt&&<DepartureReceiptPanel trip={receipt} stations={m?.templates.find(t=>t.id===receipt.receipt.templateId)?.stations} atSimS={m?.simTimeS} onCancelReservation={cancelReservedTrip} busy={busy} onClose={()=>setReceiptId('')}/>}
  {mail&&<section className="rc-panel" aria-label="Notifications"><h2>Notifications</h2><p>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</p><button onClick={()=>setMail(false)}>Close</button></section>}

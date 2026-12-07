@@ -81,7 +81,7 @@ try{
  await stock.getByText('Steel delivered',{exact:true}).waitFor();
  await shot(p,'01-industry-stock');
  await panel.getByRole('button',{name:'Timetable',exact:true}).click();
- await panel.getByLabel('Start in (sim minutes)',{exact:true}).fill('90');
+ await panel.getByLabel('Start in (sim minutes)',{exact:true}).fill('20');
  await panel.getByRole('button',{name:'Review recurring service',exact:true}).click();
  await panel.getByRole('region',{name:'Review timetable changes',exact:true}).waitFor();
  assert.equal((await saved(p)).series.length,0,'Review must not create the schedule');
