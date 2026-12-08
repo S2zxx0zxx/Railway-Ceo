@@ -26,7 +26,7 @@ try{
  const first=await page.evaluate(()=>r47Qa.export());assert.ok(JSON.parse(first.payload).journal.some(x=>x.requestId==='r47-qa-quote'));
  await page.getByRole('button',{name:'Operations',exact:true}).click();await page.getByRole('heading',{name:'Operations control'}).waitFor();
  await page.getByRole('button',{name:'Back',exact:true}).click();await ready();
- await page.getByRole('button',{name:'Finance',exact:true}).click();await page.getByRole('heading',{name:'Company & finance'}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();await ready();
+ await page.getByRole('button',{name:'Finance',exact:true}).click();await page.getByRole('heading',{name:'Finance',exact:true}).waitFor();await page.getByRole('heading',{name:'Transactions',exact:true}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();await ready();
  await page.getByRole('button',{name:'Progression',exact:true}).click();await page.getByRole('heading',{name:'Company progression'}).waitFor();await page.getByRole('button',{name:'Back',exact:true}).click();await ready();
  await page.reload();await page.getByRole('button',{name:'Resume guest company'}).waitFor();
  await page.waitForFunction(()=>!!navigator.serviceWorker.controller);

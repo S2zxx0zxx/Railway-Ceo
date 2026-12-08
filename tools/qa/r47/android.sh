@@ -98,7 +98,7 @@ PY
 # Navigate actual screens through Android accessibility and native back.
 for screen in Operations Finance Progression; do
  tap_text "$screen"
- case "$screen" in Operations) heading='Operations control';; Finance) heading='Company & finance';; Progression) heading='Company progression';; esac
+ case "$screen" in Operations) heading='Operations control';; Finance) heading='Transactions';; Progression) heading='Company progression';; esac
  for i in $(seq 1 30); do
   adb shell uiautomator dump /sdcard/r49-window.xml >/dev/null 2>&1 || true
   adb pull /sdcard/r49-window.xml "r47-native-evidence/r49-${screen}.xml" >/dev/null 2>&1 || true
