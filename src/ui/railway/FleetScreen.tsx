@@ -29,14 +29,20 @@ const minorOk=(v:string)=>/^\d+$/.test(v.trim());
 // produce a new review rather than a commit.
 type CapexReview={priceMinor:string;index:{indexBps:number;tick:number}};
 type SaleReview={bookValueMinor:string;noncashExpenseMinor:string;resaleProceedsMinor:string;disposalGainLossMinor:string};
-function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
+export function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
  const x=value as Record<string,unknown>;
  switch(kind){
   case 'quote':{
    const o=value as Offer,{expiresAtSimS,stateVersion,...terms}=o.quote.quote;
    return [terms,o.allocationSha256,o.quote.risks];
   }
-  case 'finance':return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,x.debtBeforeMinor,x.debtAfterMinor,x.lot,x.contract,x.capex,(()=>{const v=x.sale as SaleReview|undefined;return v&&[v.bookValueMinor,v.noncashExpenseMinor,v.resaleProceedsMinor,v.disposalGainLossMinor];})(),(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];
+  case 'finance':{
+   // Fleet consent covers its cash, estimated capital terms and exact journal.
+   // An unrelated lender payoff accrues on every clock step, but is neither
+   // displayed in this fleet quote nor charged by the capital transaction.
+   const action=(x.action as {type?:string}|undefined)?.type;
+   const fleetCapital=action==='buy-train'||action==='sell-train'||action==='expand-yard';
+   return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,...(fleetCapital?[]:[x.debtBeforeMinor,x.debtAfterMinor]),x.lot,x.contract,x.capex,(()=>{const v=x.sale as SaleReview|undefined;return v&&[v.bookValueMinor,v.noncashExpenseMinor,v.resaleProceedsMinor,v.disposalGainLossMinor];})(),(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];}
   case 'licensed-route':return [x.feeMinor,x.routesRevision];
   case 'fleet':{
    const j=(x.job??null) as Row['maintenance']['activeJob'];
