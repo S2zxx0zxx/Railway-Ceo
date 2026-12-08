@@ -1,3 +1,4 @@
+import {routeEntryReason} from './fleet-route-entry';
 import {JourneyMapOverlay} from './JourneyMapOverlay';
 import {configuredSkippedCalls,journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,projectMapCoord} from './journey-map-model';
 import {licenceFor,licensedReturns} from './licensed-service-options';
@@ -131,6 +132,17 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const receipt=m?.trips.find(t=>t.receipt.tripId===receiptId);
  const tutorial=m?tutorialStep(m.trips):null;
  const canAct=!!data&&!data.view.recoveryRequired&&!!data.view.clock&&!data.view.catchupPending&&!busy;
+ const companyCanDispatch=m?.governance.stage!=='LIQUIDATION'&&m?.governance.stage!=='RESTART_AUTHORIZED';
+ const routeBlockReason=routeEntryReason(row,{hasRoutes:passenger.length>0||freight.length>0,clockReady:!!data?.view.clock,
+   catchupPending:data?.view.catchupPending??false,recoveryRequired:data?.view.recoveryRequired??false,busy,companyStage:m?.governance.stage});
+ useEffect(()=>{
+   // Track the selected locomotive across lifecycle-driven bucket changes only
+   // when its details are open. Leave a manually selected fleet tab unchanged.
+   if(drawer&&showTrainDetail&&row&&!followDispatchTab){
+     const actual=fleetBucket(row);
+     if(actual!==drawer)setDrawer(actual);
+   }
+ },[drawer,showTrainDetail,row,followDispatchTab]);
  useEffect(()=>{
    if(followDispatchTab&&row){const tab=bucketFor(row);setDrawer(tab);if(tab==='station'||(tab==='yarded'&&(!row.tripId||row.state==='BLOCKED'||row.state==='OUT_OF_SERVICE')))setFollowDispatchTab(false);}
  },[followDispatchTab,row]);
@@ -183,7 +195,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   setCamera(fitBounds({x:minX,y:minY,width:maxX-minX,height:maxY-minY},size,{top:size.h*.30,bottom:size.h*.10,left:20,right:Math.max(80,Math.min(size.w*.17,116))+10}));
  };
  const choose=(t:Template)=>{if(busy)return;setShowRouteTicket(false);setTarget(t.id);setPrepared(null);setQuoteId('');fit([t]);};
- const startPicker=()=>{if(!canAct||!row||(!passenger.length&&!freight.length))return;setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(passenger.length?'passenger':'freight');fit(passenger.length?passenger:freight);};
+ const startPicker=()=>{if(!canAct||!companyCanDispatch||!row||(!passenger.length&&!freight.length))return;setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(passenger.length?'passenger':'freight');fit(passenger.length?passenger:freight);};
  const switchService=(kind:ServiceKind)=>{if(busy)return;setServiceKind(kind);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');fit(kind==='freight'?freight:passenger);};
  const backToPicker=()=>{if(busy)return;setShowRouteTicket(false);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');fit(candidates);};
  const backToSelectedRoute=()=>{if(busy)return;setShowRouteTicket(false);setPrepared(null);setQuoteId('');};
@@ -256,8 +268,9 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   if(updated){setFollowDispatchTab(false);setDrawer(fleetBucket(updated));}
  });
  const openSub=(s:Sub)=>{if(busy)return;cancel();closeDrawer();setMail(false);setSettings(false);setSub(s);};
- const openEnergy=(unit:'mL'|'Wh')=>{if(busy)return;setEnergyUnit(unit);openSub('energy');};
- const reviewSelected=(id:string)=>{if(!canAct||!m)return;const train=rowsById.get(id),p=serviceDestinations(train,m.templates,'passenger'),f=serviceDestinations(train,m.templates,'freight');if(!p.length&&!f.length)return;setSelected(id);setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(p.length?'passenger':'freight');fit(p.length?p:f);};
+ const energyFromFinance=useRef(false);
+ const openEnergy=(unit:'mL'|'Wh',fromFinance=false)=>{if(busy)return;energyFromFinance.current=fromFinance;setEnergyUnit(unit);openSub('energy');};
+ const reviewSelected=(id:string)=>{if(!canAct||!companyCanDispatch||!m)return;const train=rowsById.get(id),p=serviceDestinations(train,m.templates,'passenger'),f=serviceDestinations(train,m.templates,'freight');if(!p.length&&!f.length)return;setSelected(id);setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(p.length?'passenger':'freight');fit(p.length?p:f);};
  const closeSub=()=>{setSub(null);void load().catch(e=>setError(errorText(e)));void loadPoints();};
  // Route lines are not a basemap layer. Show one actual path only after
  // the player has chosen a destination and knows which rail geometry applies.
@@ -370,15 +383,15 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    tracksVisible={trackPack&&satellite&&satelliteMode?railLayer:undefined} onToggleTracks={()=>setRailLayer(v=>!v)}
    adminVisible={showAdmin} adminLayerLabel={atlas?"States, UTs and capitals":"Capital labels"} onToggleAdmin={()=>setShowAdmin(v=>!v)}/> }
  {drawer&&m&&<FleetTrainDrawer management={m} bucket={drawer} selectedId={selected} detail={showTrainDetail} busy={busy} bucketFor={bucketFor} onBucket={showBucket}
-   onSelect={selectTrain} onReviewSelected={reviewSelected} canReviewSelected={train=>canAct&&(serviceDestinations(train,m.templates,'passenger').length>0||serviceDestinations(train,m.templates,'freight').length>0)} onBack={()=>setShowTrainDetail(false)} onClose={closeDrawer}
-   onCreateRoute={canAct&&(passenger.length>0||freight.length>0)?startPicker:undefined}
+   onSelect={selectTrain} onReviewSelected={reviewSelected} canReviewSelected={train=>canAct&&companyCanDispatch&&(serviceDestinations(train,m.templates,'passenger').length>0||serviceDestinations(train,m.templates,'freight').length>0)} onBack={()=>setShowTrainDetail(false)} onClose={closeDrawer}
+   onCreateRoute={canAct&&companyCanDispatch&&(passenger.length>0||freight.length>0)?startPicker:undefined} routeBlockReason={routeBlockReason}
    onPark={canAct&&parkYard&&row&&!row.yardId&&['IDLE','ASSIGNED'].includes(row.state)?()=>changeParking('park'):undefined}
-   onUnpark={canAct&&row?.state==='PARKED'&&row.maintenance.availability==='AVAILABLE'?()=>changeParking('unpark'):undefined}
+   onUnpark={canAct&&companyCanDispatch&&row?.state==='PARKED'&&row.maintenance.availability==='AVAILABLE'?()=>changeParking('unpark'):undefined}
    nextScheduledStop={liveCalls.find(call=>call.state==='next')?.name}
    currentScheduledStop={liveCalls.find(call=>call.state==='at')?.name} nextPass={nextPass}
    onLocate={selectedPosition?locateSelected:undefined} onOpenTripReceipt={setReceiptId} catchupPending={data.view.catchupPending} tutorial={tutorial==='create'}/>}
  {tutorial==='create'&&drawer&&!showTrainDetail&&(passenger.length>0||freight.length>0)&&!picking&&<div className="rc-coach">Click to create new route</div>}
- {drawer&&showTrainDetail&&row&&m&&canAct&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
+ {drawer&&showTrainDetail&&row&&m&&canAct&&companyCanDispatch&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
   <div className="rc-game-error rc-industry-return" key={t.id}><button type="button" onClick={()=>{setPicking(true);closeDrawer();choose(t);}}>REVIEW EMPTY RETURN TO {t.stations.at(-1)?.name}</button></div>)}
  {picking&&!chosen&&<section className="rc-panel rc-destination-panel" aria-label="Route selection"><h2>{activeVariants?activeVariants[0]!.template.stations.at(-1)?.name+': choose a service':'Select a destination on the map or suggest a route'}</h2>
   {!activeVariants&&<><div className="rc-mode" aria-label="Available service modes">
@@ -415,11 +428,11 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  {receipt&&<DepartureReceiptPanel trip={receipt} stations={m?.templates.find(t=>t.id===receipt.receipt.templateId)?.stations} atSimS={m?.simTimeS} onCancelReservation={cancelReservedTrip} busy={busy} onClose={()=>setReceiptId('')}/>}
  {mail&&<GameOverlay title="NOTIFICATIONS" onClose={()=>setMail(false)}><div className="rc-deck-notice"><Mail aria-hidden="true"/><span><strong>Trip records</strong><small>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</small></span></div></GameOverlay>}
  {(sub==='shop'||sub==='yard')&&<GameOverlay key={sub} title={sub==='shop'?'Orders deck':'Yard deck'} embedded onClose={closeSub}><RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/></GameOverlay>}
- {(sub==='company'||sub==='finance')&&<GameOverlay key={sub} title={sub==='company'?'Company deck':'Finance deck'} embedded variant="finance" onClose={closeSub}><RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='company'?'company':'summary'}/></GameOverlay>}
+ {(sub==='company'||sub==='finance')&&<GameOverlay key={sub} title={sub==='company'?'Company deck':'Finance deck'} embedded variant="finance" onClose={()=>{energyFromFinance.current=false;closeSub();}}><RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={()=>{energyFromFinance.current=false;closeSub();}} onOpenEnergyMarket={unit=>openEnergy(unit,true)} initialSection={sub==='company'?'company':energyFromFinance.current?'energy':'summary'}/></GameOverlay>}
  {sub==='checklist'&&<MissionChecklist store={session.store} runSerialized={runAction} onExit={closeSub} revision={data.view.revision}/>}
  {sub==='service'&&m&&<ServicePanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} management={m} onRefresh={load} onClose={closeSub}
    blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}
- {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={closeSub} initialUnit={energyUnit} inventory={m?.inventory} onPurchase={()=>{void load().catch(e=>setError(errorText(e)));}} revision={data.view.revision}/>}
+ {sub==='energy'&&<EnergyMarketPanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} onClose={()=>{if(energyFromFinance.current){setSub('finance');void load().catch(e=>setError(errorText(e)));}else closeSub();}} initialUnit={energyUnit} inventory={m?.inventory} onPurchase={()=>{void load().catch(e=>setError(errorText(e)));}} revision={data.view.revision}/>}
  {sub==='schedule'&&m&&<SchedulingPanel store={session.store} management={m} onClose={closeSub} onRefresh={load} runSerialized={runAction} localClock={session.runner.canRefreshReview} blocked={!canAct} onOpenTrip={tripId=>{setSub(null);setReceiptId(tripId);}}/>}
  {settings&&<SettingsOverlay companyRules={companyRules} batterySaver={battery} onBatterySaver={setBatterySaver} onClose={()=>setSettings(false)} onLogout={onLogout} onRecovery={()=>{setSettings(false);onRecovery(false);}}/>}
  {data?.view.catchupPending&&<div className="rc-game-error">Offline catch-up pending. <button onClick={()=>wake.current()}>Continue</button></div>}

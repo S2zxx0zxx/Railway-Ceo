@@ -1,6 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {energyQuantity} from '../src/domain/units';
-import {affordableEnergy,energyFillState,energyPurchaseAction,parseEnergyAmount,quoteEnergyEstimate,reviewedEnergyDelivery} from '../private-play/EnergyMarketPanel';
+import {affordableEnergy,energyFillState,energyPurchaseAction,parseEnergyAmount,quoteEnergyEstimate,reviewedEnergyDelivery,sliderEnergyQuantity} from '../private-play/EnergyMarketPanel';
 
 describe('Energy market controls',()=>{
   it('uses authoritative delivery quantity/rate and posted storage for the post-purchase review',()=>{
@@ -8,6 +8,15 @@ describe('Energy market controls',()=>{
     expect(reviewedEnergyDelivery(review,{onHand:energyQuantity('5000'),capacity:energyQuantity('10100')})).toEqual({unit:'mL',quantity:'1505',rateMinor:'8700',rateQuantity:'1000',after:'6505',capacity:'10100'});
     expect(reviewedEnergyDelivery(review,undefined)).toMatchObject({after:null,capacity:null});
     expect(reviewedEnergyDelivery({...review,lot:null},{onHand:energyQuantity('5000'),capacity:energyQuantity('10100')})).toBeNull();
+  });
+  it('maps keyboard and touch rail exactly to the purchase limit, not full live capacity',()=>{
+    const limit=832495956n,max=1000;
+    expect(sliderEnergyQuantity(0,max,limit)).toBe(0n);
+    expect(sliderEnergyQuantity(789,max,limit)).toBe(limit*789n/1000n);
+    expect(sliderEnergyQuantity(1000,max,limit)).toBe(limit);
+    expect(sliderEnergyQuantity(1010,max,limit)).toBe(limit);
+    const stock=energyFillState(30000000n,10000000n,5000000n,5000000n);
+    expect(stock).toMatchObject({actual:33.33,preview:50,selection:5000000n,total:15000000n,fraction:100});
   });
   it('moves only draft track and prospective tank; holds current inventory constant',()=>{
     expect(energyFillState(100000n,35000n,26000n)).toEqual({

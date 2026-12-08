@@ -11,7 +11,7 @@ export function GameOverlay({title,onClose,tabs,busy=false,embedded=false,varian
    onCancel={event=>{event.preventDefault();close();}}
    onClick={event=>{if(event.target===event.currentTarget)close();}}>
   <section className="rc-overlay-shell">
-   <header className="rc-overlay-title"><div><span className="rc-deck-serial"><Radio aria-hidden="true"/> {variant==='finance'?'RAILWAY CEO / FINANCE':'RAILWAY CONTROL'}</span>{!embedded&&<h2>{title}</h2>}</div><button autoFocus className="rc-overlay-close" type="button" aria-label={`Close ${title.toLowerCase()}`} disabled={busy} onClick={close}><X aria-hidden="true"/></button></header>
+   {!(variant==='finance'&&embedded)&&<header className="rc-overlay-title"><div><span className="rc-deck-serial"><Radio aria-hidden="true"/> {variant==='finance'?'RAILWAY CEO / FINANCE':'RAILWAY CONTROL'}</span>{!embedded&&<h2>{title}</h2>}</div><button autoFocus className="rc-overlay-close" type="button" aria-label={`Close ${title.toLowerCase()}`} disabled={busy} onClick={close}><X aria-hidden="true"/></button></header>}
    {tabs}
    <div className="rc-overlay-scroll" tabIndex={0} aria-label={title+' content'}>{children}</div>
   </section>

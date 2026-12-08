@@ -1,0 +1,58 @@
+/* Single-scroll Finance deck. Summary, task and confirmation never stack. */
+.rf.rf-compact{--fin-edge:#3c4844;--fin-mint:#92e1bd;--fin-grid:#262a29}
+.rc-game-overlay[data-deck-variant=finance] .rf.rf-compact{padding:8px 10px 12px}
+.rf-compact .rf-fin-command-bar>div{display:grid;min-width:0;gap:4px}
+.rc-game-overlay[data-deck-variant=finance] .rf-compact .rf-fin-command-bar{margin:0 0 5px;padding:0 0 6px;gap:5px}
+.rf-compact .rf-fin-wallet{display:flex;flex-wrap:wrap;align-items:center;gap:4px;font-size:.69rem;color:var(--rf-muted)}
+.rf-fin-wallet>strong{color:var(--fin-mint);font-size:.79rem;overflow-wrap:anywhere}
+.rc-game-overlay[data-deck-variant=finance] .rf.rf-compact .rf-finance-command{position:sticky;z-index:2;top:0;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:2px;margin:0 0 9px;padding:3px;border:1px solid #303535;background:#141717;border-radius:12px;overflow:visible}
+.rc-game-overlay[data-deck-variant=finance] .rf.rf-compact .rf-finance-command button{min-width:0;min-height:44px;padding:2px 0;border:1px solid transparent;border-radius:8px;font-size:clamp(9px,2.9vw,12px);font-weight:660;overflow-wrap:normal}
+.rc-game-overlay[data-deck-variant=finance] .rf.rf-compact .rf-finance-command button[aria-pressed=true]{background:#1e3830;color:#a4ebca;border-color:#386655}
+.rf-fin-page{min-width:0;display:grid;gap:7px}
+.rf-fin-page-title{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.rf-compact .rf-fin-page .rf-card,.rc-game-overlay[data-deck-variant=finance] .rf.rf-compact .rf-fin-page .rf-card{margin:0;padding:9px 10px;border-radius:11px}
+.rf-compact .rf-fin-page :is(h2,h3,h4){margin:0 0 6px;line-height:1.14}
+.rf-compact .rf-fin-page h2{font-size:1.02rem}
+.rf-compact .rf-fin-page h3,.rf-compact .rf-fin-page h4{font-size:.87rem}
+.rf-compact .rf-fin-page :is(p,small){font-size:.75rem;line-height:1.35}
+.rf-compact .rf-fin-page p{margin:4px 0 7px}
+.rf-compact .rf-fin-pages{display:grid;border:1px solid var(--fin-edge);background:#171b1a;border-radius:12px;padding:2px;gap:0}
+.rc-game-overlay[data-deck-variant=finance] .rf-compact .rf-fin-pages button,.rf-compact .rf-fin-pages button{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:6px;border:0;border-radius:0;border-bottom:1px solid #2d3734;background:transparent;color:var(--rf-ink);min-height:44px;margin:0;padding:6px 9px;text-align:start;font-size:.82rem}
+.rf-compact .rf-fin-pages button:has(small){grid-template-columns:minmax(0,1fr) auto auto}
+.rf-compact .rf-fin-pages button:last-child{border-bottom:0}
+.rf-fin-pages button small{color:var(--fin-mint);text-transform:none;text-align:end}
+.rf-fin-pages button svg{color:var(--fin-mint)}
+.rf-compact .rf-fin-up{justify-self:start;display:flex;gap:6px;align-items:center;min-height:44px;margin:0;font-size:.79rem;color:var(--fin-mint)}
+.rf-compact .rf-fin-hero>div:first-child{display:flex;align-items:center;gap:6px;color:var(--fin-mint)}
+.rf-compact .rf-fin-hero>div:first-child h2{margin:0 0 2px;color:var(--rf-ink)}
+.rf-fin-hero>small{display:block;margin-top:5px;color:var(--rf-muted)}
+.rf-fin-hero>strong{display:block;line-height:1.15;font-size:clamp(1.15rem,5.6vw,1.65rem);overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.rf-fin-hero>strong[data-negative=true]{color:#ffacaa}
+.rf-fin-hero dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:6px 0 0;border-top:1px solid #383c3b;padding-top:6px}
+.rf-fin-hero dt{font-size:.71rem;color:var(--rf-muted)}
+.rf-fin-hero dd{font-size:.83rem;font-weight:700;margin:0;overflow-wrap:anywhere}
+.rf-compact .rf-pair{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);padding-block:5px;line-height:1.28;font-size:.8rem;gap:5px}
+.rf-compact .rf-pair strong{text-align:end;overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.rf-compact .rf-fin-page :is(input:not([type=range]),select,button:not(.rf-finco-category-action),summary){min-height:44px}
+.rf-compact .rf-fin-page label{margin-block:5px;font-size:.76rem}
+.rf-compact .rf-fin-page .rf-sub{padding:7px 2px;box-shadow:none}
+.rf-compact .rf-fin-page details>summary{display:flex;align-items:center;gap:6px;cursor:pointer}
+.rf-compact .rf-fin-page details>summary:not(.rf-transaction summary)::after{content:'›';margin-inline-start:auto;color:var(--fin-mint);font-size:1.05rem}
+.rf-compact .rf-fin-page details[open]>summary:not(.rf-transaction summary)::after{transform:rotate(90deg)}
+.rf-compact .rf-fin-page .rf-transaction summary{display:grid;min-height:44px;padding-block:5px}
+.rf-compact .rf-fin-page .rf-transaction-amount{font-size:.77rem}
+.rf-compact .rf-fin-page .rf-history-options summary{min-height:44px}
+.rf-compact .rf-fin-page [data-energy-view=compact] .rf-energy-tile{padding:7px 8px}
+.rf-compact .rf-fin-page [data-energy-view=compact] .rf-energy-overview{margin:0 0 5px}
+.rf-compact .rf-fin-page [data-energy-view=compact] .rf-energy-heading{gap:5px}
+.rf-compact .rf-fin-page [data-energy-view=compact] .rf-energy-heading>span{font-size:.69rem}
+.rf-compact .rf-fin-page [data-energy-view=compact] .rf-energy-held{font-size:.98rem}
+.rf-compact .rf-fin-page [data-energy-view=compact] .rf-energy-utilisation{margin:4px 0 0}
+.rf-compact .rf-fin-page .rf-fin-review-actions{display:flex;gap:6px;flex-wrap:wrap;margin-top:7px}
+.rf-compact .rf-fin-page .rf-fin-review-actions button{flex:1 1 105px}
+@media(prefers-reduced-motion:no-preference){
+ .rf-compact .rf-fin-page{animation:rf-fin-appear 150ms var(--fc-ease,cubic-bezier(.22,1,.36,1)) both}
+ @keyframes rf-fin-appear{from{opacity:.6;transform:translateY(3px)}to{opacity:1;transform:none}}
+}
+.rf-compact .rf-fin-command-bar>button{display:grid;place-items:center}
+.rf-compact .rf-fin-status{margin:0 0 7px;padding:7px 9px;border:1px solid #6d5733;border-radius:7px;color:#f4cb87;background:#2d2619;font-size:.75rem}
