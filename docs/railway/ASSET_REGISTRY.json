@@ -7,5 +7,50 @@
     "sourceRevision": "UI-01 owner-approved image gen 7012cfdf-39e2-466f-b29c-dc140ff7c62c; SHA-256 7ce6f5bce8d516e988f9f537122f8a9470fd640687cacf15b0f02ba70508acfb",
     "releaseClearance": "PENDING_OWNER",
     "repositoryClearance": "APPROVED"
+  },
+  {
+    "path": "src/ui/railway/fonts/inter-latin-ext.woff2",
+    "gitBlob": "479d010d2902fa3a5b48e84a973db1978b2e9949",
+    "disposition": "LICENSED_REVIEWED",
+    "rightsEvidence": "SIL Open Font License 1.1, bundled with src/ui/railway/fonts/Inter-OFL.txt; upstream https://github.com/google/fonts/tree/main/ofl/inter",
+    "sourceRevision": "Google Fonts Inter v20 variable subset; SHA-256 34b9c504cab7a73e37b746343a449132e56cf7b5481af2cb81dc74dcff25c956",
+    "releaseClearance": "APPROVED",
+    "repositoryClearance": "APPROVED"
+  },
+  {
+    "path": "src/ui/railway/fonts/inter-latin.woff2",
+    "gitBlob": "d15208de03cd1ad7c5199f0a0ce915fe841e4722",
+    "disposition": "LICENSED_REVIEWED",
+    "rightsEvidence": "SIL Open Font License 1.1, bundled with src/ui/railway/fonts/Inter-OFL.txt; upstream https://github.com/google/fonts/tree/main/ofl/inter",
+    "sourceRevision": "Google Fonts Inter v20 variable subset; SHA-256 3100e775e8616cd2611beecfa23a4263d7037586789b43f035236a2e6fbd4c62",
+    "releaseClearance": "APPROVED",
+    "repositoryClearance": "APPROVED"
+  },
+  {
+    "path": "src/ui/railway/fonts/open-runde-bold-latin.woff2",
+    "gitBlob": "e61f0b10940e8f78fddc73b1d77af306739b35b7",
+    "disposition": "LICENSED_REVIEWED",
+    "rightsEvidence": "SIL Open Font License 1.1, bundled with src/ui/railway/fonts/Open-Runde-OFL.txt; upstream https://github.com/lauridskern/open-runde",
+    "sourceRevision": "Owner FinCo-Pilot frontend Latin subset of upstream Open Runde; SHA-256 2ab1f53a199a5013497fcc851833e7cec970ca961fdd292b23221f540f140a49",
+    "releaseClearance": "APPROVED",
+    "repositoryClearance": "APPROVED"
+  },
+  {
+    "path": "src/ui/railway/fonts/open-runde-regular-latin.woff2",
+    "gitBlob": "31a65f39b88cae8be13afd53a6980cb961ee6501",
+    "disposition": "LICENSED_REVIEWED",
+    "rightsEvidence": "SIL Open Font License 1.1, bundled with src/ui/railway/fonts/Open-Runde-OFL.txt; upstream https://github.com/lauridskern/open-runde",
+    "sourceRevision": "Owner FinCo-Pilot frontend Latin subset of upstream Open Runde; SHA-256 55bfc2f7e6e700ebce9f9cfc1da1ad71af9f135d2f489e0f436e02975a01c31b",
+    "releaseClearance": "APPROVED",
+    "repositoryClearance": "APPROVED"
+  },
+  {
+    "path": "src/ui/railway/fonts/open-runde-semibold-latin.woff2",
+    "gitBlob": "b6c7e55657a1b6fe684d72219050dda2fb8ae9c7",
+    "disposition": "LICENSED_REVIEWED",
+    "rightsEvidence": "SIL Open Font License 1.1, bundled with src/ui/railway/fonts/Open-Runde-OFL.txt; upstream https://github.com/lauridskern/open-runde",
+    "sourceRevision": "Owner FinCo-Pilot frontend Latin subset of upstream Open Runde; SHA-256 ded768d4910ce7586e681890af501fb4a1d0aec3972d2d2fa77159e1efa3f369",
+    "releaseClearance": "APPROVED",
+    "repositoryClearance": "APPROVED"
   }
 ]

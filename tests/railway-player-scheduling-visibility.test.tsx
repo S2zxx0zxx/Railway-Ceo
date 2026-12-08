@@ -1,6 +1,6 @@
 import {renderToStaticMarkup} from 'react-dom/server';
 import {expect,test} from 'vitest';
-import {SchedulingPanel,scheduleOptions,nextScheduledDeparture,sameScheduleReview,scheduleTime} from '../private-play/SchedulingPanel';
+import {SchedulingPanel,scheduleOptions,nextScheduledDeparture,sameScheduleReview,scheduleTime,timetableDays} from '../private-play/SchedulingPanel';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 
@@ -35,6 +35,10 @@ test('renders only durable schedules and real reservation receipts from checked 
   const booked=await engine.inspectManagement();
   expect(booked.trips).toHaveLength(1);
   expect(booked.trips[0].receipt.quote.plannedDepartureSimS).toBe(800);
+  const agenda=timetableDays(booked.trips,booked.commercialSeries,booked.simTimeS).flatMap(([,events])=>events);
+  expect(agenda.map(row=>[row.kind,row.time])).toEqual([['Reserved',800],['Planned check',800+input.intervalS]]);
+  expect(timetableDays([],[],booked.simTimeS)).toEqual([]);
+  expect(render(booked)).toContain('By game day');
   for(const text of ['Cash held at booking','Energy reserved at booking','View departure receipt'])expect(render(booked)).toContain(text);
   const id=booked.trips[0].receipt.tripId;
   await engine.commercialSeries({type:'cancel',seriesId:input.seriesId},engine.snapshot().checksum);

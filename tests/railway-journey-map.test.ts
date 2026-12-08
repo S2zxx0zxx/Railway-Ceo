@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {pointAlongEdge} from '../src/rail/map/projection';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
-import {journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,verifiedTweenPoints,type JourneyMotion} from '../private-play/journey-map-model';
+import {configuredSkippedCalls,journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,verifiedTweenPoints,type JourneyMotion} from '../private-play/journey-map-model';
 
 describe('map projections from the booked rail itinerary',()=>{
  it('keeps a three-call service on the route and does not draw a shortcut across the junction',async()=>{
@@ -77,6 +77,12 @@ describe('map projections from the booked rail itinerary',()=>{
    const withStops=m.templates.find(t=>t.id==='b01-chord-stops-hwh-bwn--rc-dp-01')!;
    expect(direct.route.edgeIds).toEqual(withStops.route.edgeIds);
    expect(direct.route.distanceM).toBe(withStops.route.distanceM);
+   const alternate=m.templates.find(t=>t.id==='b01-howrah-main-regional-hwh-bwn--rc-dp-01')!;
+   const skipped=configuredSkippedCalls(graph,direct,[direct,withStops,withStops,alternate]);
+   expect(skipped.map(x=>x.id)).toEqual(['s-dkae','s-kqu']);
+   expect(skipped.map(x=>x.distanceM)).toEqual([...skipped.map(x=>x.distanceM)].sort((a,b)=>a-b));
+   expect(configuredSkippedCalls(graph,withStops,[direct,withStops])).toEqual([]);
+   expect(configuredSkippedCalls(graph,direct,[alternate])).toEqual([]);
    const registry=m.licensedRoutes!,existing=registry.assignments.find(x=>x.trainId===starterTrainId)!;
    const prior=registry.routes.find(r=>r.routeId===existing.routeId)!;
    await a.licensedRoute({eventId:'direct-release',type:'unassign',trainId:starterTrainId,routeId:prior.routeId,

@@ -24,9 +24,9 @@ jobs:
       - run: npm run typecheck
       - run: npx tsc --noEmit -p tsconfig.private-play.json
       - name: Run finance save acceptance without competing simulation workers
-        run: npm test -- --maxWorkers=1 tests/railway-finance-history.test.ts tests/railway-player-finance-visibility.test.tsx
+        run: npm test -- --maxWorkers=1 tests/railway-finance-history.test.ts tests/railway-player-finance-visibility.test.tsx tests/railway-finance-bank-company-visuals.test.tsx
       - name: Run game tests outside the dedicated acceptance groups
-        run: npm test -- --exclude tests/railway-rc11-20-active-passenger-campaign.test.ts --exclude tests/railway-rc19-active-freight-campaign.test.ts --exclude tests/railway-finance-history.test.ts --exclude tests/railway-player-finance-visibility.test.tsx
+        run: npm test -- --exclude tests/railway-rc11-20-active-passenger-campaign.test.ts --exclude tests/railway-rc19-active-freight-campaign.test.ts --exclude tests/railway-finance-history.test.ts --exclude tests/railway-player-finance-visibility.test.tsx --exclude tests/railway-finance-bank-company-visuals.test.tsx
       - run: npm run build
       - uses: actions/upload-artifact@v4
         with:

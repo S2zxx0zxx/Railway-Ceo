@@ -1,7 +1,14 @@
 import {describe,expect,it} from 'vitest';
-import {affordableEnergy,energyFillState,energyPurchaseAction,parseEnergyAmount,quoteEnergyEstimate} from '../private-play/EnergyMarketPanel';
+import {energyQuantity} from '../src/domain/units';
+import {affordableEnergy,energyFillState,energyPurchaseAction,parseEnergyAmount,quoteEnergyEstimate,reviewedEnergyDelivery} from '../private-play/EnergyMarketPanel';
 
 describe('Energy market controls',()=>{
+  it('uses authoritative delivery quantity/rate and posted storage for the post-purchase review',()=>{
+    const review={lot:{lot:{energy:{unit:'mL'}},source:{priceMinor:'8700',priceQuantity:'1000'},originalQuantity:'1505'}} as unknown as Parameters<typeof reviewedEnergyDelivery>[0];
+    expect(reviewedEnergyDelivery(review,{onHand:energyQuantity('5000'),capacity:energyQuantity('10100')})).toEqual({unit:'mL',quantity:'1505',rateMinor:'8700',rateQuantity:'1000',after:'6505',capacity:'10100'});
+    expect(reviewedEnergyDelivery(review,undefined)).toMatchObject({after:null,capacity:null});
+    expect(reviewedEnergyDelivery({...review,lot:null},{onHand:energyQuantity('5000'),capacity:energyQuantity('10100')})).toBeNull();
+  });
   it('moves only draft track and prospective tank; holds current inventory constant',()=>{
     expect(energyFillState(100000n,35000n,26000n)).toEqual({
       actual:35,preview:61,fraction:40,selection:26000n,total:61000n,max:1000,value:400,

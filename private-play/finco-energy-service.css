@@ -1,0 +1,28 @@
+/* FinCo-inspired utility surfaces, independent of simulation or transaction state. */
+.rc-energy{
+ --deck-base:var(--fc-bg,#101112);--deck-face:var(--fc-card,#191a1c);--deck-inset:#111214;--deck-edge:var(--fc-line,#34363a);
+ --deck-ink:var(--fc-ink,#eff1f0);--deck-muted:#aab0ad;--energy-tone:#71d9ad;--energy-fill:#50be92;--deck-amber:#ffd88e;
+}
+.rc-energy[data-unit=Wh]{--energy-tone:#ffd88e;--energy-fill:#d9a659}
+.rc-energy button{background:#232628;border-color:#3b4240}
+.rc-energy .rc-energy-buy{background:var(--energy-tone);border-color:var(--energy-tone);color:#101514}
+.rc-energy-card,.rc-energy-box{border-radius:11px}
+.rc-energy-capacity .rc-energy-pair:nth-child(2) dd,.rc-energy-capacity .rc-energy-pair:nth-child(3) dd{color:var(--energy-tone)}
+.rc-energy-gauge::after{background:repeating-linear-gradient(0deg,transparent 0 10px,#141619 10px 11px)}
+.rc-energy-range input::-webkit-slider-thumb{background:#252729;box-shadow:inset 3px 0 #626665}
+.rc-energy-range input::-moz-range-thumb{background:#252729;box-shadow:inset 3px 0 #626665}
+.rc-service-dialog{
+ --service-navy:#191a1b;--service-blue:#222426;--service-ink:#f1f3f1;--service-muted:#b0b7b3;
+ --service-edge:#3b403f;--service-accent:#71d9ad;--service-amber:#ffd88e;
+ background:var(--fc-bg,#101112);border-color:var(--fc-line,#3b403f);border-radius:12px;
+}
+.rc-service-top button,.rc-service-tabs button,.rc-service-picker,.rc-service-filter,.rc-service-train header{background:#222426;}
+.rc-service-tabs button[aria-pressed=true]{background:var(--service-accent)}
+.rc-service-train,.rc-service-confirm{background:#191a1c;border-color:var(--service-edge)}
+.rc-service-confirm{border-top-color:var(--service-amber)}
+.rc-service-train dl>div,.rc-service-confirm dl>div,.rc-service-picker select,.rc-service-disabled{background:#121415}
+.rc-service-train dl>div:first-child dd{color:var(--service-accent)}
+.rc-service-confirm dl{grid-template-columns:repeat(3,minmax(0,1fr))}
+.rc-service-confirm dd{overflow-wrap:anywhere}
+@media(max-width:400px){.rc-service-confirm dl{grid-template-columns:1fr}.rc-service-confirm dl>div{display:flex;justify-content:space-between;gap:5px}}
+.rc-energy-segments button>span{font-size:.68rem;line-height:1.2;font-weight:600;opacity:.78;margin-inline-start:4px}

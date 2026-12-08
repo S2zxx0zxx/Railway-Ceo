@@ -67,3 +67,42 @@
 .rc-service-primary{background:#ffce00;color:#10183a}
 @media(max-height:500px) and (orientation:landscape){.rc-service-dialog{top:48px;max-height:calc(100dvh - 58px)}}
 @media(prefers-reduced-motion:reduce){.rc-service-dialog{animation:none}}
+
+/* Railway control deck: keep usable quote controls, preview focus and modal structure. */
+.rc-service-dialog{
+ --service-navy:#101e2b;--service-blue:#193044;--service-ink:#e1eff3;--service-muted:#a6bdca;
+ --service-edge:#304857;--service-accent:#58dcc5;--service-amber:#ffc66f;
+ background:#0a141e;color:var(--service-ink);border:1px solid #497084;outline:none;
+ border-radius:10px;overflow:hidden;box-shadow:0 18px 48px #03080ec9;animation:none;
+}
+.rc-service-dialog::backdrop{background:#03070ab0}
+.rc-service-top{display:flex;position:static;justify-content:space-between;min-height:45px;padding:4px 9px 4px 12px;color:var(--service-ink)}
+.rc-service-top h2{display:flex;font-size:1rem;letter-spacing:.075em}
+.rc-service-top h2>svg{display:block;color:var(--service-accent)}
+.rc-service-top button,.rc-service-top button svg{position:static;transform:none}
+.rc-service-top button{min-width:36px;min-height:36px;background:#172b3b;border:1px solid var(--service-edge);border-radius:5px}
+.rc-service-tabs{padding:0 5px 5px;gap:4px;border-top:0}
+.rc-service-tabs button{min-height:36px;border:1px solid var(--service-edge);border-radius:5px;background:#122433;color:var(--service-muted)}
+.rc-service-tabs button[aria-pressed=true]{color:#071814;background:var(--service-accent);border-color:var(--service-accent);box-shadow:none}
+.rc-service-picker,.rc-service-filter{color:var(--service-ink);background:#132434;border:1px solid var(--service-edge)}
+.rc-service-filter{margin:0;border-radius:0}
+.rc-service-filter label:first-child{color:var(--service-amber)}
+.rc-service-filter label:first-child input,.rc-service-filter label:last-child input{accent-color:var(--service-accent)}
+.rc-service-picker select{color:var(--service-ink);background:#0a141e;border-color:var(--service-edge)}
+.rc-service-train{border:1px solid var(--service-edge);border-radius:7px;box-shadow:none;background:#11212f}
+.rc-service-train header{color:var(--service-ink);background:#172b3b;border-bottom:1px solid var(--service-edge)}
+.rc-service-train header small{color:var(--service-muted)}
+.rc-service-train header .rc-service-thumb{background:#0a141e;color:var(--service-accent)}
+.rc-service-status{color:var(--service-accent);background:#0d2527;border:1px solid #315953}
+.rc-service-train dl,.rc-service-dialog .rc-service-mod-specs{gap:3px}
+.rc-service-train dl>div,.rc-service-confirm dl>div{background:#0c1823;border:1px solid var(--service-edge);border-radius:4px;padding:5px 7px}
+.rc-service-dialog dt{color:var(--service-muted)}
+.rc-service-dialog dd{color:var(--service-ink);font-variant-numeric:tabular-nums}
+.rc-service-disabled{color:var(--service-muted);background:#0d1924;border-left:2px solid #4b687b}
+.rc-service-active,.rc-service-notice{color:#b8ffeb;background:#12312d;border-left:2px solid #53c9b3}
+.rc-service-error{color:#ffd5cc;background:#3a2425;border-left:2px solid #fd896f}
+.rc-service-confirm{color:var(--service-ink);background:#162838;border-top:1px solid var(--service-amber)}
+.rc-service-primary{color:#091817;background:var(--service-accent)}
+.rc-service-buttons button:not(.rc-service-primary){color:var(--service-ink);background:#213747;border:1px solid #475e70}
+.rc-service-status[data-availability=SERVICE_DUE],.rc-service-status[data-availability=REPAIR_DUE]{color:var(--service-amber);background:#352b20;border-color:#6e5739}
+.rc-service-status[data-availability=UNCONFIGURED]{color:var(--service-muted);background:#152433;border-color:var(--service-edge)}
