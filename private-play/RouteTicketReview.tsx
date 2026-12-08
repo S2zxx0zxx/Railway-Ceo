@@ -72,7 +72,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
   const stationLabels=stationBookingLabels(template);
   const inspection=template.inspection;
   const routeColor=registered?.settings.color??color;
-  const lineLabel=template.risks.find(r=>r.id==='batch01-line-label')?.reason;
+  const lineLabel=template.risks?.find(r=>r.id==='batch01-line-label')?.reason;
   return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
     <header className="rc-ticket-header"><button type="button" disabled={busy} onClick={onBack} aria-label="Back from route review"><ArrowLeft size={21}/></button><h2>{quote?'DEPARTURE REVIEW':'NEW ROUTE'}</h2></header>
     <div className="rc-ticket-scroll">
