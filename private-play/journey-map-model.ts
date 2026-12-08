@@ -134,3 +134,25 @@ export function mapRoutePath(graph:RailGraph,ids:readonly string[]){
   const [x,y]=projectMapCoord(p);return (i?'L':'M')+x+' '+y;
  }).join(' ')).join(' ');
 }
+
+
+type Template=Management['templates'][number];
+export type SkippedCall={id:string;name:string;distanceM:number};
+/** Show an intentional skip only when an actual selectable sibling is a different
+ * stopping pattern on exactly this directed path. Unrelated atlas pins and
+ * neighbouring alignments are not scheduled calls. */
+export function configuredSkippedCalls(graph:RailGraph,selected:Template,options:readonly Template[]):SkippedCall[]{
+ const edges=selected.route.edgeIds;
+ if(!edges.length||!previewJourneyCalls(graph,selected.stations,edges).length)return [];
+ const selectedIds=new Set(selected.stations.map(s=>s.id));
+ const seen=new Map<string,SkippedCall>();
+ for(const other of options){
+  const path=other.route.edgeIds;
+  if(other.id===selected.id||other.modelId!==selected.modelId||other.origin!==selected.origin||other.destination!==selected.destination||
+    path.length!==edges.length||path.some((edge,i)=>edge!==edges[i]))continue;
+  for(const call of previewJourneyCalls(graph,other.stations,path)){
+   if(call.kind==='stop'&&!selectedIds.has(call.id))seen.set(call.id+':'+call.distanceM,{id:call.id,name:call.name,distanceM:call.distanceM});
+  }
+ }
+ return [...seen.values()].sort((a,b)=>a.distanceM-b.distanceM||a.id.localeCompare(b.id));
+}

@@ -531,6 +531,8 @@ try {
   // 3. Operations: Fleet, Yard expand, Catalogue buy 2nd train (with 3D WebP!), Receipts
   await page.getByRole('heading', { name: 'Operations control' }).waitFor();
   await page.getByRole('navigation').getByRole('button', { name: 'Yard', exact: true }).click();
+  const hubYard=page.locator('.rf-yard-summary').filter({hasText:'yard-'+hub.id.slice(2)+'-main'});
+  await hubYard.locator('summary').first().click();
   await page.getByRole('button', { name: new RegExp('^Expand yard-'+hub.id.slice(2)+'-main') }).click();
   await page.getByRole('heading', { name: /Confirm Expand/ }).waitFor();
   await page.screenshot({ path: `${outDir}/03b_pre_confirm.png`, fullPage: true });
@@ -544,7 +546,7 @@ try {
   await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
 
   await page.getByRole('navigation').getByRole('button', { name: 'Catalogue', exact: true }).click();
-  await page.getByLabel('Preview model').selectOption({ index: 1 });
+  await page.locator('.rf-order-row').nth(1).click();
   await page.waitForTimeout(500);
   const catImgOk = await page.locator('img[alt*="approved model artwork"]').first().evaluate(img => img.complete && img.naturalWidth > 0);
   assert.equal(catImgOk, true, 'Catalogue model WebP failed to load');
@@ -564,6 +566,8 @@ try {
   await page.getByRole('navigation', {name:'Order sections'}).getByRole('button',{name:'Order history',exact:true}).click();
   const history = page.getByRole('region',{name:'Order history',exact:true});
   await history.getByText(/Purchased · /).waitFor();
+  await history.locator('li summary').first().click();
+  await history.getByText('Saved request',{exact:true}).waitFor();
   await page.screenshot({path:`${outDir}/04b_order_history_390.png`});
 
   // 4. Finance & fail-closed fictional IPO (no approved policy in private play)

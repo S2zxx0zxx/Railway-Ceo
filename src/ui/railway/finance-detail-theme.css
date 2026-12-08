@@ -17,3 +17,10 @@
  .rf-finance[data-finance-tab]:is([data-finance-tab=bank],[data-finance-tab=company],[data-finance-tab=energy],[data-finance-tab=exchange]) :is(.rf-finance-profile,.rf-energy-deck,.rf-exchange-visuals){animation:rf-finco-panel-enter 190ms cubic-bezier(.22,1,.36,1) both}
  @keyframes rf-finco-panel-enter{from{opacity:.45;transform:translateY(5px)}to{opacity:1;transform:none}}
 }
+
+.rf-finance .rf-finco-drill-button{display:block;min-height:44px;margin-block:8px 3px;padding-inline:12px;font-size:.79rem}
+.rf-finance .rf-finco-category-action{border:0!important;background:transparent!important;padding:0 5px!important;min-height:44px;color:#a0e6c9;text-align:start;font-size:inherit;line-height:1.2;overflow-wrap:anywhere}
+.rf-finance .rf-finco-category-action[aria-expanded=true]{text-decoration:underline}
+.rf-finance .rf-finco-category-action span{margin-inline-start:3px}
+.rf-finance .rf-finco-categories-grid dl>div{align-items:center}
+.rf-finance #rf-category-postings:not([hidden]),.rf-finance #rf-balance-postings:not([hidden]){border-top:1px solid var(--rf-line);margin-top:8px;padding-top:8px}

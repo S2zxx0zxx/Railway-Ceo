@@ -1,5 +1,5 @@
 import {JourneyMapOverlay} from './JourneyMapOverlay';
-import {journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,projectMapCoord} from './journey-map-model';
+import {configuredSkippedCalls,journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,projectMapCoord} from './journey-map-model';
 import {licenceFor,licensedReturns} from './licensed-service-options';
 import {isPlayableNetworkRevision} from '../src/rail/guest/playable-network';
 import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
@@ -30,6 +30,7 @@ import {showArchiveStations} from '../src/rail/map/station-archive';
 import {fitBounds,frameIndia,panCamera,zoomAround} from './camera-model.mjs';
 import './gameplay.css';
 import './control-deck.css';
+import './finco-control-theme.css';
 
 type Data=Awaited<ReturnType<GuestSession['store']['management']>>;
 type View=Data['view'];type Template=Management['templates'][number];
@@ -185,6 +186,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const startPicker=()=>{if(!canAct||!row||(!passenger.length&&!freight.length))return;setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(passenger.length?'passenger':'freight');fit(passenger.length?passenger:freight);};
  const switchService=(kind:ServiceKind)=>{if(busy)return;setServiceKind(kind);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');fit(kind==='freight'?freight:passenger);};
  const backToPicker=()=>{if(busy)return;setShowRouteTicket(false);setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');fit(candidates);};
+ const backToSelectedRoute=()=>{if(busy)return;setShowRouteTicket(false);setPrepared(null);setQuoteId('');};
  const cancelPicker=()=>{cancel();if(row)selectTrain(row.trainId);};
  async function executeChecked(cmd:Command,d:Data){const checked=await session.store.checkManagement(cmd,cursor(d.view));if(!checked.ok)throw Error(checked.reason);await session.store.execute(cmd,cursor(d.view));return load();}
  async function assignAndQuote(t:Template,trainId:string,d:Data,planFuture=false){
@@ -404,7 +406,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    <button type="button" disabled={!canAct} onClick={()=>setShowRouteTicket(true)}>REVIEW TICKET</button></div>
  </section>}
  {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} licenceConflict={licenceConflict} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} simulationRate={simulationRate} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
-   availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} onBack={backToPicker} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
+   availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} passThrough={source?configuredSkippedCalls(source.graph,chosen,candidates):[]} onBack={backToSelectedRoute} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
    onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
    series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}
    returnOptions={licensedReturns(m,chosen,serviceKind==='freight'?'freight':'passenger')}

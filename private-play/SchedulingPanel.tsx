@@ -47,6 +47,30 @@ export function scheduleOptions(m:Pick<Management,'licensedRoutes'|'templates'|'
 export function nextScheduledDeparture(series:Series){
  return series.status==='running'&&series.attempts.length<series.count?seriesDeparture(series,series.attempts.length):null;
 }
+type ScheduledDayRow=
+ | {key:string;time:number;kind:'Reserved';trainId:string;trip:Trip}
+ | {key:string;time:number;kind:'Planned check';trainId:string;series:Series};
+
+export function timetableDays(upcoming:readonly Trip[],series:readonly Series[],now:number){
+ const events:ScheduledDayRow[]=[];
+ for(const trip of upcoming){
+  const {receipt}=trip, at=receipt.quote.plannedDepartureSimS;
+  if(!trip.closure&&at!==undefined&&at>now)events.push({key:receipt.tripId,time:at,kind:'Reserved',trainId:receipt.trainId,trip});
+ }
+ for(const row of series){
+  const departure=nextScheduledDeparture(row);
+  if(departure!==null&&departure>now){
+   events.push({key:row.seriesId,time:departure,kind:'Planned check',trainId:row.trainId,series:row});
+  }
+ }
+ const groups=new Map<number,ScheduledDayRow[]>();
+ for(const event of events.sort((a,b)=>a.time-b.time||a.key.localeCompare(b.key))){
+  const day=Math.floor(event.time/86400)+1;
+  const group=groups.get(day)??[];
+  group.push(event);groups.set(day,group);
+ }
+ return [...groups.entries()];
+}
 function comparable(series:Series){
  const {registeredAtSimS:_,...visible}=series;
  return visible;
@@ -84,6 +108,7 @@ function ReservationCard({trip,open}:{trip:Trip;open?:()=>void}){
 export function SchedulingPanel({store,management:m,onClose,onRefresh,runSerialized,localClock,blocked,onOpenTrip}:{
  store:Store;management:Management;onClose:()=>void;onRefresh:()=>Promise<unknown>;runSerialized:RunSerialized;localClock?:ClockReview;blocked:boolean;onOpenTrip?:(tripId:string)=>void;
 }){
+ const [view,setView]=useState<'list'|'day'>('list');
  const [tab,setTab]=useState<Tab>('schedules'),[selection,setSelection]=useState({train:'',out:'',back:''});
  const [intervalHours,setIntervalHours]=useState('12'),[count,setCount]=useState('4'),[startMinutes,setStartMinutes]=useState('120');
  const [review,setReview]=useState<Review|null>(null),[notice,setNotice]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
@@ -100,6 +125,8 @@ export function SchedulingPanel({store,management:m,onClose,onRefresh,runSeriali
  const upcoming=m.trips.filter(t=>!t.closure&&(t.receipt.quote.plannedDepartureSimS??-1)>m.simTimeS)
   .sort((a,b)=>a.receipt.quote.plannedDepartureSimS!-b.receipt.quote.plannedDepartureSimS!);
  const series=[...m.commercialSeries].sort((a,b)=>Number(b.status==='running')-Number(a.status==='running')||b.registeredAtSimS-a.registeredAtSimS);
+ const days=timetableDays(upcoming,series,m.simTimeS);
+ const showDays=view==='day'&&days.length>0;
  function run(action:()=>Promise<void>){
   if(lock.current||blocked)return;
   lock.current=true;setBusy(true);setError('');setNotice('');
@@ -161,6 +188,21 @@ export function SchedulingPanel({store,management:m,onClose,onRefresh,runSeriali
     </div>
     <button type="button" disabled={disabled||!valid} onClick={reviewStart}>Review recurring service</button>
    </section>)}
+   {days.length>0&&<div className="rc-schedule-mode"><OverlayTabs items={[{id:'list',label:'List'},{id:'day',label:'By game day'}] as const} selected={view} onSelect={setView} label="Timetable view" disabled={busy}/></div>}
+   {showDays?<><OverlayBand>Upcoming departures by game day</OverlayBand>
+    <p className="rc-schedule-note">Confirmed reservations and the next planned departure of each repeating service. A planned departure is not booked yet.</p>
+    {days.map(([day,events])=><section className="rc-schedule-card rc-schedule-day" key={day} aria-label={'Departures on day '+day}>
+     <h3>Day {day}</h3><ol>{events.map(event=>{
+      const train=m.rows.find(x=>x.trainId===event.trainId);
+      return <li key={event.kind+':'+event.key}>
+       <div><strong>{train?trainName(train):event.trainId}</strong><small>{scheduleTime(event.time)}</small></div>
+       <span className="rc-schedule-pill" data-reserved={event.kind==='Reserved'}>{event.kind==='Reserved'?'Reserved':'Planned'}</span>
+       {event.kind==='Reserved'&&onOpenTrip&&<button type="button" onClick={()=>onOpenTrip(event.trip.receipt.tripId)}>View departure receipt</button>}
+       {event.kind==='Planned check'&&<small>Check: {scheduleTime(event.time-event.series.leadS)}</small>}
+      </li>;
+     })}</ol>
+    </section>)}
+   </>:<>
    <OverlayBand>Saved timetables</OverlayBand>
    {!series.length&&<p className="rc-schedule-note">No recurring services saved.</p>}
    {series.map(s=>{
@@ -186,6 +228,7 @@ export function SchedulingPanel({store,management:m,onClose,onRefresh,runSeriali
    <OverlayBand>Confirmed advance reservations</OverlayBand>
    {!upcoming.length&&<p className="rc-schedule-note">No train is waiting for a confirmed departure.</p>}
    {upcoming.map(t=><ReservationCard key={t.receipt.tripId} trip={t} open={onOpenTrip?()=>onOpenTrip(t.receipt.tripId):undefined}/>)}
+   </>}
   </>}
  </GameOverlay>;
 }

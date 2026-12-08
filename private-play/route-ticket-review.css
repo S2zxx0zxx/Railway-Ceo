@@ -34,3 +34,33 @@
 @media(prefers-reduced-motion:no-preference){.rc-ticket-review{animation:rc-ticket-appear .18s ease-out both}@keyframes rc-ticket-appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}}
 @media(max-width:350px){.rc-ticket-scroll{padding:6px}.rc-ticket-box{padding:6px}.rc-ticket-box h3{margin:-6px -6px 6px}}
 .rc-ticket-return select{font:inherit;color:inherit;border:1px solid #abbad2;border-radius:5px;padding:7px;background:white;width:100%;min-width:0;min-height:38px}
+
+/* Native Finance palette; figures and route status retain their own semantics. */
+.rc-ticket-review{background:var(--fc-bg,#101012);color:var(--fc-ink,#f4f4f5);border:1px solid var(--fc-line,#2b2b31);border-radius:var(--fc-radius,14px);box-shadow:0 12px 40px #0008}
+.rc-ticket-header,.rc-ticket-footer{background:var(--fc-card,#18181b);border-color:var(--fc-line,#2b2b31)}
+.rc-ticket-header{border-bottom:1px solid var(--fc-line,#2b2b31)}
+.rc-ticket-box{background:var(--fc-card,#18181b);border-color:var(--fc-line,#2b2b31);border-radius:10px;color:inherit;padding:9px}
+.rc-ticket-box h3{margin:0 0 8px;padding:0;background:none;color:inherit;letter-spacing:.04em}
+.rc-ticket-identity input,.rc-ticket-fares input,.rc-ticket-return select{background:var(--fc-raised,#252529);border-color:var(--fc-line,#2b2b31);color:var(--fc-ink,#f4f4f5)}
+.rc-ticket-line-name{font-size:.83rem;color:var(--fc-muted,#aaaab5)}
+.rc-ticket-glance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:5px;margin:8px 0}
+.rc-ticket-glance>div{min-width:0;padding:6px;border:1px solid var(--fc-line,#2b2b31);border-radius:7px;background:var(--fc-raised,#252529)}
+.rc-ticket-glance small,.rc-ticket-glance strong{display:block;overflow-wrap:anywhere}
+.rc-ticket-glance small{font-size:.66rem;color:var(--fc-muted,#aaaab5)}
+.rc-ticket-glance strong{font-size:.86rem;line-height:1.36;font-variant-numeric:tabular-nums}
+.rc-ticket-path li{min-height:32px}
+.rc-ticket-stop-name{flex:1;min-width:0;font-size:.85rem}
+.rc-ticket-stop-dot{background:var(--fc-raised,#252529);color:var(--fc-ink,#f4f4f5)}
+.rc-ticket-status,.rc-ticket-passes small{font-size:.68rem;font-weight:650;padding:2px 5px;border-radius:4px;background:var(--fc-raised,#252529);color:var(--fc-muted,#aaaab5)}
+.rc-ticket-path li[data-call=intermediate] .rc-ticket-status{color:#86d8af}
+.rc-ticket-passes{margin:4px 0 8px;font-size:.79rem;color:var(--fc-muted,#aaaab5)}
+.rc-ticket-passes summary{cursor:pointer}
+.rc-ticket-passes ul{list-style:none;padding:0;margin:3px 0}
+.rc-ticket-passes li{display:flex;justify-content:space-between;align-items:center;gap:7px;padding:5px 2px;border-bottom:1px solid var(--fc-line,#2b2b31);overflow-wrap:anywhere}
+.rc-ticket-passes li>small{flex-shrink:0}
+.rc-ticket-values>div,.rc-ticket-fares{border-color:var(--fc-line,#2b2b31)}
+.rc-ticket-values dt,.rc-ticket-fares label span{color:var(--fc-muted,#aaaab5)}
+.rc-ticket-warning{color:#e8c477}
+.rc-ticket-footer button:disabled,.rc-ticket-secondary:disabled{opacity:.55}
+.rc-ticket-footer button{color:#101914;background:#83d4a8}
+.rc-ticket-footer button.rc-ticket-secondary,.rc-ticket-secondary{color:var(--fc-ink,#f4f4f5);background:var(--fc-raised,#252529)}

@@ -43,13 +43,14 @@ function duration(s:number){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,licenceConflict=false,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor}:{
+export function RouteTicketReview({template,registered,licenceConflict=false,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor,passThrough=[]}:{
   template:Template;registered?:Registered|null;licenceConflict?:boolean;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;returnOptions?:readonly Template[];onRegisterSeries?:(hours:number,count:number,returnId:string)=>void;onCancelSeries?:()=>void;
   industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
   series?:{status:string;count:number;attempts:readonly {tripId:string|null;reason:string|null;rescheduledDepartureSimS?:number}[]};
   suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
+  passThrough?:readonly {id:string;name:string;distanceM:number}[];
 }){
   const configured=new Map(template.claims.flatMap(c=>c.pricing.kind==='passenger'?[[c.pricing.classId,c.pricing.policy] as const]:[]));
   const baseFares=registered?new Map(registered.settings.fares.map(f=>[f.classId,f.policy] as const)):configured;
@@ -84,17 +85,24 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
           <label>Line color<input type="color" value={routeColor} disabled={!editable} onChange={e=>setColor(e.currentTarget.value.toLowerCase())}/></label>
         </div>
         {lineLabel&&<p className="rc-ticket-line-name">{lineLabel}</p>}
+        <div className="rc-ticket-glance" aria-label="Route summary">
+          <div><small>Rail distance</small><strong>{distance(template.route.distanceM)}</strong></div>
+          <div><small>Intermediate stops</small><strong>{count(Math.max(0,template.stations.length-2))}</strong></div>
+          <div><small>Base run (est.)</small><strong>{duration(template.durationS)}</strong></div>
+        </div>
         <ol className="rc-ticket-path" aria-label="Ordered station stops" style={{'--rc-line':routeColor} as CSSProperties}>
           {template.stations.map((s,i)=><li key={s.id+':'+i} data-call={i===0?'origin':i===template.stations.length-1?'destination':'intermediate'}>
-           <span className="rc-ticket-stop-dot" aria-hidden="true">{i+1}</span><span>{s.name}</span>
+           <span className="rc-ticket-stop-dot" aria-hidden="true">{i+1}</span><span className="rc-ticket-stop-name">{s.name}</span><small className="rc-ticket-status">{i===0?'Start':i===template.stations.length-1?'Arrival':'Stop'}</small>
           </li>)}
         </ol>
+        {passThrough.length>0&&<details className="rc-ticket-passes">
+          <summary>Skipped stations ({passThrough.length})</summary>
+          <p>These stations are calls on a configured alternative using the same tracks. This service has no scheduled stop or boarding there.</p>
+          <ul aria-label="Skipped stations">{passThrough.map(s=><li key={s.id+':'+s.distanceM}><span>{s.name}</span><small>{distance(s.distanceM)} · Skip</small></li>)}</ul>
+        </details>}
         {rows([
           ...(servicePattern?[['Service pattern',servicePattern]] as const:[]),
-          ['Track length',distance(template.route.distanceM)],
-          ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
           ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),
-          ['Base route time (estimate)',duration(template.durationS)+(simulationRate?' game time':'')],
           ...(simulationRate?[[`Approx. real time at ${simulationRate}×`,duration(Math.ceil(template.durationS/simulationRate))]] as const:[]),
           ...(template.risks??[]).filter(r=>r.id==='dated-chainage'||r.id==='game-distance').map(r=>['Distance basis',r.reason] as const),
           ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),

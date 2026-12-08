@@ -1,7 +1,8 @@
 import {CreditRiskCard,ShareActivity,lenderWindow,principalReviewReason} from './FinanceVisibility';
 import {FinanceStatements,MoneyRows,Pair,money} from './FinanceStatements';
 import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
-import {useEffect,useRef,useState} from 'react';
+import {useEffect,useMemo,useRef,useState} from 'react';
+import {reconcileCashOutRows,type CashCategory} from './finance-cash-drilldown';
 import {Landmark,Fuel,Building2,Receipt,RefreshCw,ArrowDownLeft,ArrowUpRight,ArrowLeftRight,Users,Wallet,SlidersHorizontal} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
 import {bindRailwayLifecycle,type createOfflineRunner} from '../../rail/offline/lifecycle';
@@ -44,6 +45,8 @@ export function cashBalanceTrace(journal:readonly JournalEntry[],endCashMinor:st
  return [current,...moves.map(change=>(current+=change))];
 }
 function BalanceFlow({journal,cashMinor}:{journal:readonly JournalEntry[];cashMinor:string}){
+ const [open,setOpen]=useState(false);
+ const movements=useMemo(()=>journal.map(entry=>({entry,cash:postedCashMovement(entry)})).filter(x=>x.cash!==0n).slice(-40),[journal]);
  const balances=cashBalanceTrace(journal,cashMinor);
  if(balances.length<2)return <section className="rf-card rf-finco-flow"><h2>Balance flow</h2><p>No posted cash movement yet.</p></section>;
  const first=balances[0],last=balances.at(-1)!,low=balances.reduce((a,b)=>a<b?a:b),high=balances.reduce((a,b)=>a>b?a:b),span=high-low;
@@ -57,11 +60,17 @@ function BalanceFlow({journal,cashMinor}:{journal:readonly JournalEntry[];cashMi
    <path d={path+' L294 94 H6 Z'} fill="#106b5129"/>
    <path d={path} fill="none" stroke="#44c59d" strokeWidth="2.1" vectorEffect="non-scaling-stroke"/>
   </svg><small>In posting order · cash, not profit</small>
+  <button className="rf-finco-drill-button" type="button" aria-expanded={open} aria-controls="rf-balance-postings" onClick={()=>setOpen(!open)}>{open?'Hide cash movements':'View cash movements'}</button>
+  <div id="rf-balance-postings" hidden={!open}>{open&&[...movements].reverse().map(({entry,cash})=><TransactionRow key={entry.eventId} entry={entry} cash={cash}/>)}</div>
  </section>;
 }
 type CashFlow=Finance['accounting']['cashFlow'];
 const categoryColours=['#34d399','#60a5fa','#fbbf73'];
-function CashOutByCategory({rows}:{rows:CashFlow}){
+function CashOutByCategory({rows,journal}:{rows:CashFlow;journal:readonly JournalEntry[]}){
+ const [active,setActive]=useState<CashCategory>();
+ const [limit,setLimit]=useState(12);
+ const breakdown=useMemo(()=>reconcileCashOutRows(journal,rows),[journal,rows]);
+ const detail=active&&breakdown?.[active];
  const segments=rows.map((r,i)=>({name:r.category,minor:BigInt(r.cashOutMinor),colour:categoryColours[i%categoryColours.length]})).filter(x=>x.minor>0n);
  const total=segments.reduce((a,x)=>a+x.minor,0n);
  let offset=0;
@@ -72,10 +81,16 @@ function CashOutByCategory({rows}:{rows:CashFlow}){
     {segments.map(x=>{const length=Number(x.minor*1000000n/total)/10000,start=offset;offset+=length;
      return <circle key={x.name} cx="50" cy="50" r="42" transform="rotate(-90 50 50)" pathLength="100" stroke={x.colour} strokeWidth="9" fill="none" strokeDasharray={length+' '+(100-length)} strokeDashoffset={-start}/>;})}
    </svg></figure><div><small>All posted cash out</small><strong>{money(String(total))}</strong><dl>
-    {segments.map(x=><div key={x.name}><dt><i aria-hidden="true" style={{background:x.colour}}/>{accountName(x.name)}</dt><dd>{money(String(x.minor))}</dd></div>)}
+    {segments.map(x=><div key={x.name}><dt><i aria-hidden="true" style={{background:x.colour}}/>{breakdown?.[x.name].length?<button className="rf-finco-category-action" type="button" aria-expanded={active===x.name} aria-controls="rf-category-postings" onClick={()=>{setActive(active===x.name?undefined:x.name);setLimit(12);}}>{accountName(x.name)}<span aria-hidden="true">›</span></button>:accountName(x.name)}</dt><dd>{money(String(x.minor))}</dd></div>)}
    </dl></div>
   </div>}
   <small>Operating, investing and financing flows. Cash out is not the same as profit or expenses.</small>
+  <div id="rf-category-postings" hidden={!detail}>
+   {detail&&active&&<><h3>{accountName(active)} cash-out entries</h3>
+    <p className="rf-history-caption">Amounts show only this category’s cash out. Open a row for the full journal entry.</p>
+    {detail.slice(-limit).reverse().map(({entry,minor})=><TransactionRow key={entry.eventId} entry={entry} cash={-minor} labelCash={postedCashMovement(entry)}/>)}
+    {detail.length>limit&&<button className="rf-finco-drill-button" type="button" onClick={()=>setLimit(limit+12)}>Show more entries</button>}</>}
+  </div>
  </section>;
 }
 function SectionLinks({items}:{items:readonly (readonly [target:string,label:string])[]}){
@@ -97,12 +112,12 @@ function transactionName(journal:JournalEntry,cash:bigint){
  if(has('energy-inventory')&&cash<0n)return 'Energy purchase';
  return accounts.length===1?accountName(accounts[0]):'Journal entry';
 }
-function TransactionRow({entry,cash}:{entry:JournalEntry;cash:bigint}){
+function TransactionRow({entry,cash,labelCash=cash}:{entry:JournalEntry;cash:bigint;labelCash?:bigint}){
  const Icon=cash>0n?ArrowDownLeft:cash<0n?ArrowUpRight:Receipt;
  return <details className="rf-transaction" data-cash-direction={cash>0n?'in':cash<0n?'out':'none'}>
   <summary>
    <span className="rf-transaction-icon"><Icon size={17} aria-hidden="true"/></span>
-   <span className="rf-transaction-label"><strong>{transactionName(entry,cash)}</strong><small title={'Simulation second '+entry.simTimeS}>{simulationDate(entry.simTimeS)}</small></span>
+   <span className="rf-transaction-label"><strong>{transactionName(entry,labelCash)}</strong><small title={'Simulation second '+entry.simTimeS}>{simulationDate(entry.simTimeS)}</small></span>
    <strong className="rf-transaction-amount">{cash>0n?'+':''}{cash===0n?'Non-cash':money(String(cash))}</strong>
   </summary>
   {entry.eventId==='r29-opening'&&<p className="rf-history-caption">Opening contribution before starter costs. The available balance above is spendable cash.</p>}
@@ -205,7 +220,7 @@ export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revi
  </section>
  {historyFilter==='summary'&&<>
  <BalanceFlow journal={a.journal} cashMinor={l.cashMinor}/>
- <CashOutByCategory rows={a.cashFlow}/>
+ <CashOutByCategory rows={a.cashFlow} journal={a.journal}/>
  <section className="rf-card"><h2>Company activity</h2><div className="rf-discovery" aria-label="Finance shortcuts">
   <div><Pair label="Credit grade">{f.creditRisk.grade}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('bank'))}>Open banking and credit</button></div>
   <div><Pair label="Fictional IPO">{f.ipoEligibility.eligible?'Eligible for a reviewed offer':f.ipoEligibility.reason}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('company'))}>Open IPO, shares and dividends</button></div>

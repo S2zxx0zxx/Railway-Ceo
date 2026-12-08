@@ -16,3 +16,21 @@
 .rc-schedule-attempts{padding-left:20px;margin:5px 0 0}.rc-schedule-attempts li{padding:7px 0}
 .rc-schedule-card details{margin:9px 0;color:#253765}
 .rc-schedule-card summary{font-weight:700}
+
+.rc-schedule-card,.rc-schedule-note{background:var(--fc-card,#18181b);color:var(--fc-ink,#f4f4f5);border-color:var(--fc-line,#2b2b31)}
+.rc-schedule-card{border-radius:10px}
+.rc-schedule-note{color:var(--fc-muted,#aaaab5);font-size:.84rem}
+.rc-schedule-alert{background:#352027;color:#f4aebc}
+.rc-schedule-card label select,.rc-schedule-card label input{background:var(--fc-raised,#252529);color:var(--fc-ink,#f4f4f5);border-color:var(--fc-line,#2b2b31)}
+.rc-schedule-card button{border:1px solid var(--fc-line,#2b2b31);background:var(--fc-raised,#252529);color:var(--fc-ink,#f4f4f5)}
+.rc-schedule-card button:disabled{opacity:.55}
+.rc-schedule-card button:focus-visible,.rc-schedule-card summary:focus-visible{outline-color:#8cdab2}
+.rc-schedule-values>div{border-color:var(--fc-line,#2b2b31)}
+.rc-schedule-values dt,.rc-schedule-card details{color:var(--fc-muted,#aaaab5)}
+.rc-schedule-mode{margin:8px 10px}
+.rc-schedule-day ol{list-style:none;padding:0;margin:0}
+.rc-schedule-day li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:5px 8px;align-items:start;border-top:1px solid var(--fc-line,#2b2b31);padding:8px 0 4px}
+.rc-schedule-day li small{display:block;color:var(--fc-muted,#aaaab5);font-size:.73rem}
+.rc-schedule-day li button,.rc-schedule-day li>small{grid-column:1/-1;justify-self:start;margin:0}
+.rc-schedule-pill{background:var(--fc-raised,#252529);color:#ebc984;border-radius:5px;padding:3px 6px;font-size:.72rem;font-weight:700}
+.rc-schedule-pill[data-reserved=true]{color:#8cdab2}

@@ -1,0 +1,41 @@
+/* Owner's FinCo-Pilot SpaceUI dark palette and motion. Use local fonts; map labels
+   and map geometry stay on the existing gameplay stylesheet. */
+@font-face{font-family:RailOpenRunde;src:url('../src/ui/railway/fonts/open-runde-regular-latin.woff2') format('woff2');font-style:normal;font-weight:400;font-display:swap}
+@font-face{font-family:RailOpenRunde;src:url('../src/ui/railway/fonts/open-runde-semibold-latin.woff2') format('woff2');font-style:normal;font-weight:600;font-display:swap}
+@font-face{font-family:RailOpenRunde;src:url('../src/ui/railway/fonts/open-runde-bold-latin.woff2') format('woff2');font-style:normal;font-weight:700;font-display:swap}
+:root{
+  --fc-bg:#101012;--fc-card:#18181b;--fc-raised:#252529;--fc-line:#2b2b31;
+  --fc-ink:#f4f4f5;--fc-muted:#aaaab5;--fc-input:#393940;--fc-radius:14px;--fc-surface-radius:20px;
+  --fc-body:RailFinanceInter,Inter,system-ui,sans-serif;--fc-heading:RailOpenRunde,var(--fc-body);
+  --fc-ease:cubic-bezier(.22,1,.36,1);--fc-quick:150ms;--fc-panel:350ms;
+}
+dialog.rc-game-overlay{
+  --deck-ink:var(--fc-ink);--deck-muted:var(--fc-muted);--deck-line:var(--fc-line);
+  --deck-panel:var(--fc-card);--deck-recess:var(--fc-bg);--overlay-navy:var(--fc-card);
+  font-family:var(--fc-body);font-variant-numeric:tabular-nums
+}
+.rc-game-overlay[data-deck-variant=finance] .rc-overlay-shell,
+.rc-game-overlay .rc-overlay-shell{
+  border-color:var(--fc-input);border-radius:var(--fc-surface-radius) var(--fc-surface-radius) 14px 14px;
+  corner-shape:superellipse(1.25);animation-timing-function:var(--fc-ease);animation-duration:var(--fc-panel)
+}
+.rc-game-overlay .rc-overlay-title{background:var(--fc-card);border-color:var(--fc-line)}
+.rc-game-overlay .rc-overlay-close{min-width:44px;min-height:44px;border-radius:12px;border-color:var(--fc-input);background:var(--fc-raised)}
+:is(.rc-game-overlay,.rc-game .rc-ticket-review,.rc-game .rc-service-dialog,.rc-game .rc-fleet-drawer) :is(h1,h2,h3){
+  font-family:var(--fc-heading);letter-spacing:-.025em
+}
+.rc-game .rc-ticket-review,.rc-game .rc-service-dialog,.rc-game .rc-fleet-drawer{
+  font-family:var(--fc-body);font-variant-numeric:tabular-nums
+}
+.rc-game-overlay .rc-overlay-tabs{padding:4px;gap:3px;background:var(--fc-bg)}
+.rc-game-overlay .rc-overlay-tabs button{min-height:44px;padding:5px 3px;border:1px solid transparent;border-radius:10px;color:var(--fc-muted);font-family:inherit;font-size:12px;text-transform:none;letter-spacing:0}
+.rc-game-overlay .rc-overlay-tabs button[aria-pressed=true]{background:var(--fc-raised);border-color:var(--fc-input);color:var(--fc-ink)}
+.rc-game-overlay button:focus-visible,.rc-game :is(.rc-ticket-review,.rc-fleet-drawer,.rc-service-dialog) button:focus-visible{
+  outline:2px solid #84dab6;outline-offset:2px
+}
+@media(prefers-reduced-motion:no-preference){
+ :is(.rc-game-overlay,.rc-game .rc-ticket-review,.rc-game .rc-service-dialog,.rc-game .rc-fleet-drawer) button{
+   transition:background-color var(--fc-quick) var(--fc-ease),color var(--fc-quick) var(--fc-ease),transform var(--fc-quick) var(--fc-ease)
+ }
+ :is(.rc-game-overlay,.rc-game .rc-ticket-review,.rc-game .rc-service-dialog,.rc-game .rc-fleet-drawer) button:not(:disabled):active{transform:scale(.97)}
+}

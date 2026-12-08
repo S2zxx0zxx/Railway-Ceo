@@ -71,7 +71,9 @@ try{
  await p.getByRole('button',{name:'Map layers',exact:true}).click();
  const pane=p.getByRole('region',{name:'Map layers',exact:true});
  const toggle=async name=>pane.getByRole('switch',{name,exact:true}).click();
- assert.equal(await pane.getByRole('switch',{name:'Rail tracks'}).count(),0);
+ const railLayer=pane.getByRole('switch',{name:'Rail tracks'});
+ if(await railLayer.count()===1&&await railLayer.getAttribute('aria-checked')==='true')await toggle('Rail tracks');
+ await assertNoTracks();
  await toggle('Cities and towns');
  assert.equal(await p.locator('[data-atlas-label=city]').count(),0);await toggle('Cities and towns');
  assert.equal(await p.locator('[data-atlas-label=city]').count(),wide.labels.length);
@@ -175,7 +177,12 @@ try{
  await p.screenshot({path:resolve(out,'06-tapped-destination.png')});
  await preview.getByRole('button',{name:'REVIEW TICKET',exact:true}).tap();
  await review.waitFor();
+ const cameraBeforeBack=await p.locator('.rc-map-plane > svg').getAttribute('viewBox');
  await review.getByRole('button',{name:'Back from route review'}).tap();
+ await preview.waitFor();
+ assert.equal(await p.locator('.rc-map-plane > svg').getAttribute('viewBox'),cameraBeforeBack,'ticket back retains map camera');
+ assert.equal(await selectedLine.count(),1,'ticket back retains selected route');
+ await preview.getByRole('button',{name:'ALL STATIONS',exact:true}).tap();
  await picker.waitFor();
  assert.equal(await services.count(),0);
  assert.equal(await pins.count(),distances.length);

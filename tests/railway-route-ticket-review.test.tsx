@@ -34,6 +34,14 @@ describe('Route review reads real terms and does not skip confirmation',()=>{
     expect(html).not.toContain('>DEPART<');
     expect(html).not.toContain('Line alignment');
   });
+  it('keeps verified pass-through stations out of the ordered calls',()=>{
+    const html=renderToStaticMarkup(<RouteTicketReview {...makeReview()} passThrough={[{id:'p',name:'Pass point',distanceM:60000}]}/>);
+    expect(html).toContain('Skipped stations (1)');
+    expect(html).toContain('60 km · Skip');
+    expect(html.split('</ol>')[0]).not.toContain('Pass point');
+    expect(html).toContain('data-call="intermediate"');
+    expect(html).toContain('>Stop</small>');
+  });
   it('displays the actual line label when metadata is supplied',()=>{
     const props=makeReview();
     props.template={...props.template,risks:[{id:'batch01-line-label',reason:'Howrah chord line'}]} as unknown as Review['template'];

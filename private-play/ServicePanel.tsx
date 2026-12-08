@@ -5,14 +5,15 @@ import type {GuestSession} from '../src/rail/guest';
 import type {Management} from '../src/rail/map/projection';
 import {ModelArtwork} from '../src/ui/railway/ModelArtwork';
 import './service-panel.css';
+import './finco-energy-service.css';
 
 type Row=Management['rows'][number];
 type Store=GuestSession['store'];
 type FleetCommand={requestId:string;kind:'fleet';input:{commandId:string;trainId:string;action:'service'|'park';yardId:string|null}};
 type RefitCommand={requestId:string;kind:'finance';input:{commandId:string;action:{type:'fit-wear-liner';trainId:string}}};
-type RefitPreview={command:RefitCommand;cursor:{revision:number;tag:string};cost:string;name:string};
+type RefitPreview={command:RefitCommand;cursor:{revision:number;tag:string};cost:string;name:string;wearReductionBps:number};
 type Job=NonNullable<Row['maintenance']['activeJob']>;
-type Preview={command:FleetCommand;cursor:{revision:number;tag:string};job:Job|null;trainName:string;yardName?:string};
+type Preview={command:FleetCommand;cursor:{revision:number;tag:string};job:Job|null;conditionBps:number;trainName:string;yardName?:string};
 const availability={AVAILABLE:'Ready',REPAIR_DUE:'Repair due',SERVICE_DUE:'Scheduled service due',SERVICE:'In servicing',UNCONFIGURED:'No servicing policy',DISPOSED:'Disposed'} as const;
 const due=(row:Row)=>row.maintenance.availability==='REPAIR_DUE'||row.maintenance.availability==='SERVICE_DUE';
 const wearPct=(row:Row)=>(10000-row.condition.conditionBps)/100;
@@ -96,7 +97,7 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
   const q=checked.result as {cashBeforeMinor:string;cashAfterMinor:string};
   const cost=String(BigInt(q.cashBeforeMinor)-BigInt(q.cashAfterMinor));
   if(cost!==row.refit.policy.expenseMinor)throw Error('Wear liner cost does not match the configured offer.');
-  setRefit({command,cursor,cost,name:row.model.name});
+  setRefit({command,cursor,cost,name:row.model.name,wearReductionBps:row.refit.policy.wearReductionBps});
  });}
  function confirmRefit(p:RefitPreview){void run(async()=>{
   const latest=await store.management();
@@ -124,12 +125,22 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
   if(!checked.ok)throw Error(checked.reason);
   const job=(checked.result as {job?:Job|null}).job??null;
   if(step.action==='service'&&!job)throw Error('The simulation did not return a service quote.');
-  setPreview({command,cursor,job,trainName:row.model.name,yardName:step.yardName});
+  setPreview({command,cursor,job,conditionBps:row.condition.conditionBps,trainName:row.model.name,yardName:step.yardName});
  });}
  function confirm(confirmed:Preview){void run(async()=>{
   if(blocked)throw Error(blocked);
   try{
   const latest=await store.management();
+  const currentRow=latest.management.rows.find(row=>row.trainId===confirmed.command.input.trainId);
+  if(!currentRow)throw Error('This train is no longer in the saved fleet.');
+  if(confirmed.job&&currentRow.condition.conditionBps!==confirmed.conditionBps){
+   const cursor={revision:latest.view.revision,tag:latest.view.tag},checked=await store.checkManagement(confirmed.command,cursor);
+   if(!checked.ok)throw Error(checked.reason);
+   const job=(checked.result as {job?:Job|null}).job;
+   if(!job)throw Error('The simulation did not return a service quote.');
+   setPreview({...confirmed,cursor,job,conditionBps:currentRow.condition.conditionBps});
+   setNotice('Condition changed. Review the updated service quote before confirming.');return;
+  }
   const jobTerms=(j:Job|null|undefined)=>j&&[j.job.costMinor,j.job.endS-j.job.startS,j.targetConditionBps,j.repairCostMinor,j.scheduledCostMinor];
   const result=await confirmReviewed(store,confirmed.command,{cursor:confirmed.cursor,result:{job:confirmed.job}},latest.view,
     (a,b)=>JSON.stringify(jobTerms(a.job))===JSON.stringify(jobTerms(b.job)),localClock);
@@ -146,13 +157,13 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
     {!visible.length&&<p className="rc-service-empty">No trains match this service filter.</p>}
     {visible.map(row=>{const step=getServiceAction(management,row),job=row.maintenance.activeJob,available=readyForAction(step);return <article className="rc-service-train" key={row.trainId}>
      <header><ServiceArtwork row={row} identity={management.catalogIdentity}/><div><h3>{row.model.name}</h3><small>{row.trainId.toUpperCase()} · {row.location?.[0]?.name??(row.tripId?'En route':'Location not listed')}</small></div><strong className="rc-service-status" data-availability={row.maintenance.availability}>{availability[row.maintenance.availability]}</strong></header>
-     <dl><div><dt>Recorded trip time</dt><dd>{duration(timeRun.get(row.trainId)??0)}</dd></div><div><dt>Wear</dt><dd>{wearPct(row).toFixed(2)}%</dd></div><div><dt>Cost</dt><dd>{job?money(job.job.costMinor):preview?.command.input.trainId===row.trainId&&preview.job?money(preview.job.job.costMinor):available?(step.action==='park'?'Park first':'Quote required'):'—'}</dd></div></dl>
+     <dl><div><dt>Condition</dt><dd>{(row.condition.conditionBps/100).toFixed(2)}%</dd></div><div><dt>Wear</dt><dd>{wearPct(row).toFixed(2)}%</dd></div><div><dt>Recorded trip time</dt><dd>{duration(timeRun.get(row.trainId)??0)}</dd></div><div><dt>Cost</dt><dd>{job?money(job.job.costMinor):preview?.command.input.trainId===row.trainId&&preview.job?money(preview.job.job.costMinor):available?(step.action==='park'?'Park first':'Quote required'):'—'}</dd></div></dl>
      {job?<p className="rc-service-active"><Clock size={15} aria-hidden="true"/> {job.job.endS>management.simTimeS?duration(job.job.endS-management.simTimeS)+' sim time remaining':'Waiting for simulation completion'}</p>:available?<button type="button" className="rc-service-primary" disabled={busy||!!preview||!!blocked} onClick={()=>quote(row.trainId)}>{step.action==='park'?'REVIEW PARKING':'REVIEW SERVICE QUOTE'}</button>:<p className="rc-service-disabled">{step.reason}</p>}
     </article>;})}
    </>:<>
     {rows.length===0?<p className="rc-service-empty">No train available.</p>:<><label className="rc-service-picker">Select owned train<select disabled={busy} value={selectedRow?.trainId??''} onChange={e=>{setSelected(e.target.value);setRefit(undefined);}}>{rows.map(r=><option value={r.trainId} key={r.trainId}>{r.trainId.toUpperCase()} · {r.model.name}</option>)}</select></label>
     {selectedRow&&<article className="rc-service-train"><header><ServiceArtwork row={selectedRow} identity={management.catalogIdentity} immediate/><div><h3>{selectedRow.model.name}</h3><small><MapPin size={12} aria-hidden="true"/> {selectedRow.location?.[0]?.name??(selectedRow.tripId?'En route':'Location not listed')}</small></div></header>
-    <dl className="rc-service-mod-specs"><div><dt>Speed</dt><dd>{selectedRow.model.model.maxSpeedKmh} km/h</dd></div>{'rangeM' in selectedRow.model.model&&<div><dt>Range</dt><dd>{(selectedRow.model.model.rangeM/1000).toLocaleString('en-IN')} km</dd></div>}<div><dt>Capacity</dt><dd>{selectedRow.model.model.capacitySeats>0?selectedRow.model.model.capacitySeats+' passengers':selectedRow.model.model.cargoCapacityKg+' kg'}</dd></div>{'energyPerKm' in selectedRow.model&&selectedRow.model.energyPerKm.map(rate=><div key={rate.unit}><dt>Consumption ({rate.mode})</dt><dd>{(Number(rate.quantityPerKm)/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} {rate.unit==='Wh'?'kWh':rate.unit==='mL'?'L':'kg'}/km</dd></div>)}</dl>
+    <dl className="rc-service-mod-specs"><div><dt>Condition</dt><dd>{(selectedRow.condition.conditionBps/100).toFixed(2)}%</dd></div><div><dt>Status</dt><dd>{availability[selectedRow.maintenance.availability]}</dd></div><div><dt>Speed</dt><dd>{selectedRow.model.model.maxSpeedKmh} km/h</dd></div>{'rangeM' in selectedRow.model.model&&<div><dt>Range</dt><dd>{(selectedRow.model.model.rangeM/1000).toLocaleString('en-IN')} km</dd></div>}<div><dt>Capacity</dt><dd>{selectedRow.model.model.capacitySeats>0?selectedRow.model.model.capacitySeats+' passengers':selectedRow.model.model.cargoCapacityKg+' kg'}</dd></div>{'energyPerKm' in selectedRow.model&&selectedRow.model.energyPerKm.map(rate=><div key={rate.unit}><dt>Consumption ({rate.mode})</dt><dd>{(Number(rate.quantityPerKm)/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} {rate.unit==='Wh'?'kWh':rate.unit==='mL'?'L':'kg'}/km</dd></div>)}</dl>
     <p className="rc-service-disabled">Saved locomotive specifications. Speed, range, capacity and consumption cannot be modified here.</p>
     {selectedRow.refit?<section aria-label="Wear liner">
      <dl><div><dt>Wear liner</dt><dd>{selectedRow.refit.installed?'Installed':'Not installed'}</dd></div>
@@ -165,10 +176,10 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
   </div>
   {tab==='servicing'&&!preview&&<div className="rc-service-filter"><label>Wear at least <output>{filter.wear}%</output><input type="range" min="0" max="100" value={filter.wear} disabled={busy} onChange={e=>setFilter(old=>({...old,wear:Number(e.target.value)}))}/></label><label><input type="checkbox" checked={filter.dueOnly} disabled={busy} onChange={e=>setFilter(old=>({...old,dueOnly:e.target.checked}))}/> Due or servicing only</label></div>}
   {refit&&<section className="rc-service-confirm" aria-label="Confirm modification">
-   <h3>CONFIRM MODIFICATION · {refit.name}</h3><p>{money(refit.cost)} to install one wear liner. Existing speed, range, gauge and route licences will not change.</p>
+   <h3>CONFIRM MODIFICATION · {refit.name}</h3><dl><div><dt>Exact debit</dt><dd>{money(refit.cost)}</dd></div><div><dt>Wear liner</dt><dd>Not installed → Installed</dd></div><div><dt>Future wear reduction</dt><dd>0% → {refit.wearReductionBps/100}%</dd></div></dl><p>Existing condition, speed, range, gauge and route licences will not change.</p>
    <div className="rc-service-buttons"><button type="button" disabled={busy} onClick={()=>setRefit(undefined)}>CANCEL</button><button type="button" className="rc-service-primary" disabled={busy||!!blocked||!!refitReason} onClick={()=>confirmRefit(refit)}>FIT WEAR LINER</button></div>
   </section>}
-  {preview&&<section className="rc-service-confirm" aria-label={preview.job?'Confirm service quote':'Confirm parking'}><h3>{preview.job?'CONFIRM SERVICE':'CONFIRM PARKING'} · {preview.trainName}</h3>{preview.job?<dl><div><dt>Total cost</dt><dd>{money(preview.job.job.costMinor)}</dd></div><div><dt>Duration (sim)</dt><dd>{duration(preview.job.job.endS-preview.job.job.startS)}</dd></div><div><dt>Target condition</dt><dd>{preview.job.targetConditionBps/100}%</dd></div></dl>:<p>Park at {preview.yardName}. No servicing is started by parking.</p>}<div className="rc-service-buttons"><button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>CANCEL</button><button type="button" className="rc-service-primary" disabled={busy||!!blocked} onClick={()=>confirm(preview)}>{preview.job?'START SERVICING':'PARK TRAIN'}</button></div></section>}
+  {preview&&<section className="rc-service-confirm" aria-label={preview.job?'Confirm service quote':'Confirm parking'}><h3>{preview.job?'CONFIRM SERVICE':'CONFIRM PARKING'} · {preview.trainName}</h3>{preview.job?<dl><div><dt>Total cost</dt><dd>{money(preview.job.job.costMinor)}</dd></div><div><dt>Duration (sim)</dt><dd>{duration(preview.job.job.endS-preview.job.job.startS)}</dd></div><div><dt>Condition before → target</dt><dd>{preview.conditionBps/100}% → {preview.job.targetConditionBps/100}%</dd></div></dl>:<p>Park at {preview.yardName}. No servicing is started by parking.</p>}<div className="rc-service-buttons"><button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>CANCEL</button><button type="button" className="rc-service-primary" disabled={busy||!!blocked} onClick={()=>confirm(preview)}>{preview.job?'START SERVICING':'PARK TRAIN'}</button></div></section>}
  </dialog>;
 }
 

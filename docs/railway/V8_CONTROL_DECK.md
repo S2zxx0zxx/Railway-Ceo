@@ -15,3 +15,11 @@ References read directly from the owner's [FinCo-Pilot frontend](https://github.
 The locally bundled Latin and Latin Extended Inter variable font is the same font family loaded by the FinCo entry point. Font bytes come from the [official Google Fonts Inter v20 distribution](https://fonts.googleapis.com/css2?family=Inter:wght@100..900&display=swap); the [Inter OFL notice](../../src/ui/railway/fonts/Inter-OFL.txt) is included in built packages. No font CDN requests in the game. Panel movement respects Reduce Motion.
 
 Bank coverage and Company valuation are entirely based on saved settlement/finance records. Exchange presents current game holdings and valuation, not invented historic stock prices. Energy charts use actual timestamped market prices and report one observation as one, not a trend. Outflow allocation uses the accounting book's posted operating, investing and financing buckets, not cash estimates or sample data.
+
+## Cross-screen FinCo adoption
+
+- Source reference: the owner's FinCo-Pilot SpaceUI dark palette, Open Runde heading type, Inter body and 150 ms press treatment. Offline font assets use the upstream OFL. Guided controls stay over the map; map labels, movement, save data and finance/dispatch calculations are unchanged.
+- Orders follows Assets and Accounts: compact expandable train cards with original art, real catalog terms and reviewed actions; saved orders expand into receipts. Yard uses owned/configured filtering and real capacity with station and train details.
+- Fuel/Spot exposes unit, exact reviewed quantity/rate/debit and resulting stock. Service/Modify shows current condition and before/after figures only when the game has a corresponding quote or verified stat.
+- Timetable offers day grouping only for saved reservations or known next planned departures, distinguished explicitly. Ticket back returns to the selected route without camera movement. Skipped stops are shown only when they can be identified from matching directed graph paths and configured sibling stops.
+- Finance chart drill-down shows posted journal entries, not estimates; cash-out breakdown links activate only when entry portions tie back to all authoritative category totals.
