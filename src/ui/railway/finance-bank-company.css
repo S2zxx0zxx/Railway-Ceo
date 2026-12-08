@@ -1,0 +1,63 @@
+.rf-finance .rf-finance-profile {
+  --finance-profile-green: #9dd7b6;
+  --finance-profile-red: #e4a3a1;
+  display: grid;
+  gap: .8rem;
+  border-color: #3a3c38;
+  background: linear-gradient(150deg, #202524, #171b1d 67%);
+}
+.rf-finance .rf-finance-profile-head { display: flex; gap: .5rem; align-items: center; color: var(--rf-gold); }
+.rf-finance .rf-finance-profile-head h2 { margin: 0; }
+.rf-finance p.rf-finance-profile-hero { margin: 0; }
+.rf-finance .rf-finance-profile-hero > span { display: block; color: var(--rf-muted); font-size: .75rem; }
+.rf-finance .rf-finance-profile-hero > strong {
+  display: block;
+  color: var(--rf-ink);
+  font-size: clamp(1.35rem, 6vw, 2rem);
+  letter-spacing: -.025em;
+  line-height: 1.25;
+}
+.rf-finance .rf-finance-profile .is-asset { --profile-accent: var(--finance-profile-green); }
+.rf-finance .rf-finance-profile .is-liability { --profile-accent: var(--finance-profile-red); }
+.rf-finance .rf-finance-profile-hero > strong { color: var(--profile-accent, var(--rf-ink)); }
+.rf-finance .rf-finance-comparison { display: grid; gap: .48rem; margin: 0; }
+.rf-finance .rf-finance-comparison-line {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  column-gap: .4rem;
+}
+.rf-finance .rf-finance-comparison-line dt, .rf-finance .rf-finance-profile-facts dt { color: var(--rf-muted); font-size: .76rem; }
+.rf-finance .rf-finance-profile dd {
+  min-width: 0;
+  margin: 0;
+  font-size: .84rem;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+.rf-finance .rf-finance-comparison-line dd { text-align: right; }
+.rf-finance .rf-finance-comparison-track {
+  grid-column: 1 / -1;
+  display: block;
+  block-size: .35rem;
+  margin-top: .2rem;
+  border-radius: 10px;
+  overflow: hidden;
+  background: #393b3b;
+}
+.rf-finance .rf-finance-comparison-track > span {
+  display: block;
+  block-size: 100%;
+  border-radius: inherit;
+  background: var(--profile-accent);
+}
+.rf-finance .rf-finance-profile-facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  padding-top: .6rem;
+  border-top: 1px solid #505251;
+}
+.rf-finance .rf-finance-profile-facts svg { vertical-align: text-bottom; }
+.rf-finance p.rf-finance-profile-note { margin: 0; font-size: .74rem; color: var(--rf-muted); }
