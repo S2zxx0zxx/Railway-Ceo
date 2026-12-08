@@ -16,3 +16,19 @@
 .rf-order-history li{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;padding:9px 4px;border-bottom:1px solid var(--rf-line,#42526a);font-size:.84rem}
 .rf-order-history li small{display:block;margin-top:2px}
 .rf-order-history li strong[data-credit=true]{color:#a0d8a1}
+.rf-order-tools{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);align-items:start;gap:7px;font-size:.8rem}
+.rf-order-tools details,.rf-order-yard{border-bottom:1px solid var(--rf-line,#42526a);padding:8px 3px;font-size:.83rem}
+.rf-order-tools summary,.rf-order-yard summary{font-weight:700;cursor:pointer}
+.rf-order-tools select{min-width:0}
+.rf-order-grid{grid-template-columns:minmax(0,1fr)}
+.rf-order-card{grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);grid-template-rows:auto auto auto auto;grid-template-areas:"title title" "art speed" "art range" "price action";column-gap:8px}
+.rf-order-card h3{grid-area:title}
+.rf-order-art{grid-area:art}
+.rf-order-speed{grid-area:speed;align-self:end}
+.rf-order-range{grid-area:range}
+.rf-order-card strong{grid-area:price;align-self:center;font-variant-numeric:tabular-nums}
+.rf-order-card button{grid-area:action}
+.rf-catalog-screen .rf-hud{grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.rf-catalog-screen .rf-hud > div:first-child{grid-column:auto}
+.rf-catalog-screen .rf-hud > div:first-child strong{font-size:13px}
+.rf-catalog-screen .rf-hud > div{padding:6px}
