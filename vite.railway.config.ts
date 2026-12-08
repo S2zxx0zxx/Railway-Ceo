@@ -212,11 +212,11 @@ function offline(): Plugin {
           }),
         );
       }
-      // The offline Inter WOFF2 files are emitted by Vite from Finance CSS.
+      // Inter is shared by Finance; Open Runde is used only in private play.
       // Distribute the OFL notice alongside them, before cache/seal inventory.
       await mkdir(resolve(out,'licenses'),{recursive:true});
       await copyFile(resolve('src/ui/railway/fonts/Inter-OFL.txt'),resolve(out,'licenses/Inter-OFL.txt'));
-      await copyFile(resolve('src/ui/railway/fonts/Open-Runde-OFL.txt'),resolve(out,'licenses/Open-Runde-OFL.txt'));
+      if (privatePlay) await copyFile(resolve('src/ui/railway/fonts/Open-Runde-OFL.txt'),resolve(out,'licenses/Open-Runde-OFL.txt'));
       const paths = (await walk(out)).sort();
       const hash = createHash('sha256');
       const files: string[] = [];

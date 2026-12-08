@@ -10,8 +10,12 @@ assert.equal(source.resources.length,21);assert.equal(licenses.resources.length,
 assert.deepEqual(source.resources.map(x=>x.id).sort(),licenses.resources.map(x=>x.id).sort());
 for(const x of source.resources){const y=licenses.resources.find(y=>y.id===x.id);if(x.licenseBlob){assert.equal(y.licenseBlob,x.licenseBlob);assert.equal(y.pin,x.pin);}}
 const registered=[];
-for(const row of [...registry,review.previewSource]){const b=await readFile(row.path);assert.equal(blob(b),row.gitBlob);assert.equal(row.releaseClearance,'PENDING_OWNER');registered.push({path:row.path,sha256:sha(b),gitBlob:blob(b),bytes:b.length,releaseClearance:row.releaseClearance});}
-const privateHashes=new Set(registered.map(x=>x.sha256));
+for(const row of [...registry,review.previewSource]){const b=await readFile(row.path);assert.equal(blob(b),row.gitBlob);assert.ok(row.releaseClearance==='PENDING_OWNER'||(row.disposition==='LICENSED_REVIEWED'&&row.releaseClearance==='APPROVED'),'Unexpected asset release decision '+row.path);registered.push({path:row.path,sha256:sha(b),gitBlob:blob(b),bytes:b.length,releaseClearance:row.releaseClearance});}
+const privateHashes=new Set(registered.filter(x=>x.releaseClearance==='PENDING_OWNER').map(x=>x.sha256));
+const interFonts=new Map(registered.filter(x=>x.releaseClearance==='APPROVED'&&/^src\/ui\/railway\/fonts\/inter-latin(?:-ext)?\.woff2$/.test(x.path)).map(x=>[x.sha256,x.path.split('/').pop().replace(/\.woff2$/,'')]));
+assert.equal(interFonts.size,2,'Both reviewed Inter subsets must be tracked');
+const interNotice=await readFile('src/ui/railway/fonts/Inter-OFL.txt');
+const isReviewedInter=(name,hash)=>/^assets\/inter-latin(?:-ext)?-[A-Za-z0-9_-]+\.woff2$/.test(name)&&name.startsWith('assets/'+(interFonts.get(hash)??'__unreviewed')+'-');
 const inventory=Object.entries(lock.packages).filter(([path])=>path).map(([path,p])=>({path,version:p.version,licenseDeclared:p.license??'NOASSERTION',integrity:p.integrity??null,resolved:p.resolved??null,scope:p.dev?'development':'runtime'}));
 async function walk(dir){const all=[];for(const name of (await readdir(dir)).sort()){const p=join(dir,name),s=await lstat(p);assert.ok(!s.isSymbolicLink());if(s.isDirectory())all.push(...await walk(p));else{assert.ok(s.isFile());all.push(p);}}return all;}
 const scope=JSON.parse(await readFile('src/rail/optional/release-scope.json','utf8')),scopeCanonical=JSON.stringify(scope),scopeReview=JSON.parse(await readFile('docs/railway/R48_OPTIONAL_SCOPE.json','utf8'));
@@ -29,9 +33,10 @@ for(const root of ['railway-dist','r47-qa-dist','r50-qa-dist']){
  assert.deepEqual(JSON.parse(await readFile(join(root,'release-scope-evidence.json'),'utf8')),scopeEvidence);
  const build=JSON.parse(await readFile(join(root,'build-id.json'),'utf8'));assert.equal(build.qa,qa);
  for(const [name,bytes] of Object.entries(expected))verifyNoticePayload(bytes,await readFile(join(root,'licenses',name)));
+ assert.deepEqual(await readFile(join(root,'licenses','Inter-OFL.txt')),interNotice);
  for(const path of await walk(root)){
   const name=relative(root,path).split(sep).join('/'),bytes=await readFile(path),hash=sha(bytes);
-  assert.ok(/^(?:index\.html|build-id\.json|release-scope(?:-evidence)?\.json|security-requirements\.json|railway\.webmanifest|railway-sw\.js|assets\/[^/]+\.(?:js|css)|licenses\/(?:RUNTIME_LICENSES\.txt|DEPENDENCY_INVENTORY\.json|idle-game-template\.txt|README\.txt))$/.test(name)||(qa&&/^qa-icon-(192|512)\.png$/.test(name))||artPaths.has(name)||(!qa&&scenarioPaths.has(name)),'Unreviewed bundle payload '+path);
+  assert.ok(/^(?:index\.html|build-id\.json|release-scope(?:-evidence)?\.json|security-requirements\.json|railway\.webmanifest|railway-sw\.js|assets\/[^/]+\.(?:js|css)|licenses\/(?:RUNTIME_LICENSES\.txt|DEPENDENCY_INVENTORY\.json|idle-game-template\.txt|README\.txt))$/.test(name)||(qa&&/^qa-icon-(192|512)\.png$/.test(name))||name==='licenses/Inter-OFL.txt'||isReviewedInter(name,hash)||artPaths.has(name)||(!qa&&scenarioPaths.has(name)),'Unreviewed bundle payload '+path);
   if(artPaths.has(name)||scenarioPaths.has(name))assert.equal(hash,name.split('/').pop().split('.')[0],'Reviewed payload digest mismatch');
   assert.ok(!privateHashes.has(hash),'Pending-rights asset leaked '+path);
   if(/\.(js|html|css)$/.test(name)){

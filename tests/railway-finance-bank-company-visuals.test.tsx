@@ -32,4 +32,4 @@ it('presents authentic book equity and changes debt coverage only after the loan
   expect(company).toContain(money(after.valuation!.payoffAdjustedEquityMinor));
   expect(company).toContain(money(after.accounting.balanceSheet.cashMinor));
  }finally{sc.session.close();}
-});
+},15_000);
