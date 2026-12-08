@@ -261,7 +261,7 @@ try {
         await market.getByRole('button',{name:'REVIEW PURCHASE'}).tap();
         await market.getByText('Exact debit').waitFor();
         const debit=await market.getByText('Exact debit').locator('..').locator('dd').textContent();
-        const estimated=await market.getByText('Estimated total').locator('..').locator('dd').textContent();
+        const estimated=await market.getByText('Total estimate',{exact:true}).locator('..').locator('dd').textContent();
         assert.ok(debit!=='₹0.00');
         assert.equal(debit,estimated);
         await market.getByRole('button',{name:'CONFIRM TRANSACTION',exact:true}).tap();
@@ -531,7 +531,7 @@ try {
   // 3. Operations: Fleet, Yard expand, Catalogue buy 2nd train (with 3D WebP!), Receipts
   await page.getByRole('heading', { name: 'Operations control' }).waitFor();
   await page.getByRole('navigation').getByRole('button', { name: 'Yard', exact: true }).click();
-  await page.getByRole('button', { name: /Expand yard-ndls-main/ }).click();
+  await page.getByRole('button', { name: new RegExp('^Expand yard-'+hub.id.slice(2)+'-main') }).click();
   await page.getByRole('heading', { name: /Confirm Expand/ }).waitFor();
   await page.screenshot({ path: `${outDir}/03b_pre_confirm.png`, fullPage: true });
   await page.getByRole('button', { name: 'Confirm commit', exact: true }).click();

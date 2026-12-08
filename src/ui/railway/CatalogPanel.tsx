@@ -20,7 +20,7 @@ export function RailwayCatalogPanel({models,identity,preview,actions,priceMinor,
  return <div className="rf-orders" aria-label="Validated catalogue">
   <h2>Orders</h2><div className="rf-order-filters" aria-label="Filter orders by traction">{['all','diesel','electric'].map(value=><button key={value} type="button" disabled={busy} aria-pressed={category===value} onClick={()=>{setCategory(value);reset();}}>{value}</button>)}</div>
   <div className="rf-form"><label>Search catalogue<input value={search} disabled={busy} onChange={e=>{setSearch(e.target.value);reset();}}/></label>
-  <label>Stock category<select value={category} disabled={busy} onChange={e=>{setCategory(e.target.value);reset();}}><option value="all">All categories</option>{categories.map(x=><option key={x} value={x}>{x}</option>)}</select></label><label>Sort by price<select value={sort} disabled={busy} onChange={e=>{setSort(e.target.value);reset();}}><option value="catalogue">Catalogue order</option><option value="asc">Low to high</option><option value="desc">High to low</option></select></label></div>
+  <label>Stock category<select value={category} disabled={busy} onChange={e=>{setCategory(e.target.value);reset();}}><option value="all">All categories</option>{categories.map(x=><option key={x} value={x}>{x}</option>)}</select></label><label>Sort by price<select aria-label="Sort by price" value={sort} disabled={busy} onChange={e=>{setSort(e.target.value);reset();}}><option value="catalogue">Catalogue order</option><option value="asc">Low to high</option><option value="desc">High to low</option></select></label></div>
   <p>{filtered.length} matching models · page {p+1} of {maxPage+1}</p>
   {maxPage>0&&<div><button disabled={busy||p===0} onClick={()=>{setPage(p-1);choose('');}}>Previous models</button><button disabled={busy||p===maxPage} onClick={()=>{setPage(p+1);choose('');}}>Next models</button></div>}
   {!entry||!card?<p role="status">No matching validated models.</p>:<>
@@ -28,7 +28,7 @@ export function RailwayCatalogPanel({models,identity,preview,actions,priceMinor,
     <div className="rf-order-art"><ModelArtwork reference={ref} name={x.name}/></div><h3>{x.name}</h3><small>{stockCategory(x)} · {x.model.maxSpeedKmh} km/h</small>
     <small>{'energyPerKm' in x?(x.model.rangeM/1000).toLocaleString('en-IN')+' km · ':''}{x.model.capacitySeats>0?x.model.capacitySeats+' seats':x.model.cargoCapacityKg>0?x.model.cargoCapacityKg/1000+' t cargo':'Locomotive'}</small>
     <strong>₹{(amount/100n).toLocaleString('en-IN')}.{String(amount%100n).padStart(2,'0')}</strong><button type="button" disabled={busy} aria-pressed={key(entry)===key(x)} onClick={()=>{choose(key(x));document.getElementById('rc-order-specifications')?.scrollIntoView({block:'start',behavior:'instant'});}}>Select<span className="rf-order-sr"> {x.name}</span></button></article>;})}</div>
-   <label>Preview model<select value={key(entry)} disabled={busy} onChange={e=>choose(e.target.value)}>{visible.map(x=><option key={key(x)} value={key(x)}>{x.name}</option>)}</select></label>
+   <label>Preview model<select aria-label="Preview model" value={key(entry)} disabled={busy} onChange={e=>choose(e.target.value)}>{visible.map(x=><option key={key(x)} value={key(x)}>{x.name}</option>)}</select></label>
    <section className="rf-sub" id="rc-order-specifications" aria-label="Model specifications">
     <h3>{entry.name}</h3>
     {preview?preview(entry):<ModelArtwork key={card.key} reference={card.reference} name={entry.name}/>}
