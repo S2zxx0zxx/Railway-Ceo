@@ -390,7 +390,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  </section>}
  {picking&&chosen&&!showRouteTicket&&<section className="rc-panel rc-destination-panel rc-selected-route-panel" aria-label="Selected route">
   <h2>{chosen.stations.at(-1)?.name}</h2>
-  <p>{(chosen.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} km{chosen.risks.some(x=>x.id==='game-distance')?' · game-modelled':chosen.risks.some(x=>x.id==='dated-chainage')?' · 2025 chainage':' by rail'}</p>
+  <p>{(chosen.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} km{chosen.risks.some(x=>x.id==='game-distance')?' · game-modelled':chosen.risks.some(x=>x.id==='dated-chainage')?' · published chainage':' by rail'}</p>
   {simulationRate!==undefined&&<p>Base run ≈ {Math.ceil(chosen.durationS/simulationRate)} real sec · {simulationRate}× game clock</p>}
   {previewCalls.length>1&&<details className="rc-map-calls"><summary>Stops on this service</summary><ol>{previewCalls.map((s,i)=><li key={s.id+':'+i}><button type="button" onClick={()=>focusStop(i)}>{i+1}. {s.name}</button></li>)}</ol></details>}
   <div className="rc-panel-actions"><button type="button" className="rc-cancel" onClick={backToPicker}>ALL STATIONS</button>

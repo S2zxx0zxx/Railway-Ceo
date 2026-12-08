@@ -9,7 +9,14 @@ const fail=(s:string):never=>{throw new Error('C24 route: '+s);};
 const same=(a:unknown,b:unknown)=>JSON.stringify(a)===JSON.stringify(b);
 const positive=(v:unknown,p?:string)=>integer(v,p,1);
 const order=(a:string,b:string)=>a<b?-1:a>b?1:0;
-const policy=object({id,companyId:id,graphSha256:sha256,catalogSha256:sha256,compatibilitySha256:sha256,createBaseMinor:minor,editBaseMinor:minor,rateMinorPerKm:minor,quoteTtlS:positive,minDepartureGapS:integer,maxRoutes:(v,p)=>integer(v,p,1,1000),maxHistory:(v,p)=>integer(v,p,1,10000),maxRepeatCount:(v,p)=>integer(v,p,1,1000)});
+const policyFields={id,companyId:id,graphSha256:sha256,catalogSha256:sha256,compatibilitySha256:sha256,createBaseMinor:minor,editBaseMinor:minor,rateMinorPerKm:minor,quoteTtlS:positive,minDepartureGapS:integer,maxRoutes:(v:unknown,p?:string)=>integer(v,p,1,1000),maxHistory:(v:unknown,p?:string)=>integer(v,p,1,10000),maxRepeatCount:(v:unknown,p?:string)=>integer(v,p,1,1000)};
+const standardPolicy=object(policyFields);
+const plannedPolicy=object({...policyFields,routeCompatibility:distinct(list(object({routeId:id,compatibilitySha256:sha256}),1,1000),x=>x.routeId)});
+type Policy=Decoded<typeof standardPolicy>&{routeCompatibility?:Decoded<typeof plannedPolicy>['routeCompatibility']};
+const policy=(value:unknown,path='route policy'):Policy=>
+ Object.hasOwn(record(value,path),'routeCompatibility')?plannedPolicy(value,path):standardPolicy(value,path);
+export const expectedRoutePolicy=(p:ReadonlyTree<Policy>,routeId:string)=>
+ p.routeCompatibility?.find(x=>x.routeId===routeId)?.compatibilitySha256??p.compatibilitySha256;
 const reference=object({catalogId:id,catalogRevision:positive,catalogSha256:sha256,modelId:id,modelRevision:positive});
 const fare=object({baseMinor:minor,rateMinorPerKm:minor,discountBps:basisPoints,capMinor:minor});
 export const routeSettings=object({name:text(80),color:text(7,/^#[0-9a-f]{6}$/),serviceId:id,fares:distinct(list(object({classId:id,policy:fare}),0,128),x=>x.classId),inspection:object({mode:enumeration(['none','configured']),checkedBps:basisPoints,collectedBps:basisPoints})});
@@ -39,7 +46,7 @@ function replay(v:unknown){
   if(e.type==='put'){
    const q=e.quote,d=q.descriptor,old=live.get(d.routeId);
    if(quotes.has(q.quoteId)||q.expectedRouteRevision!==i||q.issuedAtSimS>e.atSimS||e.atSimS>=q.expiresAtSimS||q.expiresAtSimS!==checkedAdd(q.issuedAtSimS,p.quoteTtlS)||q.feeMinor!==routeFee(p,q.operation,d.distanceM))fail('expired, duplicate or invalid route quote');
-   if(d.request.routeId!==d.routeId||d.request.graphSha256!==p.graphSha256||d.request.policySha256!==p.compatibilitySha256||d.catalogReference.catalogSha256!==p.catalogSha256)fail('route identity mismatch');
+   if(d.request.routeId!==d.routeId||d.request.graphSha256!==p.graphSha256||d.request.policySha256!==expectedRoutePolicy(p,d.routeId)||d.catalogReference.catalogSha256!==p.catalogSha256)fail('route identity mismatch');
    if(q.operation==='create'){if(seen.has(d.routeId)||d.version!==1||live.size>=p.maxRoutes)fail('duplicate route or capacity limit');}
    else if(!old||d.version!==old.version+1||[...assigned.values()].includes(d.routeId))fail('edit requires current unassigned route');
    if([...live.values()].some(x=>x.routeId!==d.routeId&&x.settings.serviceId===d.settings.serviceId))fail('duplicate route service ID');

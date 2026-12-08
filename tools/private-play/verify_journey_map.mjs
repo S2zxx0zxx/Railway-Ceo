@@ -5,8 +5,11 @@ import {createServer} from 'node:http';
 import {chromium} from 'playwright';
 
 const [,,input,destination,mode]=process.argv;
-assert.ok(input&&destination,'Usage: verify_journey_map.mjs <private bundle> <evidence directory> [baseline]');
-const baseline=mode==='baseline',dist=resolve(input),out=resolve(destination);
+assert.ok(input&&destination,'Usage: verify_journey_map.mjs <private bundle> <evidence directory> [baseline|chord|compare-v2]');
+const compareV2=mode==='compare-v2',chord=mode==='chord'||compareV2;
+const stationIds=chord?['s-hwh','s-dkae','s-kqu','s-bwn']:['s-hwh','s-kgp','s-tata'];
+const nextStation=chord?/Dankuni/:/Kharagpur/;
+const baseline=mode==='baseline'||compareV2,dist=resolve(input),out=resolve(destination);
 await mkdir(out,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webp':'image/webp','.png':'image/png','.json':'application/json'};
 const server=createServer(async(req,res)=>{
@@ -19,7 +22,7 @@ const server=createServer(async(req,res)=>{
 });
 await new Promise(r=>server.listen(0,'127.0.0.1',r));
 const browser=await chromium.launch({headless:true});
-try{
+replay: try{
  const page=await browser.newPage({viewport:{width:390,height:854},hasTouch:true,isMobile:true,reducedMotion:'no-preference',serviceWorkers:'block'});
  page.setDefaultTimeout(22000);
  const errors=[];page.on('pageerror',e=>errors.push(String(e)));
@@ -64,18 +67,30 @@ try{
   assert.ok((await layers.getAttribute('d')).length>80);
   await shot('01-eligible-track-preview');
  }
- await game.locator('[data-destination-station="s-tata"]').press('Enter');
- await game.locator('[data-route-template="hwh-tata-local--rc-dp-01"]').click();
+ await game.locator(`[data-destination-station="${stationIds.at(-1)}"]`).press('Enter');
+ if(chord){
+  const choices=game.getByRole('region',{name:'Services to selected destination'});
+  if(compareV2){
+   assert.equal(await choices.getByText(/80 km\/h game cap/).count(),0);
+   await shot('01b-before-service-choices');
+   assert.deepEqual(errors,[]);
+   break replay;
+  }
+  assert.equal(await choices.getByText(/80 km\/h game cap/).count(),2);
+  assert.equal(await choices.getByText(/Stops at Dankuni and Kamarkundu/).count(),2);
+  await shot('01b-service-pattern-choices');
+ }
+ await game.locator(chord?'[data-route-template="b01-chord-stops-cap80-hwh-bwn--rc-dp-01"]':'[data-route-template="hwh-tata-local--rc-dp-01"]').click();
  const preview=game.getByRole('region',{name:'Selected route',exact:true});await preview.waitFor();
  await shot('02-selected-route');
  if(!baseline){
   const stops=game.locator('[data-journey-layer=preview] [data-journey-stop]');
-  assert.deepEqual(await stops.evaluateAll(es=>es.map(e=>e.dataset.journeyStop)),['s-hwh','s-kgp','s-tata']);
+  assert.deepEqual(await stops.evaluateAll(es=>es.map(e=>e.dataset.journeyStop)),stationIds);
   assert.equal(await game.locator('[data-eligible-track-preview]').count(),0);
   await preview.getByText('Stops on this service',{exact:true}).click();
   const svg=game.locator('.rc-map-plane > svg');
   const old=await svg.getAttribute('viewBox');
-  await preview.getByRole('button',{name:/Kharagpur/}).click();
+  await preview.getByRole('button',{name:nextStation}).click();
   assert.notEqual(await svg.getAttribute('viewBox'),old);
   await shot('03-focus-intermediate');
   await preview.getByText('Stops on this service',{exact:true}).click();
@@ -83,7 +98,8 @@ try{
  await preview.getByRole('button',{name:'REVIEW TICKET',exact:true}).click();
  const ticket=game.getByRole('region',{name:'Route and ticket review'});await ticket.waitFor();
  const stopList=await ticket.getByRole('list',{name:'Ordered station stops'}).getByRole('listitem').allTextContents();
- assert.equal(stopList.length,3);assert.match(stopList[1],/Kharagpur/);
+ assert.equal(stopList.length,stationIds.length);assert.match(stopList[1],nextStation);
+ if(chord)assert.ok(await ticket.getByText(/80 km\/h game cap/).isVisible());
  await shot('04-itinerary-ticket');
  const prepare=ticket.getByRole('button',{name:/^(PREPARE DEPARTURE|PREVIEW ROUTE LICENCE)$/});
  await prepare.click();
@@ -100,7 +116,7 @@ try{
  let hasLiveSvgTween=false;
  if(!baseline){
   await live.waitFor();
-  assert.equal(await live.locator('[data-stop-state=next]').getAttribute('data-journey-stop'),'s-kgp');
+  assert.equal(await live.locator('[data-stop-state=next]').getAttribute('data-journey-stop'),stationIds[1]);
   assert.equal(await game.locator('[data-selected-route],[data-eligible-track-preview]').count(),0);
   const follow=game.getByRole('button',{name:'Follow selected train',exact:true});
   await follow.click();assert.equal(await follow.getAttribute('aria-pressed'),'true');
@@ -114,6 +130,14 @@ try{
   await follow.click();assert.equal(await follow.getAttribute('aria-pressed'),'false');
  }else assert.equal(await live.count(),0);
  await shot('05-running-train');
+ if(chord){
+  await page.reload();
+  await game.waitFor();
+  await live.waitFor();
+  assert.deepEqual(await live.locator('[data-journey-stop]').evaluateAll(es=>es.map(e=>e.dataset.journeyStop)),stationIds);
+  await shot('06-reopened-active-trip');
+ }
+
  assert.deepEqual(errors,[]);
  console.log(JSON.stringify({baseline,stopList,hasLiveSvgTween,build:JSON.parse(await readFile(resolve(dist,'build-id.json'),'utf8'))}));
 }finally{await browser.close();server.close();}

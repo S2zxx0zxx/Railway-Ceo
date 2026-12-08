@@ -15,7 +15,7 @@ import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1,privatePlayableClock } from './private-runtime-policy';
-import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,isPlayableNetworkRevision,type PlayableNetworkRevision,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
+import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,hasScopedNetworkLicences,isPlayableNetworkRevision,type PlayableNetworkRevision,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { digest, findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
@@ -148,6 +148,9 @@ interface CorridorTemplateSpec {
   exactEdgeIds?:readonly string[];
   distanceKind?:'dated-chainage'|'game-distance';
   lineLabel?:string;
+  distanceNotice?:string;
+  commercialPattern?:string;
+  operatingCapKmh?:number;
 }
 
 const CORRIDOR_SPECS: readonly CorridorTemplateSpec[] = [
@@ -199,7 +202,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const {operationsTiming}=timingPolicy;
   const companyId = 'in-' + choice.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'railway-ceo';
   const { catalog } = await prepareFictionalIndianCatalog();
-  const graphPack = territoryEnabled?buildExpandedIndianCorridorGraphPack():buildIndianCorridorGraphPack();
+  const graphPack = territoryEnabled?buildExpandedIndianCorridorGraphPack(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):buildIndianCorridorGraphPack();
   const graph = new RailGraph(graphPack);
 
   const dieselOp = { mode: 'diesel' as const, gaugeMm: 1676, voltageV: null, frequencyHz: null };
@@ -230,7 +233,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const corridorSpecs:readonly CorridorTemplateSpec[]=[
     ...CORRIDOR_SPECS,
     ...(returnFreight?RETURN_FREIGHT_SPECS:[]),
-    ...(territoryEnabled?buildBatch01Services():[]),
+    ...(territoryEnabled?buildBatch01Services(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):[]),
     ...(segmented?[
       {id:'hwh-tata-local',name:'Howrah–Kharagpur Local + Transfer',color:'#7f996e',modelIds:['rc-dp-01','rc-ep-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{passengerAlightIndex:1}},
       {id:'hwh-tata-parcel',name:'Kharagpur Parcel Pickup',color:'#917f65',modelIds:['rc-fl-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{freightBoardIndex:1}},
@@ -287,16 +290,19 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const profHash = await profileHash(prof);
       const op = entry.model.traction === 'electric' ? acOp : dieselOp;
       const tid = `${spec.id}--${modelId}`;
-      const boundServiceId=spec.exactEdgeIds&&choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION?tid:spec.id;
+      const boundServiceId=spec.exactEdgeIds&&hasScopedNetworkLicences(choice.playableNetworkRevision)?tid:spec.id;
+      const cap=spec.operatingCapKmh;
+      const capSource=cap===undefined?undefined:await digest({policy:PLAYABLE_NETWORK_REVISION,service:spec.id,cap,edges:spec.exactEdgeIds});
+      const servicePolicy=capSource&&spec.exactEdgeIds&&cap!==undefined?{...routingPolicy,edgeSpeedCaps:spec.exactEdgeIds.map(edgeId=>({edgeId,maxSpeedKmh:cap,sourceSha256:capSource}))}:routingPolicy;
       const req = {
         // A commercial licence binds both the path and the engine profile.
         // Keep older company identities intact; only fresh V2 territory plans get model-specific licences.
         routeId: boundServiceId,
         graphSha256: graph.graphSha256,
         trainProfileSha256: profHash,
-        policySha256: routingPolicyHash,
+        policySha256: servicePolicy===routingPolicy?routingPolicyHash:await policyHash(servicePolicy),
         profile: prof,
-        policy: routingPolicy,
+        policy: servicePolicy,
         stopIds: [...spec.stops],
         ...(spec.exactEdgeIds?{exactEdgeIds:[...spec.exactEdgeIds]}:{}),
         objective: 'time' as const,
@@ -405,8 +411,8 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         ...(dynamicPricing?{dynamicPricing}:{}),
         ...(freightLoad?{freightLoad}:{}),
         ...(compartments?{freightCompartments:compartments.policy}:{}),
-        risks: spec.distanceKind?[{id:spec.distanceKind,reason:spec.distanceKind==='dated-chainage'?DATED_CHAINAGE_NOTICE:GAME_DISTANCE_NOTICE},
-          {id:'batch01-line-label',reason:spec.lineLabel!}]:[],
+        risks: spec.distanceKind?[{id:spec.distanceKind,reason:spec.distanceNotice??(spec.distanceKind==='dated-chainage'?DATED_CHAINAGE_NOTICE:GAME_DISTANCE_NOTICE)},
+          {id:'batch01-line-label',reason:spec.lineLabel!},...(spec.commercialPattern?[{id:'service-pattern',reason:spec.commercialPattern}]:[])]:[],
       });
 
       const terminals: Array<{ stopIndex: number; activity: string }> = [{ stopIndex: 0, activity: 'departure' }];
@@ -762,12 +768,17 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   });
 
   const compatPolHash = routingPolicyHash;
+  const routeCompatibility=configTemplates.flatMap(t=>{
+    const req=t.request as {routeId:string;policySha256:string};
+    return req.policySha256!==compatPolHash?[{routeId:req.routeId,compatibilitySha256:req.policySha256}]:[];
+  });
   const routePolicy = {
     id: 'in-route-licence-v1',
     companyId,
     graphSha256: graph.graphSha256,
     catalogSha256: catalog.sha256,
     compatibilitySha256: compatPolHash,
+    ...(routeCompatibility.length?{routeCompatibility}:{}),
     ...routeEconomy.licence,
   };
   let routes = createLicensedRouteBook(routePolicy);
@@ -943,7 +954,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxBulk: 20,
     allowDynamicFares: true,
     ...(choice.fairTimetableRevision===PRIVATE_FAIR_TIMETABLE?{fairTimetable:PRIVATE_FAIR_TIMETABLE}:{}),
-    ...(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION?{scopedRouteAssignments:PRIVATE_SCOPED_ROUTE_ASSIGNMENTS}:{}),
+    ...(hasScopedNetworkLicences(choice.playableNetworkRevision)?{scopedRouteAssignments:PRIVATE_SCOPED_ROUTE_ASSIGNMENTS}:{}),
     // Fictional game throughput, not reported mineral or steel production.
     ...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?{industryPolicy:{schemaVersion:1,periodS:DAY_S,mineWarehouseKg:3_000_000,
       mineOpeningKg:1_100_000,mineKgPerPeriod:550_000,plantInputCapKg:2_400_000,plantOutputCapKg:1_800_000,

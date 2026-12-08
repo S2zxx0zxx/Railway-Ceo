@@ -18,7 +18,8 @@ export function licensedReturns(view:LicenceView,out:Template,kind?:ServiceKind)
 
 export function serviceRouteLabel(t:Template|undefined){
  if(!t)return 'Route not available in this save';
- const line=t.risks.find(r=>r.id==='batch01-line-label')?.reason;
- return [t.stations.map(s=>s.name).join(' → '),line,(t.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})+' km']
+ const line=t.risks?.find(r=>r.id==='batch01-line-label')?.reason;
+ const pattern=t.risks?.find(r=>r.id==='service-pattern')?.reason;
+ return [t.stations.map(s=>s.name).join(' → '),line,pattern,(t.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})+' km']
   .filter(Boolean).join(' · ');
 }

@@ -72,6 +72,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
   const stationLabels=stationBookingLabels(template);
   const inspection=template.inspection;
   const routeColor=registered?.settings.color??color;
+  const servicePattern=template.risks?.find(r=>r.id==='service-pattern')?.reason;
   const lineLabel=template.risks?.find(r=>r.id==='batch01-line-label')?.reason;
   return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
     <header className="rc-ticket-header"><button type="button" disabled={busy} onClick={onBack} aria-label="Back from route review"><ArrowLeft size={21}/></button><h2>{quote?'DEPARTURE REVIEW':'NEW ROUTE'}</h2></header>
@@ -89,6 +90,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
           </li>)}
         </ol>
         {rows([
+          ...(servicePattern?[['Service pattern',servicePattern]] as const:[]),
           ['Track length',distance(template.route.distanceM)],
           ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
           ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),

@@ -76,7 +76,8 @@ export function listedServiceChoices(templates){
   const parts=stationBookingLabels(template),via=template.stations.slice(1,-1).map(x=>x.name).join(' / ');
   const label=template.stations.at(-1).name+' · '+(template.route.distanceM/1000).toLocaleString('en-IN')+' km';
   const line=template.risks?.find(x=>x.id==='batch01-line-label')?.reason;
-  const source=template.risks?.some(x=>x.id==='game-distance')?'Game-modelled':template.risks?.some(x=>x.id==='dated-chainage')?'2025 chainage':'';
-  return {template,label,detail:line?[line,source,...parts].filter(Boolean).join(' · '):parts.join(' · ')||(group.length>1?(via?`Variant ${i+1} via ${via}`:`Variant ${i+1}`):'')};
+  const source=template.risks?.some(x=>x.id==='game-distance')?'Game-modelled':template.risks?.some(x=>x.id==='dated-chainage')?'Published chainage':'';
+  const pattern=template.risks?.find(x=>x.id==='service-pattern')?.reason;
+  return {template,label,detail:line?[line,pattern,source,...parts].filter(Boolean).join(' · '):parts.join(' · ')||(group.length>1?(via?`Variant ${i+1} via ${via}`:`Variant ${i+1}`):'')};
  }));
 }
