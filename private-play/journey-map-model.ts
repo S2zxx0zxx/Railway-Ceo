@@ -80,6 +80,32 @@ export function journeyCalls(graph:RailGraph,stations:readonly {id:string;name:s
   distanceM:offsets[i]??0,kind:i===0?'origin':i===stations.length-1?'destination':'stop',state:!isLive?'planned':i===at?'at':i===next?'next':i<next||next===-1?'passed':'planned'}));
 }
 
+/** Pass-through nodes and scheduled commercial calls are separate. The
+ * next non-call is useful context, but never becomes a boarding or dwell. */
+const namesByGraph=new WeakMap<RailGraph,Map<string,string[]>>();
+export function nextJourneyPass(graph:RailGraph,route:Route,motion:JourneyMotion|null|undefined,calls:readonly JourneyCall[]){
+ if(!motion||motion.status!=='RUNNING')return;
+ const next=calls.find(c=>c.state==='next');
+ if(!next)return;
+ let offset=0;
+ let byNode=namesByGraph.get(graph);
+ if(!byNode){
+  byNode=new Map<string,string[]>();
+  for(const station of graph.snapshot().stations)for(const nodeId of station.nodeIds){
+   const list=byNode.get(nodeId)??[];
+   list.push(station.name);byNode.set(nodeId,list);
+  }
+  namesByGraph.set(graph,byNode);
+ }
+ for(const step of route.steps){
+  offset+=step.distanceM;
+  if(offset>=next.distanceM)break;
+  if(offset<=motion.distanceM)continue;
+  const names=byNode.get(step.to);
+  if(names?.length===1)return {name:names[0],distanceM:offset-motion.distanceM};
+ }
+}
+
 export function previewJourneyCalls(graph:RailGraph,stations:readonly {id:string;name:string}[],edges:readonly string[]):JourneyCall[]{
  if(!edges.length||stations.length<2)return [];
  const first=graph.edge(edges[0]);

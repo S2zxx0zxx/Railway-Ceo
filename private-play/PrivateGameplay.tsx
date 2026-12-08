@@ -1,5 +1,5 @@
 import {JourneyMapOverlay} from './JourneyMapOverlay';
-import {journeyCalls,mapRoutePath,previewJourneyCalls,projectMapCoord} from './journey-map-model';
+import {journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,projectMapCoord} from './journey-map-model';
 import {licenceFor,licensedReturns} from './licensed-service-options';
 import {isPlayableNetworkRevision} from '../src/rail/guest/playable-network';
 import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
@@ -98,6 +98,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  const activeColor=m?.licensedRoutes?.routes.find(r=>r.routeId===activeTemplate?.route.id)?.settings.color??'#973f87';
  const liveCalls=useMemo(()=>source&&activeRoute&&activeTemplate?
   journeyCalls(source.graph,activeTemplate.stations,activeRoute,row?.trip?.motion):[],[source,activeRoute,activeTemplate,row?.trip?.motion]);
+ const nextPass=useMemo(()=>source&&activeRoute?nextJourneyPass(source.graph,activeRoute,row?.trip?.motion,liveCalls):undefined,
+  [source,activeRoute,row?.trip?.motion,liveCalls]);
  const simulationRate=isPlayableNetworkRevision(companyRules?.choice.playableNetworkRevision)?data?.view.clock?.policy.simSecondsPerWallSecond:undefined;
  const trainRangeM=row&&'rangeM' in row.model.model?row.model.model.rangeM:undefined;
  const positions=useMemo(()=>source&&m?m.rows.map(r=>projectMapTrain(source.graph,r)):[],[source,m]);
@@ -166,6 +168,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   const animate=(now:number)=>{const t=Math.min(1,(now-from)/145);setCamera(zoomAround(start,Math.pow(factor,1-Math.pow(1-t,3)),anchor,size));if(t<1)zoomAnimation.current=requestAnimationFrame(animate);};
   zoomAnimation.current=requestAnimationFrame(animate);
  };
+ const locateSelected=()=>{if(!selectedPosition)return;setShowTrains(true);setFollowOnMap(false);closeDrawer();stopZoom();indiaFramed.current=false;
+  const [x,y]=project(selectedPosition.coordinates);setCamera(c=>({x,y,zoom:Math.max(c.zoom,1.25)}));};
  const fitIndia=()=>{setFollowOnMap(false);stopZoom();indiaFramed.current=true;setCamera(frameIndia(size));};
  const fit=(routes:readonly Template[])=>{
   if(!source||!routes.length)return;
@@ -367,7 +371,9 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    onCreateRoute={canAct&&(passenger.length>0||freight.length>0)?startPicker:undefined}
    onPark={canAct&&parkYard&&row&&!row.yardId&&['IDLE','ASSIGNED'].includes(row.state)?()=>changeParking('park'):undefined}
    onUnpark={canAct&&row?.state==='PARKED'&&row.maintenance.availability==='AVAILABLE'?()=>changeParking('unpark'):undefined}
-   onOpenTripReceipt={setReceiptId} catchupPending={data.view.catchupPending} tutorial={tutorial==='create'}/>}
+   nextScheduledStop={liveCalls.find(call=>call.state==='next')?.name}
+   currentScheduledStop={liveCalls.find(call=>call.state==='at')?.name} nextPass={nextPass}
+   onLocate={selectedPosition?locateSelected:undefined} onOpenTripReceipt={setReceiptId} catchupPending={data.view.catchupPending} tutorial={tutorial==='create'}/>}
  {tutorial==='create'&&drawer&&!showTrainDetail&&(passenger.length>0||freight.length>0)&&!picking&&<div className="rc-coach">Click to create new route</div>}
  {drawer&&showTrainDetail&&row&&m&&canAct&&!picking&&m.templates.filter(t=>t.id.startsWith('industry-return-')&&t.origin===row.nodeId&&t.modelId===row.model.model.id&&['IDLE','ASSIGNED'].includes(row.state)).map(t=>
   <div className="rc-game-error rc-industry-return" key={t.id}><button type="button" onClick={()=>{setPicking(true);closeDrawer();choose(t);}}>REVIEW EMPTY RETURN TO {t.stations.at(-1)?.name}</button></div>)}

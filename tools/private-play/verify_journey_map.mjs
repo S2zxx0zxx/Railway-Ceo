@@ -5,10 +5,10 @@ import {createServer} from 'node:http';
 import {chromium} from 'playwright';
 
 const [,,input,destination,mode]=process.argv;
-assert.ok(input&&destination,'Usage: verify_journey_map.mjs <private bundle> <evidence directory> [baseline|chord|compare-v2]');
-const compareV2=mode==='compare-v2',chord=mode==='chord'||compareV2;
-const stationIds=chord?['s-hwh','s-dkae','s-kqu','s-bwn']:['s-hwh','s-kgp','s-tata'];
-const nextStation=chord?/Dankuni/:/Kharagpur/;
+assert.ok(input&&destination,'Usage: verify_journey_map.mjs <private bundle> <evidence directory> [baseline|chord|direct|compare-v2]');
+const direct=mode==='direct',compareV2=mode==='compare-v2',chord=mode==='chord'||direct||compareV2;
+const stationIds=direct?['s-hwh','s-bwn']:chord?['s-hwh','s-dkae','s-kqu','s-bwn']:['s-hwh','s-kgp','s-tata'];
+const nextStation=direct?/Barddhaman/:chord?/Dankuni/:/Kharagpur/;
 const baseline=mode==='baseline'||compareV2,dist=resolve(input),out=resolve(destination);
 await mkdir(out,{recursive:true});
 const types={'.html':'text/html','.js':'text/javascript','.css':'text/css','.webp':'image/webp','.png':'image/png','.json':'application/json'};
@@ -54,6 +54,16 @@ replay: try{
   assert.equal(await terrain.getAttribute('aria-pressed'),'true');
  }
  await page.getByRole('button',{name:'Physical map',exact:true}).click();
+ if(direct){
+  await game.getByRole('button',{name:'YARD',exact:true}).click();
+  const howrah=page.locator('.rf-sub').filter({has:page.getByText(/yard-hwh-main · Howrah/i)});
+  await howrah.getByText('Station route coverage',{exact:true}).click();
+  assert.ok(await howrah.getByText('Configured outbound paths',{exact:true}).isVisible());
+  assert.ok(await howrah.getByText(/configured routes, not unlocked services/i).isVisible());
+  await shot('00b-yard-coverage');
+  await page.getByRole('button',{name:'Back',exact:true}).click();
+  await game.waitFor();
+ }
  assert.equal(await game.locator('[data-journey-stop],[data-eligible-track-preview],[data-destination-station]').count(),0);
  await marker.click();
  await game.getByRole('button',{name:'CREATE NEW ROUTE'}).click();
@@ -80,7 +90,7 @@ replay: try{
   assert.equal(await choices.getByText(/Stops at Dankuni and Kamarkundu/).count(),2);
   await shot('01b-service-pattern-choices');
  }
- await game.locator(chord?'[data-route-template="b01-chord-stops-cap80-hwh-bwn--rc-dp-01"]':'[data-route-template="hwh-tata-local--rc-dp-01"]').click();
+ await game.locator(direct?'[data-route-template="b01-howrah-chord-regional-hwh-bwn--rc-dp-01"]':chord?'[data-route-template="b01-chord-stops-cap80-hwh-bwn--rc-dp-01"]':'[data-route-template="hwh-tata-local--rc-dp-01"]').click();
  const preview=game.getByRole('region',{name:'Selected route',exact:true});await preview.waitFor();
  await shot('02-selected-route');
  if(!baseline){
@@ -99,7 +109,7 @@ replay: try{
  const ticket=game.getByRole('region',{name:'Route and ticket review'});await ticket.waitFor();
  const stopList=await ticket.getByRole('list',{name:'Ordered station stops'}).getByRole('listitem').allTextContents();
  assert.equal(stopList.length,stationIds.length);assert.match(stopList[1],nextStation);
- if(chord)assert.ok(await ticket.getByText(/80 km\/h game cap/).isVisible());
+ if(chord&&!direct)assert.ok(await ticket.getByText(/80 km\/h game cap/).isVisible());
  await shot('04-itinerary-ticket');
  const prepare=ticket.getByRole('button',{name:/^(PREPARE DEPARTURE|PREVIEW ROUTE LICENCE)$/});
  await prepare.click();
@@ -112,6 +122,20 @@ replay: try{
  await summary.getByRole('button',{name:'Close departure summary'}).click();
  const close=game.getByRole('button',{name:'Close train list'});
  if(await close.isVisible())await close.click();
+ if(direct){
+  await game.getByRole('button',{name:'Open train list',exact:true}).click();
+  await game.getByRole('button',{name:/^Open .* train details$/}).first().click();
+  const drawer=game.getByRole('complementary',{name:'Train list'});
+  const next=drawer.getByText('Next scheduled stop',{exact:true});
+  await next.waitFor();
+  assert.match(await next.locator('..').innerText(),/Barddhaman/);
+  assert.ok(await drawer.getByText('Pass-through ahead',{exact:true}).isVisible());
+  await shot('04b-running-details-pass-through');
+  await drawer.getByRole('button',{name:'LOCATE THIS TRAIN',exact:true}).click();
+  await drawer.waitFor({state:'hidden'});
+  assert.ok(await marker.isVisible());
+  await shot('04c-located-train');
+ }
  const live=game.locator('[data-journey-layer=active]');
  let hasLiveSvgTween=false;
  if(!baseline){

@@ -2,7 +2,7 @@ import {describe,it,expect} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {pointAlongEdge} from '../src/rail/map/projection';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
-import {journeyCalls,mapRoutePath,previewJourneyCalls,verifiedTweenPoints,type JourneyMotion} from '../private-play/journey-map-model';
+import {journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,verifiedTweenPoints,type JourneyMotion} from '../private-play/journey-map-model';
 
 describe('map projections from the booked rail itinerary',()=>{
  it('keeps a three-call service on the route and does not draw a shortcut across the junction',async()=>{
@@ -65,5 +65,56 @@ describe('map projections from the booked rail itinerary',()=>{
    expect(motion?.status).toBe('DWELL');
    expect(journeyCalls(graph,local.stations,route,motion).map(c=>[c.id,c.state])).toEqual([['s-hwh','passed'],['s-kgp','at'],['s-tata','next']]);
   }finally{scenario.session.close();}
+ },90000);
+ it('keeps a bypassed station outside the scheduled calls and passes it without a booked dwell',async()=>{
+  const seed=112,sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Direct proof',
+   seed,baseStationId:'s-hwh',difficulty:'easy',starterModelId:'rc-dp-01'});
+  try{
+   const {runtime,opening,starterTrainId}=sc,{graph}=runtime;
+   const a=await runtime.initialize(0,seed,opening),sum=()=>a.snapshot().checksum;
+   const m=await a.inspectManagement();
+   const direct=m.templates.find(t=>t.id==='b01-howrah-chord-regional-hwh-bwn--rc-dp-01')!;
+   const withStops=m.templates.find(t=>t.id==='b01-chord-stops-hwh-bwn--rc-dp-01')!;
+   expect(direct.route.edgeIds).toEqual(withStops.route.edgeIds);
+   expect(direct.route.distanceM).toBe(withStops.route.distanceM);
+   const registry=m.licensedRoutes!,existing=registry.assignments.find(x=>x.trainId===starterTrainId)!;
+   const prior=registry.routes.find(r=>r.routeId===existing.routeId)!;
+   await a.licensedRoute({eventId:'direct-release',type:'unassign',trainId:starterTrainId,routeId:prior.routeId,
+    routeVersion:prior.version,expectedRouteRevision:registry.revision},sum());
+   const current=(await a.inspectManagement()).licensedRoutes!;
+   const created=await a.licensedRoute({eventId:'direct-create',type:'create',templateId:direct.id,name:'Direct proof',color:'#125778',
+    expectedRouteRevision:current.revision},sum());
+   const licence=created.result.registry.routes.find(r=>r.routeId===direct.route.id)!;
+   await a.licensedRoute({eventId:'direct-assign',type:'assign',trainId:starterTrainId,routeId:licence.routeId,routeVersion:licence.version,
+     expectedRouteRevision:created.result.routeRevision},sum());
+   const q=await a.quoteTrip({quoteId:'direct-quote',trainId:starterTrainId,templateId:direct.id},sum());
+   const d=await a.dispatch({commandId:'direct-depart',quoteId:q.quote.quote.id},sum());
+   const route=d.receipt.quote.routeSnapshot;
+   const before=(await a.inspectManagement()).rows[0].trip!;
+   const passAnchor=graph.station('s-dkae').nodeIds[0];
+   const passIndex=route.steps.findIndex(e=>e.to===passAnchor);
+   expect(passIndex).toBeGreaterThan(0);
+   const passM=route.steps.slice(0,passIndex+1).reduce((x,e)=>x+e.distanceM,0);
+   let sawBefore=false,sawAfter=false,lastM=0;
+   for(let t=before.departureSimS+15;t<before.expectedArrivalSimS;t+=15){
+    await a.advance(t,500,sum());
+    const motion=(await a.inspectManagement()).rows[0].trip!.motion;
+    if(!motion)continue;
+    const calls=journeyCalls(graph,direct.stations,route,motion);
+    expect(calls.map(c=>c.id)).toEqual(['s-hwh','s-bwn']);
+    expect(motion.stationId).not.toBe('s-dkae');
+    if(motion.status==='RUNNING'){
+     expect(calls.find(c=>c.state==='next')?.id).toBe('s-bwn');
+     const pass=nextJourneyPass(graph,route,motion,calls);
+     if(pass?.name==='Dankuni Junction'){sawBefore=true;expect(pass.distanceM+motion.distanceM).toBe(passM);}
+     if(motion.distanceM>passM){sawAfter=true;expect(pass?.name).not.toBe('Dankuni Junction');}
+    }
+    expect(motion.distanceM).toBeGreaterThanOrEqual(lastM);lastM=motion.distanceM;
+   }
+   expect(sawBefore).toBe(true);expect(sawAfter).toBe(true);
+   await a.advance(before.expectedArrivalSimS,500,sum());
+   await a.settle({commandId:'direct-close',tripId:d.receipt.tripId},sum());
+   expect((await a.inspectManagement()).rows[0].nodeId).toBe(direct.destination);
+  }finally{sc.session.close();}
  },90000);
 });
