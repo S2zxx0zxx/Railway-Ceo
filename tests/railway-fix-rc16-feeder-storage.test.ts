@@ -1,3 +1,4 @@
+import {openingPassengerReturn} from './railway-opening-route-fixture';
 import {describe,it,expect} from 'vitest';
 import {decodeFeederStorage,feederPolicy,recordFeederSettlement} from '../src/rail/economy/feeder-storage';
 import {inspectAccountingTimeline} from '../src/rail/economy/accounting';
@@ -44,7 +45,7 @@ describe('shared provisional feeder meter',()=>{
    expect((await a.inspectFinance()).gridMeter?.latest).toEqual(row);
    let m=await a.inspectManagement();
    const out=m.templates.find(t=>t.id===templateId)!;
-   const back=m.templates.find(t=>t.origin===out.destination&&t.destination===out.origin&&t.modelId===out.modelId&&t.claims.some(c=>c.pricing.kind==='passenger'))!;
+   const back=openingPassengerReturn(m,out);
    let registry=m.licensedRoutes!;
    const assigned=registry.routes.find(x=>x.routeId===out.route.id)!;
    const backLicence=registry.routes.find(x=>x.routeId===back.route.id)!;

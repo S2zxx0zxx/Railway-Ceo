@@ -1,3 +1,4 @@
+import {openingPassengerReturn} from './railway-opening-route-fixture';
 import {describe,it,expect} from 'vitest';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
@@ -12,8 +13,7 @@ describe('recurring reciprocal licensed departures',()=>{
    let a=await sc.runtime.initialize(0,options.seed,sc.opening);
    const checksum=()=>a.snapshot().checksum,trainId=sc.starterTrainId;
    const m=await a.inspectManagement(),out=m.templates.find(t=>t.id===sc.starterTemplateId)!;
-   const back=m.templates.find(t=>t.origin===out.destination&&t.destination===out.origin&&t.modelId===out.modelId&&t.claims.some(c=>c.pricing.kind==='passenger'));
-   if(!back)throw Error('missing reciprocal starter service');
+   const back=openingPassengerReturn(m,out);
    const firstDepartureSimS=700,intervalS=Math.max(out.durationS,back.durationS)+7200;
    const program={type:'register',seriesId:'paid-return',trainId,outboundTemplateId:out.id,inboundTemplateId:back.id,firstDepartureSimS,intervalS,count:2};
    await a.commercialSeries(program,checksum());
@@ -41,7 +41,7 @@ describe('recurring reciprocal licensed departures',()=>{
    let a=await sc.runtime.initialize(0,options.seed,sc.opening);
    const checksum=()=>a.snapshot().checksum,trainId=sc.starterTrainId,m=await a.inspectManagement();
    const out=m.templates.find(t=>t.id===sc.starterTemplateId)!;
-   const back=m.templates.find(t=>t.origin===out.destination&&t.destination===out.origin&&t.modelId===out.modelId&&t.claims.some(c=>c.pricing.kind==='passenger'))!;
+   const back=openingPassengerReturn(m,out);
    const yard=m.yards.find(y=>y.owned&&y.nodeId===out.origin&&y.capacity>y.occupied)!;
    await a.fleetCommand({commandId:'park-for-miss',action:'park',trainId,yardId:yard.id},checksum());
    const first=700,intervalS=Math.max(out.durationS,back.durationS)+7200;

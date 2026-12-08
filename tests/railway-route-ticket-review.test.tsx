@@ -32,6 +32,13 @@ describe('Route review reads real terms and does not skip confirmation',()=>{
     expect(html).toContain('AUTO SET TEMPLATE FARES');
     expect(html).toContain('PREVIEW ROUTE LICENCE');
     expect(html).not.toContain('>DEPART<');
+    expect(html).not.toContain('Line alignment');
+  });
+  it('displays the actual line label when metadata is supplied',()=>{
+    const props=makeReview();
+    props.template={...props.template,risks:[{id:'batch01-line-label',reason:'Howrah chord line'}]} as unknown as Review['template'];
+    const html=renderToStaticMarkup(<RouteTicketReview {...props}/>);
+    expect(html).toContain('Howrah chord line');
   });
   it('only offers confirm after receiving a real licence fee and locks editable terms',()=>{
     const html=renderToStaticMarkup(<RouteTicketReview {...makeReview()} feeMinor="52100"/>);

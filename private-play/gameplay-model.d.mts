@@ -14,3 +14,5 @@ export function percentStock(stock:Management['inventory'][number]|undefined):nu
 export function tutorialStep(trips:Management['trips']):'create'|'travel'|'done';
 export function stationBookingLabels(template:Template):string[];
 export function listedServiceChoices(templates:readonly Template[]):{template:Template;label:string;detail:string}[];
+
+export function suggestPlayableRoute(templates:readonly Template[],simulationRate:number|undefined):Template|undefined;

@@ -14,13 +14,14 @@ import {prepareFreightCompartments} from '../economy/freight-compartments';
 import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
-import { privateRuntimePolicyV1 } from './private-runtime-policy';
+import { privateRuntimePolicyV1,privatePlayableClock } from './private-runtime-policy';
+import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,hasScopedNetworkLicences,isPlayableNetworkRevision,type PlayableNetworkRevision,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { digest, findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
-import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, PRIVATE_FAIR_TIMETABLE, prepareDispatch } from '../dispatch';
+import { BOOKING_LOAD_WEAR, LOCKED_PAID_REFUNDS, SALE_DATE_VALUATION, PRIVATE_FUTURE_RESERVATION, PRIVATE_FEEDER_STORAGE, PRIVATE_FAIR_TIMETABLE,PRIVATE_SCOPED_ROUTE_ASSIGNMENTS, prepareDispatch } from '../dispatch';
 import { createDemandBook } from '../economy/demand';
-import { createRevenueBook } from '../economy/revenue';
+import { createRevenueBook,calculateFare } from '../economy/revenue';
 import { createEnergyMarket, applyMarketAction, inspectEnergyMarket, prepareMarketProcurement, marketSnapshotHash } from '../economy/market';
 import { createOperatingBook, applyOperatingEvent } from '../economy/operations';
 import { createIncentiveBook } from '../economy/incentives';
@@ -76,6 +77,8 @@ export interface IndianScenarioChoice {
   baseStationId: IndianHubId;
   starterModelId: IndianStarterModelId;
   seed?: number;
+  /** Missing on legacy saves: retain the exact authenticated graph and pacing. */
+  playableNetworkRevision?: PlayableNetworkRevision;
   /** Missing on pre-existing choices; keep their authenticated genesis unchanged. */
   economyStart?: 'starter-v2';
   /** Missing on existing choices to preserve their original dispatch recipe. */
@@ -142,6 +145,12 @@ interface CorridorTemplateSpec {
   altVia?: string;
   segmentPayload?: { passengerAlightIndex?:number; freightBoardIndex?:number };
   sealedCargo?:boolean;
+  exactEdgeIds?:readonly string[];
+  distanceKind?:'dated-chainage'|'game-distance';
+  lineLabel?:string;
+  distanceNotice?:string;
+  commercialPattern?:string;
+  operatingCapKmh?:number;
 }
 
 const CORRIDOR_SPECS: readonly CorridorTemplateSpec[] = [
@@ -186,10 +195,14 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const seed = choice.seed ?? 20261130;
   const isEasy = choice.difficulty === 'easy';
   const crewRestS=choice.crewRestRevision===PRIVATE_CREW_REST_REVISION?(isEasy?900:1800):undefined;
-  const { offlinePolicy, operationsTiming } = privateRuntimePolicyV1(isEasy ? 'easy' : 'realism');
+  const territoryEnabled=isPlayableNetworkRevision(choice.playableNetworkRevision);
+  const difficulty=isEasy?'easy':'realism';
+  const timingPolicy=privateRuntimePolicyV1(difficulty);
+  const offlinePolicy=territoryEnabled?privatePlayableClock(timingPolicy.offlinePolicy,difficulty):timingPolicy.offlinePolicy;
+  const {operationsTiming}=timingPolicy;
   const companyId = 'in-' + choice.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'railway-ceo';
   const { catalog } = await prepareFictionalIndianCatalog();
-  const graphPack = buildIndianCorridorGraphPack();
+  const graphPack = territoryEnabled?buildExpandedIndianCorridorGraphPack(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):buildIndianCorridorGraphPack();
   const graph = new RailGraph(graphPack);
 
   const dieselOp = { mode: 'diesel' as const, gaugeMm: 1676, voltageV: null, frequencyHz: null };
@@ -217,9 +230,10 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const mixedFreight=choice.mixedFreightRevision===PRIVATE_MIXED_FREIGHT_REVISION;
   if(mixedFreight&&(!segmented||choice.wagonLoadingRevision!==PRIVATE_WAGON_LOADING_REVISION||choice.freightCohortRevision!==PRIVATE_FREIGHT_COHORT_REVISION))
     throw Error('Mixed freight requires authenticated station payload, wagon authority and recurring OD stock');
-  const corridorSpecs=[
+  const corridorSpecs:readonly CorridorTemplateSpec[]=[
     ...CORRIDOR_SPECS,
     ...(returnFreight?RETURN_FREIGHT_SPECS:[]),
+    ...(territoryEnabled?buildBatch01Services(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):[]),
     ...(segmented?[
       {id:'hwh-tata-local',name:'Howrah–Kharagpur Local + Transfer',color:'#7f996e',modelIds:['rc-dp-01','rc-ep-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{passengerAlightIndex:1}},
       {id:'hwh-tata-parcel',name:'Kharagpur Parcel Pickup',color:'#917f65',modelIds:['rc-fl-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{freightBoardIndex:1}},
@@ -229,15 +243,17 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const freightLoads=choice.freightLoadRevision===PRIVATE_SHARED_FREIGHT_LOAD_REVISION
     ?await prepareSharedPrivateFreightLoads(corridorSpecs.filter(s=>s.freight||s.sealedCargo).map(s=>({
       id:s.id,origin:s.stops[0],destination:s.stops[s.stops.length-1],
+      ...(s.exactEdgeIds&&s.freight?{gameCargo:'container' as const}:{}),
     })),choice.wagonLoadingRevision===PRIVATE_WAGON_LOADING_REVISION?catalog:undefined)
     :choice.freightLoadRevision===PRIVATE_FREIGHT_LOAD_REVISION?await preparePrivateFreightLoads():undefined;
 
+  const additionalPassengerPoints=territoryEnabled?new Map(graph.snapshot().stations.map(s=>[s.id,s.coordinates] as const)):undefined;
   const ensureBucket = (origin: string, dest: string, kind: 'passenger' | 'freight') => {
     const id = `od-${kind[0]}-${origin.slice(2)}-${dest.slice(2)}`;
     if (!usedBuckets.has(id)) {
       usedBuckets.add(id);
       const gravity=kind==='passenger'&&choice.passengerDemandRevision===PRIVATE_PASSENGER_DEMAND_REVISION;
-      const total=gravity?privateWeeklyPassengerDemand(origin,dest,choice.difficulty):kind==='passenger'?routeEconomy.demand.passengerSeats:routeEconomy.demand.freightKg;
+      const total=gravity?privateWeeklyPassengerDemand(origin,dest,choice.difficulty,additionalPassengerPoints):kind==='passenger'?routeEconomy.demand.passengerSeats:routeEconomy.demand.freightKg;
       if(gravity)weeklyPassengerAnchors.push({bucketId:id,total});
       demandBuckets.push({
         kind,
@@ -249,14 +265,16 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
 
   const passFareStd = privateCampaignPassengerFare(routeEconomy.passengerFare,choice.difficulty,choice.farePolicyRevision);
 
-  const infraNodes = INDIAN_CORRIDOR_STATIONS.map(s => ({ nodeId: s.nodeId, resourceId: 'res-' + s.nodeId }));
+  const extraStations=territoryEnabled?graph.snapshot().stations.filter(s=>!INDIAN_CORRIDOR_STATIONS.some(old=>old.id===s.id)):[];
+  const infraNodes = [...INDIAN_CORRIDOR_STATIONS.map(s=>s.nodeId),...extraStations.map(s=>s.nodeIds[0])].map(nodeId=>({nodeId, resourceId:'res-'+nodeId}));
+  const expandedStationResources=new Set(extraStations.map(s=>'res-'+s.nodeIds[0]));
   const infraEdges = graph.snapshot().edges.map(e => ({ edgeId: e.id, resourceId: 'res-track-' + e.id.replace(/-(fwd|rev)$/, '') }));
   const uniqueRes = new Set<string>();
   const resources: { id: string; capacity: number }[] = [];
   for (const x of [...infraNodes, ...infraEdges]) {
     if (!uniqueRes.has(x.resourceId)) {
       uniqueRes.add(x.resourceId);
-      resources.push({ id: x.resourceId, capacity: x.resourceId.startsWith('res-n-') ? 12 : 4 });
+      resources.push({ id: x.resourceId, capacity: x.resourceId.startsWith('res-track-batch01-')?1:expandedStationResources.has(x.resourceId)?2:x.resourceId.startsWith('res-n-')?12:4 });
     }
   }
 
@@ -271,14 +289,22 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const prof = catalog.profile(ref);
       const profHash = await profileHash(prof);
       const op = entry.model.traction === 'electric' ? acOp : dieselOp;
+      const tid = `${spec.id}--${modelId}`;
+      const boundServiceId=spec.exactEdgeIds&&hasScopedNetworkLicences(choice.playableNetworkRevision)?tid:spec.id;
+      const cap=spec.operatingCapKmh;
+      const capSource=cap===undefined?undefined:await digest({policy:PLAYABLE_NETWORK_REVISION,service:spec.id,cap,edges:spec.exactEdgeIds});
+      const servicePolicy=capSource&&spec.exactEdgeIds&&cap!==undefined?{...routingPolicy,edgeSpeedCaps:spec.exactEdgeIds.map(edgeId=>({edgeId,maxSpeedKmh:cap,sourceSha256:capSource}))}:routingPolicy;
       const req = {
-        routeId: spec.id,
+        // A commercial licence binds both the path and the engine profile.
+        // Keep older company identities intact; only fresh V2 territory plans get model-specific licences.
+        routeId: boundServiceId,
         graphSha256: graph.graphSha256,
         trainProfileSha256: profHash,
-        policySha256: routingPolicyHash,
+        policySha256: servicePolicy===routingPolicy?routingPolicyHash:await policyHash(servicePolicy),
         profile: prof,
-        policy: routingPolicy,
+        policy: servicePolicy,
         stopIds: [...spec.stops],
+        ...(spec.exactEdgeIds?{exactEdgeIds:[...spec.exactEdgeIds]}:{}),
         objective: 'time' as const,
         initialOperating: op,
         maxLabels: 2000,
@@ -287,9 +313,8 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const found = await findRoute(graph, req);
       if (!found.ok) continue;
 
-      const tid = `${spec.id}--${modelId}`;
       const planId = `plan-${tid}`;
-      const serviceId = `svc-${spec.id}`;
+      const serviceId = `svc-${boundServiceId}`;
       const dwellS = spec.stops.length > 2 ? new Array(spec.stops.length - 2).fill(180) : [];
       const freightBoard=spec.segmentPayload?.freightBoardIndex??0;
       const freightLoad=!spec.sealedCargo&&freightLoads&&entry.model.cargoCapacityKg>0?freightLoads(modelId,spec.id,spec.freight===true,spec.stops[freightBoard],spec.stops[spec.stops.length-1]):undefined;
@@ -365,9 +390,14 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       }
 
       const quote=routeEconomy.commercialQuote(found.route.distanceM);
+      // New local fares can legitimately be below the legacy flat refund.
+      // Seal a bounded policy for that route without rewriting prior saves.
+      const legacyRefund=BigInt(isEasy?'2000':'4500');
+      const localFare=spec.exactEdgeIds&&entry.model.capacitySeats>0?BigInt(calculateFare({distanceM:found.route.distanceM,policy:passFareStd})):null;
+      const passengerRefundMinor=String(localFare!==null&&localFare<legacyRefund?localFare:legacyRefund);
       const dynamicPricing=!compartments&&isPrivateFarePolicyRevision(choice.farePolicyRevision)?createPrivateFarePolicy({
         claims,distanceM:found.route.distanceM,referenceTimeS:found.route.expectedDurationS+dwellS.reduce((a,b)=>a+b,0),
-        tripVariableCostMinor:quote.expectedCostMinor,passengerRefundMinor:isEasy?'2000':'4500',difficulty:choice.difficulty,
+        tripVariableCostMinor:quote.expectedCostMinor,passengerRefundMinor,difficulty:choice.difficulty,
       }):undefined;
       configTemplates.push({
         id: tid,
@@ -381,23 +411,24 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
         ...(dynamicPricing?{dynamicPricing}:{}),
         ...(freightLoad?{freightLoad}:{}),
         ...(compartments?{freightCompartments:compartments.policy}:{}),
-        risks: [],
+        risks: spec.distanceKind?[{id:spec.distanceKind,reason:spec.distanceNotice??(spec.distanceKind==='dated-chainage'?DATED_CHAINAGE_NOTICE:GAME_DISTANCE_NOTICE)},
+          {id:'batch01-line-label',reason:spec.lineLabel!},...(spec.commercialPattern?[{id:'service-pattern',reason:spec.commercialPattern}]:[])]:[],
       });
 
       const terminals: Array<{ stopIndex: number; activity: string }> = [{ stopIndex: 0, activity: 'departure' }];
       for (let i = 1; i < spec.stops.length - 1; i++) terminals.push({ stopIndex: i, activity: 'transit' });
       terminals.push({ stopIndex: spec.stops.length - 1, activity: 'arrival' });
-      const refunds = entry.model.capacitySeats > 0 ? [{ classId: 'std', minorPerPaid: isEasy ? '2000' : '4500' }] : [];
+      const refunds = entry.model.capacitySeats > 0 ? [{ classId: 'std', minorPerPaid: passengerRefundMinor }] : [];
       lifeTemplates.push({
         templateId: tid,
         trackClasses: found.steps.map(s => INDIAN_EDGE_TRACK_CLASS.get(s.edgeId) ?? 'main'),
         terminals,
         loadFactorBps: 10000,
-        inspectionMode: !isEasy && entry.model.capacitySeats > 0 ? 'configured' : 'none',
-        checkedBps: !isEasy && entry.model.capacitySeats > 0 ? 4500 : 0,
-        collectedBps: !isEasy && entry.model.capacitySeats > 0 ? 8000 : 0,
+        inspectionMode: !isEasy && entry.model.capacitySeats > 0 && !spec.exactEdgeIds ? 'configured' : 'none',
+        checkedBps: !isEasy && entry.model.capacitySeats > 0 && !spec.exactEdgeIds ? 4500 : 0,
+        collectedBps: !isEasy && entry.model.capacitySeats > 0 && !spec.exactEdgeIds ? 8000 : 0,
         refunds,
-        subsidyProgramId: isEasy && spec.stops[0] === choice.baseStationId && entry.model.capacitySeats > 0 ? 'in-commuter-grant' : null,
+        subsidyProgramId: isEasy && !spec.exactEdgeIds && spec.stops[0] === choice.baseStationId && entry.model.capacitySeats > 0 ? 'in-commuter-grant' : null,
       });
     }
   }
@@ -588,7 +619,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const energy = marketView.energy;
 
   const terminalRates: Array<{ stationId: string; activity: 'departure' | 'arrival' | 'transit' | 'handling'; chargeMinor: string }> = [];
-  for (const st of INDIAN_CORRIDOR_STATIONS) {
+  for (const st of [...INDIAN_CORRIDOR_STATIONS,...extraStations]) {
     terminalRates.push(
       { stationId: st.id, activity: 'departure', chargeMinor: isEasy ? '150000' : '240000' },
       { stationId: st.id, activity: 'arrival', chargeMinor: isEasy ? '220000' : '320000' },
@@ -737,12 +768,17 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   });
 
   const compatPolHash = routingPolicyHash;
+  const routeCompatibility=configTemplates.flatMap(t=>{
+    const req=t.request as {routeId:string;policySha256:string};
+    return req.policySha256!==compatPolHash?[{routeId:req.routeId,compatibilitySha256:req.policySha256}]:[];
+  });
   const routePolicy = {
     id: 'in-route-licence-v1',
     companyId,
     graphSha256: graph.graphSha256,
     catalogSha256: catalog.sha256,
     compatibilitySha256: compatPolHash,
+    ...(routeCompatibility.length?{routeCompatibility}:{}),
     ...routeEconomy.licence,
   };
   let routes = createLicensedRouteBook(routePolicy);
@@ -918,6 +954,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     maxBulk: 20,
     allowDynamicFares: true,
     ...(choice.fairTimetableRevision===PRIVATE_FAIR_TIMETABLE?{fairTimetable:PRIVATE_FAIR_TIMETABLE}:{}),
+    ...(hasScopedNetworkLicences(choice.playableNetworkRevision)?{scopedRouteAssignments:PRIVATE_SCOPED_ROUTE_ASSIGNMENTS}:{}),
     // Fictional game throughput, not reported mineral or steel production.
     ...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?{industryPolicy:{schemaVersion:1,periodS:DAY_S,mineWarehouseKg:3_000_000,
       mineOpeningKg:1_100_000,mineKgPerPeriod:550_000,plantInputCapKg:2_400_000,plantOutputCapKg:1_800_000,

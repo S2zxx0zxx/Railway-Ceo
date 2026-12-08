@@ -462,6 +462,21 @@ export function createRailwayStore(runtime:Runtime,limitsInput:unknown,options:{
     });
     return viewFor(x.body,x.seal,x.controller);
   }
+  async function rollingStockOrders(){
+    const l=await load(await read());
+    const entries=[];
+    for(let i=l.history.length-1;i>=0&&entries.length<100;i--){
+      const row=l.history[i];
+      if(row.kind!=='finance')continue;
+      const result=row.result as {action?:{type:string;trainId?:string;modelId?:string;yardId?:string};atSimS?:number;cashBeforeMinor?:string;cashAfterMinor?:string}|null;
+      const action=result?.action;
+      if(!action?.trainId||(action.type!=='buy-train'&&action.type!=='sell-train')||
+        !Number.isSafeInteger(result?.atSimS)||typeof result?.cashBeforeMinor!=='string'||typeof result?.cashAfterMinor!=='string')continue;
+      entries.push({requestId:row.requestId,type:action.type,trainId:action.trainId,modelId:action.modelId??null,yardId:action.yardId??null,
+        simTimeS:result.atSimS!,cashMovementMinor:String(BigInt(result.cashAfterMinor)-BigInt(result.cashBeforeMinor))});
+    }
+    return {revision:l.view.revision,entries} as const;
+  }
   async function exportLatest(){const l=await load(await read());return structuredClone(l.seal);}
-  return Object.freeze({presence,recoveryCursor,initialize,open,management,financeView,progressionView,checkManagement,execute,reconcileRequest,checkpointJournal,recover,recoverCheckpoint,exportLatest,exportCheckpoint,close:()=>db.close()});
+  return Object.freeze({presence,recoveryCursor,initialize,open,management,financeView,rollingStockOrders,progressionView,checkManagement,execute,reconcileRequest,checkpointJournal,recover,recoverCheckpoint,exportLatest,exportCheckpoint,close:()=>db.close()});
 }

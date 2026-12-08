@@ -30,6 +30,7 @@ export async function validateRouteSnapshot(graph:RailGraph,request:unknown,inpu
   if(await profileHash(q.profile)!==q.trainProfileSha256||s.route.trainProfileSha256!==q.trainProfileSha256)fail('STALE_PROFILE','Profile identity mismatch');
   if(await policyHash(q.policy)!==q.policySha256||s.policySha256!==q.policySha256)fail('STALE_POLICY','Policy identity mismatch');
   if(s.route.id!==q.routeId||!same(s.route.stopIds,q.stopIds)||!same(s.route.edgeIds,s.steps.map(x=>x.edgeId)))fail('INVALID_ROUTE','Route or stop identity mismatch');
+  if(q.exactEdgeIds&&!same(q.exactEdgeIds,s.route.edgeIds))fail('INVALID_ROUTE','Pinned path mismatch');
   const compat=new RailCompatibility(graph,q.profile,q.policy),stops=q.stopIds.map(x=>new Set(graph.station(x).nodeIds));
   const anchors=[s.steps[0].from];if(!stops[0].has(anchors[0]))fail('INVALID_ROUTE','Invalid origin anchor');
   let next=1,distance=0,time=0,previous:Traversal|undefined;

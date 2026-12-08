@@ -10,8 +10,13 @@
 .rc-ticket-identity label,.rc-ticket-fares label{display:grid;min-width:0;gap:3px}
 .rc-ticket-identity input,.rc-ticket-fares input{font:inherit;color:inherit;border:1px solid #abbad2;border-radius:5px;padding:7px;background:white;width:100%;min-height:38px}
 .rc-ticket-identity input[type=color]{width:44px;padding:3px}
-.rc-ticket-path{display:flex;gap:5px;align-items:start;flex-wrap:wrap;list-style:none;padding:6px 0;margin:5px 0;border-top:3px solid var(--rc-line,#a447af)}
-.rc-ticket-path li:not(:last-child)::after{content:' ›';color:#536790}
+.rc-ticket-line-name{font-weight:650;color:#33578a}
+.rc-ticket-path{display:grid;list-style:none;margin:6px 0;padding:0;gap:0}
+.rc-ticket-path li{display:flex;align-items:center;gap:8px;min-height:25px;position:relative;padding:3px 0;overflow-wrap:anywhere}
+.rc-ticket-path li:not(:last-child)::before{content:'';position:absolute;width:2px;background:var(--rc-line,#a447af);top:50%;bottom:-50%;left:8px}
+.rc-ticket-stop-dot{position:relative;z-index:1;display:inline-grid;place-items:center;flex:0 0 18px;width:18px;height:18px;border-radius:50%;border:1.5px solid var(--rc-line,#a447af);color:#243047;background:white;font-size:9px;font-weight:750;font-variant-numeric:tabular-nums}
+.rc-ticket-path li[data-call="origin"] .rc-ticket-stop-dot{border-color:#17785c}
+.rc-ticket-path li[data-call="destination"] .rc-ticket-stop-dot{border-color:#a13e51}
 .rc-ticket-values{margin:4px 0;display:grid}
 .rc-ticket-values>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;border-bottom:1px solid #e7edf6;padding:5px 1px}
 .rc-ticket-values dt,.rc-ticket-values dd{overflow-wrap:anywhere}
@@ -28,3 +33,4 @@
 .rc-ticket-loading{font-size:.8rem}
 @media(prefers-reduced-motion:no-preference){.rc-ticket-review{animation:rc-ticket-appear .18s ease-out both}@keyframes rc-ticket-appear{from{opacity:0;transform:translateY(7px)}to{opacity:1;transform:none}}}
 @media(max-width:350px){.rc-ticket-scroll{padding:6px}.rc-ticket-box{padding:6px}.rc-ticket-box h3{margin:-6px -6px 6px}}
+.rc-ticket-return select{font:inherit;color:inherit;border:1px solid #abbad2;border-radius:5px;padding:7px;background:white;width:100%;min-width:0;min-height:38px}

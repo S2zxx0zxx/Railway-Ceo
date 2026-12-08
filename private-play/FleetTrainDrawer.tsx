@@ -46,23 +46,6 @@ function arrival(row:Row,trip:Trip|undefined,simTimeS:number){
  return null;
 }
 
-function nextStop(row:Row,trip:Trip|undefined,template:Management['templates'][number]|undefined){
- const motion=row.trip?.motion;
- if(!motion||!trip||!template||motion.tripId!==trip.receipt.tripId)return;
- if(motion.stationId){
-  const index=template.stations.findIndex(stop=>stop.id===motion.stationId);
-  return index<0?undefined:template.stations[index+1]?.name;
- }
- const route=trip.receipt.quote.routeSnapshot;
- if(!motion.edgeId)return;
- const edge=route.steps.findIndex(step=>step.edgeId===motion.edgeId);
- if(edge<0||route.steps.slice(edge+1).some(step=>step.edgeId===motion.edgeId))return;
- for(const step of route.steps.slice(edge)){
-  const index=route.stopAnchors.indexOf(step.to);
-  if(index>0)return template.stations[index]?.name;
- }
-}
-
 /** Only recorded departures determine a line alias; filtering, sales and tab changes cannot renumber aliases. */
 function buildHistory(trips:Management['trips']){
  const latest=new Map<string,Trip>();
@@ -78,12 +61,13 @@ function buildHistory(trips:Management['trips']){
  return {latest,aliases,byId};
 }
 
-export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false,onOpenTripReceipt,catchupPending}: {
+export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false,onOpenTripReceipt,catchupPending,nextScheduledStop,currentScheduledStop,nextPass,onLocate}: {
  management:Management; bucket:TrainBucket; selectedId:string; detail:boolean; busy:boolean;
  bucketFor:(row:Row)=>TrainBucket; onBucket:(bucket:TrainBucket)=>void; onSelect:(trainId:string)=>void; onBack:()=>void; onClose:()=>void;
  onCreateRoute?:()=>void; onPark?:()=>void; onUnpark?:()=>void; tutorial?:boolean;
  onReviewSelected?:(trainId:string)=>void; canReviewSelected?:(row:Row)=>boolean;
  onOpenTripReceipt?:(tripId:string)=>void; catchupPending?:boolean;
+ nextScheduledStop?:string;currentScheduledStop?:string;nextPass?:{name:string;distanceM:number};onLocate?:()=>void;
 }) {
  const [serviceOnly,setServiceOnly]=useState(false);
  const [checked,setChecked]=useState<ReadonlySet<string>>(()=>new Set());
@@ -125,7 +109,7 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
  const assignedTemplate=route&&current?management.templates.find(item=>item.route.id===route.routeId&&item.modelId===current.model.model.id):undefined;
  const template=current?.trip ? latestTemplate??assignedTemplate : assignedTemplate??latestTemplate;
  const remainingDemand=template?management.passengerDemand?.[template.id]:undefined;
- const next=current?nextStop(current,currentTrip,template):undefined;
+
  const fare=route?.settings.fares.length===1?route.settings.fares[0]:undefined;
  const status=(row:Row)=>row.condition.conditionBps===0&&bucketFor(row)==='yarded'?'Needs repair':bucketFor(row)==='station'?'At station':statuses[row.state]??row.state.replaceAll('_',' ').toLowerCase();
  const rowColor=(row:Row)=>{
@@ -153,9 +137,12 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
           <span>{rate.unit==='Wh'?'Electricity':rate.unit==='mL'?'Diesel':rate.mode}</span><strong>{decimal.format(Number(rate.quantityPerKm)/1000)} {rate.unit==='Wh'?'kWh':rate.unit==='mL'?'L':'kg'}/km</strong>
          </div>)}
          {!detail&&<button className="rc-detail" type="button" onClick={()=>onSelect(current.trainId)}>ALL DETAILS</button>}
+         {detail&&onLocate&&<button className="rc-fleet-secondary rc-fleet-receipt" type="button" onClick={onLocate} disabled={busy}><MapPin size={15} aria-hidden="true"/> LOCATE THIS TRAIN</button>}
          {detail&&<dl className="rc-fleet-facts">
            <div><dt>Status</dt><dd>{status(current)}</dd></div>
-           {next&&<div><dt>Next station</dt><dd>{next}</dd></div>}
+           {currentScheduledStop&&<div><dt>Stopped at</dt><dd>{currentScheduledStop}</dd></div>}
+           {nextScheduledStop&&<div><dt>Next scheduled stop</dt><dd>{nextScheduledStop}</dd></div>}
+           {nextPass&&<div><dt>Pass-through ahead</dt><dd>{nextPass.name} · {kilometres(nextPass.distanceM)}</dd></div>}
            {arrival(current,currentTrip,management.simTimeS)&&<div><dt>{current.state==='RESERVED'?'Departure (sim)':'Arrival (sim)'}</dt><dd>{arrival(current,currentTrip,management.simTimeS)}</dd></div>}
            {current.maintenance?.activeJob&&<div><dt>Maintenance time left (sim)</dt><dd>{current.maintenance.activeJob.job.endS>management.simTimeS?time(current.maintenance.activeJob.job.endS-management.simTimeS):'Completion due'}</dd></div>}
            {template&&<><div><dt>Route</dt><dd>{template.stations[0]?.name} → {template.stations.at(-1)?.name}</dd></div><div><dt>Track length</dt><dd>{kilometres(template.route.distanceM)}</dd></div><div><dt>Stops en route</dt><dd>{Math.max(0,template.stations.length-2)}</dd></div></>}

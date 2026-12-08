@@ -28,6 +28,12 @@ export function serviceDestinations(row,templates,kind){
  .sort((a,b)=>a.route.distanceM-b.route.distanceM||a.id.localeCompare(b.id));
 }
 export const passengerDestinations=(row,templates)=>serviceDestinations(row,templates,'passenger');
+// The default suggestion should be a journey the player can actually watch.
+ // This ranks approved plans; it never changes their time, availability or distance.
+export function suggestPlayableRoute(templates,simulationRate){
+ if(!Number.isFinite(simulationRate)||simulationRate<=0)return templates[0];
+ return templates.find(x=>x.durationS>=simulationRate*9)??templates.at(-1);
+}
 export function destinationChoices(templates){
  const choices=new Map();
  for(const t of templates){
@@ -69,6 +75,9 @@ export function listedServiceChoices(templates){
  return [...byDestination.values()].flatMap(group=>group.map((template,i)=>{
   const parts=stationBookingLabels(template),via=template.stations.slice(1,-1).map(x=>x.name).join(' / ');
   const label=template.stations.at(-1).name+' · '+(template.route.distanceM/1000).toLocaleString('en-IN')+' km';
-  return {template,label,detail:parts.join(' · ')||(group.length>1?(via?`Variant ${i+1} via ${via}`:`Variant ${i+1}`):'')};
+  const line=template.risks?.find(x=>x.id==='batch01-line-label')?.reason;
+  const source=template.risks?.some(x=>x.id==='game-distance')?'Game-modelled':template.risks?.some(x=>x.id==='dated-chainage')?'Published chainage':'';
+  const pattern=template.risks?.find(x=>x.id==='service-pattern')?.reason;
+  return {template,label,detail:line?[line,pattern,source,...parts].filter(Boolean).join(' · '):parts.join(' · ')||(group.length>1?(via?`Variant ${i+1} via ${via}`:`Variant ${i+1}`):'')};
  }));
 }

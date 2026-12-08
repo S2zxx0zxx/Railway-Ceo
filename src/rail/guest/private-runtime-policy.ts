@@ -69,3 +69,8 @@ export function privateRuntimePolicyV1(difficulty:PrivateRuntimeDifficulty){
  });
  return Object.freeze({offlinePolicy,operationsTiming});
 }
+
+/** One clock drives movement, payroll, settlement and replay. V1 saves retain their rate. */
+export function privatePlayableClock(base:Readonly<OfflinePolicy>,difficulty:PrivateRuntimeDifficulty):Readonly<OfflinePolicy> {
+ return Object.freeze({...base,simSecondsPerWallSecond:difficulty==='easy'?60:36});
+}

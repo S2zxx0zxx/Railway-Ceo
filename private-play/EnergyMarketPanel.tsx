@@ -213,16 +213,16 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',inventory,revi
              <span>{unit==='mL'?<Fuel/>:<Zap/>}</span>
             </div>
             <dl><Pair label="Remaining capacity"><AmountLabel value={BigInt(stock.capacity)-held} unit={unit}/></Pair><Pair label="Current holding"><AmountLabel value={held} unit={unit}/></Pair>
-             {pendingDraw>0n&&<Pair label="Used on active trips"><AmountLabel value={pendingDraw} unit={unit}/></Pair>}</dl>
+             <Pair label="Reserved inventory"><AmountLabel value={BigInt(stock.reserved)} unit={unit}/></Pair></dl>
           </div>
         </section>
         <section className="rc-energy-card" aria-label="Energy purchase">
           <OverlayBand>PURCHASE</OverlayBand>
           <div className="rc-energy-picker"><span>0</span><label className="rc-energy-quantity"><span><input aria-label={'Purchase quantity in '+unitLabel(unit)} inputMode="decimal" value={qty} maxLength={31} disabled={busy} onChange={e=>{setQty(e.target.value);setPreview(undefined);}}/> {unitLabel(unit)}</span></label><button className="rc-energy-soft" disabled={busy||blocked||limit===0n} onClick={maxFill} aria-label="Set maximum purchasable quantity">MAX</button></div>
           <label className="rc-energy-range" style={{'--energy-selection':fill.fraction/100} as CSSProperties}><span className="rc-energy-range-fill" aria-hidden="true"/><span className="rc-energy-range-label" aria-hidden="true">← DRAG TO SET AMOUNT →</span><input type="range" aria-label="Drag to set purchase amount" aria-valuetext={amount(fill.selection,unit)} min={0} max={fill.max} value={fill.value} disabled={busy||limit===0n} onChange={e=>{setQty(rawText(limit*BigInt(e.target.value)/BigInt(fill.max)));setPreview(undefined);}}/></label>
-          <p className="rc-energy-chart-caption">Can buy now: {amount(limit,unit)}</p>
+          {free===0n?<p className="rc-energy-chart-caption" role="status">{pendingDraw>0n?'No refill space until active use is posted.':'Storage is full.'}</p>:limit===0n?<p className="rc-energy-chart-caption" role="status">{deliveryAvailable===0n?'No supply in this market period.':'No purchasable amount within available cash.'}</p>:<p className="rc-energy-chart-caption">Can buy now: {amount(limit,unit)}</p>}
           {picked===null?<p className="rc-energy-error">Enter up to three decimal places.</p>:picked>free?<p className="rc-energy-error">Purchase exceeds free capacity.</p>:deliveryAvailable!==undefined&&picked>deliveryAvailable?<p className="rc-energy-error">Purchase exceeds regional supply this market period.</p>:picked>limit?<p className="rc-energy-error">Purchase exceeds your available balance.</p>:null}
-          <dl className="rc-energy-split"><Pair label={unit==='mL'?'Current fuel price':'Current spot price'}>{money(quoteEnergyEstimate(1000n,price))} / {unitLabel(unit)}</Pair><Pair label="Estimated total">{estimate===null?'—':money(estimate)}</Pair></dl>
+          <dl className="rc-energy-split"><Pair label={unit==='mL'?'Current fuel price':'Current spot price'}>{money(quoteEnergyEstimate(1000n,price))} / {unitLabel(unit)}</Pair><Pair label="Total estimate">{estimate===null?'—':money(estimate)}</Pair></dl>
           {prepaid&&discount>0&&<p className="rc-energy-chart-caption">Includes {discount/100}% prepaid discount.</p>}
           {pendingDraw>0n&&<p className="rc-energy-chart-caption">Trip usage frees purchase capacity when the trip settles.</p>}
           <button className="rc-energy-buy" type="button" disabled={busy||!canBuy} onClick={()=>{if(canBuy&&picked!==null)check(energyPurchaseAction(unit,picked,prepaid,f.simTimeS,prepaidDuration),'Purchase '+amount(picked,unit));}}>REVIEW PURCHASE</button>

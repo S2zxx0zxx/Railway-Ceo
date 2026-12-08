@@ -1,3 +1,4 @@
+import {openingPassengerReturn} from './railway-opening-route-fixture';
 import {describe,it,expect} from 'vitest';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
@@ -21,9 +22,9 @@ describe('deterministic same-second commercial fairness',()=>{
    const sum=()=>a.snapshot().checksum, firstTrain=s.starterTrainId,secondTrain='timetable-peer';
    await a.finance({commandId:'buy-peer',action:{type:'buy-train',trainId:secondTrain,modelId:'rc-dp-01',yardId:'yard-csmt-main'}},sum());
    await a.fleetCommand({commandId:'peer-unpark',action:'unpark',trainId:secondTrain,yardId:null},sum());
-   const t=(await a.inspectManagement()).templates;
+   const m=await a.inspectManagement(),t=m.templates;
    const out=t.find(x=>x.id===s.starterTemplateId)!;
-   const back=t.find(x=>x.modelId===out.modelId&&x.origin===out.destination&&x.destination===out.origin&&!x.relocationYardId)!;
+   const back=openingPassengerReturn(m,out);
    const program={type:'register',outboundTemplateId:out.id,inboundTemplateId:back.id,firstDepartureSimS:700,intervalS:out.durationS+7200,count:2};
    await a.commercialSeries({...program,seriesId:'z',trainId:firstTrain},sum());
    await a.commercialSeries({...program,seriesId:'a',trainId:secondTrain},sum());

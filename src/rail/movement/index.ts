@@ -487,14 +487,15 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   function rememberBook(b:MovementBook,fleet:boolean,v:VerifiedMovement):MovementBook{
     const frozen=trustAndFreeze(b);verifiedBooks.set(frozen,v);return frozen;
   }
-  const decodeInternal=(input:unknown,path='movement book',fleet=false):MovementBook=>{
+  type ExtraTrain=Readonly<{trainId:string;catalogReference:unknown;nodeId:string}>;
+  const decodeInternal=(input:unknown,path='movement book',fleet=false,extra?:ReadonlyMap<string,{modelId:string;nodeId:string}>):MovementBook=>{
     if(isTrustedFrozen(input)){const cached=verifiedBooks.get(input);if(cached&&cached.fleet===fleet)return input as MovementBook;}
     const b=bookDecoder(input,path);
     if(b.trips.length>limits.maxTrips)fail('movement history capacity exceeded');
     const byTrainMap=new Map<string,true>();
     for(const t of b.trips){if(byTrainMap.has(t.trainId))fail('train already reserved or awaiting settlement');byTrainMap.set(t.trainId,true);}
     for(const t of b.trips){
-      const p=getPlan(t.planId),train=getTrain(t.trainId);
+      const p=getPlan(t.planId),train=extra?.get(t.trainId)??getTrain(t.trainId);
       if(train.modelId!==p.modelId||(!fleet&&train.nodeId!==p.origin)||t.phaseIndex>p.phases.length||t.lanes.length!==p.phases.length)fail('invalid trip identity, origin or phase');
       add(t.departureSimS,p.durationS);
       for(let i=0;i<t.lanes.length;i++)if(t.lanes[i]>=capacities.get(p.phases[i].resourceId)!)fail('invalid resource lane');
@@ -509,6 +510,19 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
   };
   const decodeBook:Decoder<MovementBook>=(v,p)=>decodeInternal(v,p);
   const decodeFleetBook:Decoder<MovementBook>=(v,p)=>decodeInternal(v,p,true);
+  // Validate a cold restore against the staged purchased roster without
+  // mutating the runtime while the checkpoint is still being authenticated.
+  function decodeFleetBookWithRoster(input:unknown,extra:readonly ExtraTrain[],path?:string){
+    const staged=new Map<string,{modelId:string;nodeId:string}>();
+    const configured=new Set(roster.map(r=>r.trainId));
+    for(const r of extra){
+      if(configured.has(r.trainId)||staged.has(r.trainId))fail('duplicate purchased roster identity');
+      const profile=catalog.profile(r.catalogReference);graph.node(r.nodeId);
+      staged.set(r.trainId,{modelId:profile.id,nodeId:r.nodeId});
+    }
+    return decodeInternal(input,path,true,staged);
+  }
+
   const events:Registry=Object.freeze({'movement.reserve':reservePayload,'movement.phase':stepPayload});
   const due=(t:Trip):EventRequest|null=>{
     const p=getPlan(t.planId),i=t.phaseIndex+1;
@@ -747,5 +761,5 @@ export async function prepareMovement(graph:RailGraph,catalog:RollingStockCatalo
     }
   }
   const workerRecipe=freeze(structuredClone({infrastructure:infra,plans:rawPlans,roster:roster.map(r=>({trainId:r.trainId,nodeId:r.nodeId,catalogReference:r.reference})),limits}));
-  return Object.freeze({workerRecipe,scenarioSha256,preciseWheelWork,precisePhaseWork,payloadPlan,segmentPayloadPlan,inspectPlan:getPlan,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,previewTimetableReservation,reserveTimetabled,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
+  return Object.freeze({workerRecipe,scenarioSha256,preciseWheelWork,precisePhaseWork,payloadPlan,segmentPayloadPlan,inspectPlan:getPlan,plans:freeze(plans),roster:freeze(roster),events,decodeBook,decodeFleetBook,decodeFleetBookWithRoster,reduce,reduceFleet,initialize,restore,reserve,previewReservation,previewAggregateReservation,previewTimetableReservation,reserveTimetabled,advance,inspect,projectFleet,actualJourney,findTrip,removeTrip,syncRoster});
 }

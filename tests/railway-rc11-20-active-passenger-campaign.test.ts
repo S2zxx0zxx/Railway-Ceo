@@ -1,3 +1,4 @@
+import {openingPassengerReturn} from './railway-opening-route-fixture';
 import {appendFileSync} from 'node:fs';
 import {describe,expect,it} from 'vitest';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
@@ -23,9 +24,8 @@ describe('repeated new private V6 passenger operations',()=>{
     }
     expect(a.snapshot().simTimeS).toBe(target);
    };
-   const start=(await a.inspectManagement()).templates.find(t=>t.id===starterTemplateId)!;
-   const ret=(await a.inspectManagement()).templates.find(t=>t.modelId===start.modelId&&t.origin===start.destination&&t.destination===start.origin&&t.relocationYardId===null)!;
-   expect(ret).toBeDefined();
+   const openingManagement=await a.inspectManagement(),start=openingManagement.templates.find(t=>t.id===starterTemplateId)!;
+   const ret=openingPassengerReturn(openingManagement,start);
    const availableYard=(m:Awaited<ReturnType<typeof a.inspectManagement>>,nodeId:string)=>m.yards.find(y=>y.owned&&y.nodeId===nodeId&&y.occupied<y.capacity)?.id;
    let prevDone=0,spent=0n,turn=0,shops=0,stopped='',nextAt=0;
    const openingCash=(await a.inspectFinance()).accounting.liquidityView.availableCashMinor;

@@ -1,3 +1,4 @@
+import {serviceRouteLabel} from './licensed-service-options';
 import {previewRouteHold,projectBaseTripSettlement} from '../src/ui/railway/route-financial-view';
 import {useState, type CSSProperties, type ReactNode} from 'react';
 import {ArrowLeft, X} from 'lucide-react';
@@ -42,10 +43,10 @@ function duration(s:number){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,allowDynamicFares,capacitySeats,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,series,industry,suggestedName,remainingDemand,availableCashMinor}:{
-  template:Template;registered?:Registered|null;allowDynamicFares:boolean;capacitySeats?:number;
+export function RouteTicketReview({template,registered,licenceConflict=false,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor}:{
+  template:Template;registered?:Registered|null;licenceConflict?:boolean;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
-  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;onRegisterSeries?:(hours:number,count:number)=>void;onCancelSeries?:()=>void;
+  onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;returnOptions?:readonly Template[];onRegisterSeries?:(hours:number,count:number,returnId:string)=>void;onCancelSeries?:()=>void;
   industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
   series?:{status:string;count:number;attempts:readonly {tripId:string|null;reason:string|null;rescheduledDepartureSimS?:number}[]};
   suggestedName?:string;remainingDemand?:number;availableCashMinor?:string;
@@ -55,6 +56,8 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
   const [name,setName]=useState(suggestedName??template.stations.map(x=>x.name).join(' – ').slice(0,80));
   const [color,setColor]=useState('#9835a2');
   const [repeatHours,setRepeatHours]=useState('12'),[repeatCount,setRepeatCount]=useState('4');
+  const [returnId,setReturnId]=useState('');
+  const selectedReturn=returnOptions.find(t=>t.id===returnId)??(!returnId&&returnOptions.length===1?returnOptions[0]:undefined);
   const [fareInputs,setFareInputs]=useState(()=>Object.fromEntries([...baseFares].map(([id,p])=>[id,toInputs(p)])));
   const isPrepared=feeMinor!==undefined, quote=offer?.quote.quote;
   const hold=quote&&availableCashMinor!==undefined?previewRouteHold(availableCashMinor,quote.reserveMinor):null;
@@ -69,6 +72,8 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
   const stationLabels=stationBookingLabels(template);
   const inspection=template.inspection;
   const routeColor=registered?.settings.color??color;
+  const servicePattern=template.risks?.find(r=>r.id==='service-pattern')?.reason;
+  const lineLabel=template.risks?.find(r=>r.id==='batch01-line-label')?.reason;
   return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
     <header className="rc-ticket-header"><button type="button" disabled={busy} onClick={onBack} aria-label="Back from route review"><ArrowLeft size={21}/></button><h2>{quote?'DEPARTURE REVIEW':'NEW ROUTE'}</h2></header>
     <div className="rc-ticket-scroll">
@@ -78,18 +83,24 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
           <label>Line name<input value={registered?.settings.name??name} maxLength={80} disabled={!editable} onChange={e=>setName(e.currentTarget.value)}/></label>
           <label>Line color<input type="color" value={routeColor} disabled={!editable} onChange={e=>setColor(e.currentTarget.value.toLowerCase())}/></label>
         </div>
+        {lineLabel&&<p className="rc-ticket-line-name">{lineLabel}</p>}
         <ol className="rc-ticket-path" aria-label="Ordered station stops" style={{'--rc-line':routeColor} as CSSProperties}>
-          {template.stations.map((s,i)=><li key={s.id+':'+i}>{s.name}</li>)}
+          {template.stations.map((s,i)=><li key={s.id+':'+i} data-call={i===0?'origin':i===template.stations.length-1?'destination':'intermediate'}>
+           <span className="rc-ticket-stop-dot" aria-hidden="true">{i+1}</span><span>{s.name}</span>
+          </li>)}
         </ol>
         {rows([
+          ...(servicePattern?[['Service pattern',servicePattern]] as const:[]),
           ['Track length',distance(template.route.distanceM)],
           ['Intermediate stops',count(Math.max(0,template.stations.length-2))],
           ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),
-          ['Base route time (estimate)',duration(template.durationS)],
+          ['Base route time (estimate)',duration(template.durationS)+(simulationRate?' game time':'')],
+          ...(simulationRate?[[`Approx. real time at ${simulationRate}×`,duration(Math.ceil(template.durationS/simulationRate))]] as const:[]),
+          ...(template.risks??[]).filter(r=>r.id==='dated-chainage'||r.id==='game-distance').map(r=>['Distance basis',r.reason] as const),
           ...(capacitySeats===undefined?[]:[['Passenger capacity',count(capacitySeats)+' seats']] as const),
           ...(remainingDemand===undefined?[]:[['Remaining demand',count(remainingDemand)]] as const),
           ['Subsidy',inspection?.subsidyProgramId?'Configured; awarded at settlement if eligible':'No programme for this service'],
-          ['Railway usage licence',isPrepared?money(feeMinor):registered?'Already licensed':'Calculated in licence preview'],
+          ['Railway usage licence',licenceConflict?'Licensed for another train model':isPrepared?money(feeMinor):registered?'Already licensed':'Calculated in licence preview'],
         ])}
       </section>
       {industry&&(template.route.id==='dhn-tata-coal'||template.route.id==='tata-bsp-steel')&&<section className="rc-ticket-box" aria-label="Industrial stock">
@@ -127,19 +138,24 @@ export function RouteTicketReview({template,registered,allowDynamicFares,capacit
       </section>}
       {onRegisterSeries&&!quote&&!isPrepared&&<details className="rc-ticket-box">
         <summary>Recurring service</summary>
-        <p>Requires a licensed return route. Runs only when the train and resources are ready.</p>
+        <p>Runs only when the train and resources are ready.</p>
         {series&&<p>{series.attempts.filter(x=>x.tripId).length} reserved · {series.attempts.filter(x=>x.reason).length} skipped · {series.status}{series.attempts.some(x=>x.rescheduledDepartureSimS!==undefined)?' · Some departures rebooked':''}
           {series.attempts.at(-1)?.reason?' · '+series.attempts.at(-1)?.reason:''}</p>}
         {series?.status==='running'?<button type="button" disabled={busy||blocked} onClick={onCancelSeries}>STOP FUTURE REPEATS</button>:<>
+          {returnOptions.length===0?<p>Licence a reciprocal route from the destination before starting repeats.</p>:
+          <label className="rc-ticket-return">Licensed return<select value={selectedReturn?.id??''} disabled={busy||blocked} onChange={e=>setReturnId(e.currentTarget.value)}>
+            <option value="" disabled>Select a return route</option>
+            {returnOptions.map(t=><option key={t.id} value={t.id}>{serviceRouteLabel(t)}</option>)}
+          </select></label>}
           <label>Hours between departures<input min="1" max="168" step="1" type="number" value={repeatHours} onChange={e=>setRepeatHours(e.currentTarget.value)}/></label>
           <label>Number of departures<input min="2" max="120" step="1" type="number" value={repeatCount} onChange={e=>setRepeatCount(e.currentTarget.value)}/></label>
-          <button type="button" disabled={busy||blocked||!Number.isInteger(Number(repeatHours))||Number(repeatHours)<1||Number(repeatHours)>168||!Number.isInteger(Number(repeatCount))||Number(repeatCount)<2||Number(repeatCount)>120}
-           onClick={()=>onRegisterSeries(Number(repeatHours),Number(repeatCount))}>START RECURRING SERVICE</button>
+          <button type="button" disabled={busy||blocked||!selectedReturn||!Number.isInteger(Number(repeatHours))||Number(repeatHours)<1||Number(repeatHours)>168||!Number.isInteger(Number(repeatCount))||Number(repeatCount)<2||Number(repeatCount)>120}
+           onClick={()=>{if(selectedReturn)onRegisterSeries(Number(repeatHours),Number(repeatCount),selectedReturn.id);}}>START RECURRING SERVICE</button>
         </>}
       </details>}
       {busy&&<p className="rc-ticket-loading"  role="status">Checking saved route and ticket terms…</p>}
     </div>
-    <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
+    <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||licenceConflict||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
   </section>;
 }
 

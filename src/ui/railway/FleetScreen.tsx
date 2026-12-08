@@ -1,10 +1,11 @@
 import {indexedCapexMinor} from '../../rail/economy/region-index';
 import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
-import {useEffect,useRef,useState,type ReactNode} from 'react';
+import {useEffect,useMemo,useRef,useState,type ReactNode} from 'react';
 import {TrainFront,Route,Warehouse,Wrench,ClipboardList,RefreshCw,ShieldCheck} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
 import {bindRailwayLifecycle,type createOfflineRunner} from '../../rail/offline/lifecycle';
 import './fleet.css';
+import {stationFootprint} from './station-footprint';
 import {RailwayCatalogPanel} from './CatalogPanel';
 
 type Store=ReturnType<typeof createRailwayStore>;
@@ -28,14 +29,20 @@ const minorOk=(v:string)=>/^\d+$/.test(v.trim());
 // produce a new review rather than a commit.
 type CapexReview={priceMinor:string;index:{indexBps:number;tick:number}};
 type SaleReview={bookValueMinor:string;noncashExpenseMinor:string;resaleProceedsMinor:string;disposalGainLossMinor:string};
-function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
+export function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
  const x=value as Record<string,unknown>;
  switch(kind){
   case 'quote':{
    const o=value as Offer,{expiresAtSimS,stateVersion,...terms}=o.quote.quote;
    return [terms,o.allocationSha256,o.quote.risks];
   }
-  case 'finance':return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,x.debtBeforeMinor,x.debtAfterMinor,x.lot,x.contract,x.capex,(()=>{const v=x.sale as SaleReview|undefined;return v&&[v.bookValueMinor,v.noncashExpenseMinor,v.resaleProceedsMinor,v.disposalGainLossMinor];})(),(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];
+  case 'finance':{
+   // Fleet consent covers its cash, estimated capital terms and exact journal.
+   // An unrelated lender payoff accrues on every clock step, but is neither
+   // displayed in this fleet quote nor charged by the capital transaction.
+   const action=(x.action as {type?:string}|undefined)?.type;
+   const fleetCapital=action==='buy-train'||action==='sell-train'||action==='expand-yard';
+   return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,...(fleetCapital?[]:[x.debtBeforeMinor,x.debtAfterMinor]),x.lot,x.contract,x.capex,(()=>{const v=x.sale as SaleReview|undefined;return v&&[v.bookValueMinor,v.noncashExpenseMinor,v.resaleProceedsMinor,v.disposalGainLossMinor];})(),(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];}
   case 'licensed-route':return [x.feeMinor,x.routesRevision];
   case 'fleet':{
    const j=(x.job??null) as Row['maintenance']['activeJob'];
@@ -105,11 +112,23 @@ function TerminalCard({t}:{t:M['trips'][number]}){
  {t.postings.length>0&&<details open><summary>Actual accounting postings</summary>{t.postings.map((p,i)=><Pair key={i} label={p.accountId}>{p.debitMinor!=='0'?'Dr '+money(p.debitMinor):'Cr '+money(p.creditMinor)}</Pair>)}</details>}
  </article>;
 }
+function OrderHistory({store,revision,models,yards}:{store:Store;revision:number;models:M['models'];yards:M['yards']}){
+ const [result,setResult]=useState<Awaited<ReturnType<Store['rollingStockOrders']>>>(),[error,setError]=useState('');
+ useEffect(()=>{let mounted=true;setError('');void store.rollingStockOrders().then(x=>{if(mounted)setResult(x);},e=>{if(mounted)setError(err(e));});return()=>{mounted=false;};},[store,revision]);
+ return <section aria-label="Order history" className="rf-order-history"><h2>Order history</h2>
+  {error?<p role="alert">{error}</p>:result?<>{result.entries.length===0?<p>No confirmed train purchases or sales in this save.</p>:
+   <><p>Latest {result.entries.length} confirmed purchases and sales. The starter train is not an order.</p>
+   <ul>{result.entries.map(entry=><li key={entry.requestId}><div>
+    <strong>{entry.type==='buy-train'?'Purchased':'Sold'} · {entry.modelId?models.find(m=>m.model.id===entry.modelId)?.name??entry.modelId:entry.trainId}</strong>
+    <small>{entry.yardId?yards.find(y=>y.id===entry.yardId)?.stationName??entry.yardId:entry.trainId} · Day {Math.floor(entry.simTimeS/86400)+1} · {duration(entry.simTimeS%86400)}</small>
+   </div><strong data-credit={entry.type==='sell-train'}>{entry.type==='sell-train'?'+':''}{money(entry.cashMovementMinor)}</strong></li>)}</ul></>}</>:<p role="status">Loading saved order history…</p>}
+ </section>;
+}
 export function RailwayFleetScreen({store,runner,runSerialized,localClock,revision,onExit,initialSection='fleet'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;localClock?:ClockReview;revision?:number;onExit?:()=>void;initialSection?:'fleet'|'routes'|'yard'|'receipts'|'catalog'}){
  const [data,setData]=useState<Data>(),[tab,setTab]=useState<'fleet'|'routes'|'yard'|'receipts'|'catalog'>(initialSection),[train,setTrain]=useState(''),[template,setTemplate]=useState(''),[yard,setYard]=useState(''),[filter,setFilter]=useState('all'),[query,setQuery]=useState(''),[selected,setSelected]=useState<string[]>([]),[checked,setChecked]=useState<Checked>(),[retry,setRetry]=useState<Checked>(),[feedback,setFeedback]=useState(''),[error,setError]=useState(''),[busy,setBusy]=useState(false);
  const [routeNameInput,setRouteNameInput]=useState(''),[routeColor,setRouteColor]=useState('#295e99');
  const [fareBaseMinor,setFareBaseMinor]=useState('2500'),[fareRateMinorPerKm,setFareRateMinorPerKm]=useState('130'),[fareDiscountBps,setFareDiscountBps]=useState('0'),[fareCapMinor,setFareCapMinor]=useState('240000');
- const [buyYard,setBuyYard]=useState('');
+ const [buyYard,setBuyYard]=useState(''),[showOrdersHistory,setShowOrdersHistory]=useState(false);
  const gate=useRef(false),mounted=useRef(false),refreshGeneration=useRef(0),wakeRef=useRef<(()=>void)|undefined>(undefined);
  const refresh=async()=>{const gen=++refreshGeneration.current;const d=await store.management();if(mounted.current&&gen===refreshGeneration.current){setData(d);}return d;};
  useEffect(()=>{mounted.current=true;let disposed=false,cleanup:(()=>Promise<void>)|undefined;
@@ -128,7 +147,8 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  const commerce=m?.commerce??null;
  const allowFares=!!m?.allowDynamicFares;
  const ownedYards=m?.yards.filter(y=>y.owned)??[];
- const activeBuyYard=buyYard||(ownedYards.find(y=>y.occupied<y.capacity)?.id??ownedYards[0]?.id??'');
+ const footprints=useMemo(()=>tab==='yard'&&m?new Map(m.yards.map(y=>[y.nodeId,stationFootprint(m.templates,y.nodeId)])):null,[tab,m?.yards,m?.templates]);
+ const activeBuyYard=(ownedYards.some(y=>y.id===buyYard)?buyYard:undefined)??ownedYards.find(y=>y.occupied<y.capacity&&y.baseOccupied<y.base.capacity)?.id??ownedYards[0]?.id??'';
  const reset=()=>{setChecked(undefined);setFeedback('');};
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
  const preview=(label:string,cmd:Command)=>void run(async()=>{if(!data)return;setChecked(undefined);const e=cursor(await refresh()),result=await store.checkManagement(cmd,e);if(!result.ok){setError(result.reason);await refresh();return;}setChecked({label,command:cmd,cursor:e,result:result.result});setFeedback('Validation passed against saved revision '+e.revision+'. Confirm to commit.');});
@@ -155,7 +175,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  const customFaresValid=minorOk(fareBaseMinor)&&minorOk(fareRateMinorPerKm)&&minorOk(fareCapMinor)&&/^\d+$/.test(fareDiscountBps)&&Number(fareDiscountBps)<=10000;
  const customFares=allowFares&&t?.claims.some(c=>c.pricing.kind==='passenger')&&customFaresValid?[{classId:'std',policy:{baseMinor:fareBaseMinor.trim(),rateMinorPerKm:fareRateMinorPerKm.trim(),discountBps:Number(fareDiscountBps),capMinor:fareCapMinor.trim()}}]:undefined;
  const nextTrainId=()=>{const nums=new Set(m?.rows.map(x=>x.trainId)??[]);let idx=(m?.rows.length??0)+1;while(nums.has('trn-'+String(idx).padStart(2,'0')))idx++;return 'trn-'+String(idx).padStart(2,'0');};
- return <main className="rf" aria-busy={busy}>
+ return <main className={'rf'+(tab==='catalog'?' rf-catalog-screen':'')} aria-busy={busy}>
   <header className="rf-top"><div><small>RAILWAY CEO</small><h1>Operations control</h1></div><button type="button" aria-label="Refresh saved operations" disabled={busy} onClick={()=>void run(async()=>{await refresh();})}><RefreshCw size={20}/></button>{onExit&&<button type="button" disabled={busy} onClick={onExit}>Back</button>}</header>
   {!data?<section className="rf-card"><p role="status">{error?'Unable to open saved railway company.':'Loading authenticated railway save…'}</p>{error&&<p role="alert">{error}</p>}</section>:<>
   <div className="rf-hud"><div><small>Available cash</small><strong>{money(m!.liquidity.availableCashMinor)}</strong></div><div><small>Fleet</small><strong>{m!.rows.length}</strong></div><div><small>Simulation second</small><strong>{m!.simTimeS.toLocaleString()}</strong></div></div>
@@ -195,8 +215,15 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
    {live.map(o=><label className="rf-check" key={o.quote.quote.id}><input type="checkbox" checked={selected.includes(o.quote.quote.id)} disabled={busy||!selected.includes(o.quote.quote.id)&&(selected.length>=m!.maxBulk||selected.some(q=>live.find(x=>x.quote.quote.id===q)?.quote.quote.trainId===o.quote.quote.trainId))} onChange={e=>{reset();setSelected(prev=>e.target.checked?[...prev,o.quote.quote.id]:prev.filter(x=>x!==o.quote.quote.id));}}/>{o.quote.quote.trainId} · {o.templateId}</label>)}
    {action('Depart selected trains','bulk',selected.map(quoteId=>({commandId:'ui:'+id(),quoteId})),!selected.length?'Select saved live quotes.':selected.some(q=>!live.some(o=>o.quote.quote.id===q))?'A selected quote is stale.':'')}
   </section><section className="rf-card"><h2>Saved quote history</h2>{m!.quotes.map(o=><details key={o.quote.quote.id}><summary>{o.quote.quote.trainId} · {o.templateId} · {isLive(o,m!)?'Live':'Used or stale'}</summary><QuoteCard offer={o}/></details>)}</section></>}
-  {tab==='yard'&&<><section className="rf-card"><h2>Owned and configured yards</h2>{m!.yards.map(y=><div className="rf-sub" key={y.id}><strong>{y.id} · {y.stationName}</strong><Pair label="Yard occupied / reserved">{y.occupied} / {y.capacity}</Pair><Pair label="Base occupied / reserved">{y.baseOccupied} / {y.base.capacity}</Pair><Pair label="Ownership">{y.owned?'Owned':'Not owned'}</Pair>{commerce?.allowExpandYard==='yes'&&y.owned&&action('Expand '+y.id+' (+'+commerce.yardStepCapacity+' slots)','finance',{commandId:'ui:'+id(),action:{type:'expand-yard',yardId:y.id}},y.capacity>=commerce.maxYardCapacity?'Maximum yard capacity reached.':BigInt(m!.liquidity.availableCashMinor)<BigInt(indexedCapexMinor(commerce.yardExpandCostMinor,m!.capexIndexByYard?.[y.id]?.indexBps??10000))?'Need '+money(indexedCapexMinor(commerce.yardExpandCostMinor,m!.capexIndexByYard?.[y.id]?.indexBps??10000)):'')}</div>)}
-   {commerce?.allowExpandYard!=='yes'&&<Disabled label="Buy base / expand yard" reason="Purchase and capacity expansion commands are not yet available."/>}
+  {tab==='yard'&&<><section className="rf-card"><h2>Owned and configured yards</h2>{m!.yards.map(y=>{const footprint=footprints?.get(y.nodeId);return <div className="rf-sub" key={y.id}><strong>{y.id} · {y.stationName}</strong><Pair label="Yard occupied / reserved">{y.occupied} / {y.capacity}</Pair><Pair label="Base occupied / reserved">{y.baseOccupied} / {y.base.capacity}</Pair><Pair label="Yard ownership">{y.owned?'Owned':'Not owned'}</Pair>
+   {footprint&&<details><summary>Station route coverage</summary>
+    <Pair label="Configured outbound paths">{footprint.paths}</Pair>
+    <Pair label="Configured destinations">{footprint.destinations.length}</Pair>
+    {footprint.longestM>0&&<Pair label="Longest configured outbound path">{(footprint.longestM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} km</Pair>}
+    {footprint.destinations.length>0&&<p>{footprint.destinations.map(([,name])=>name).join(' · ')}</p>}
+    <p>Configured routes, not unlocked services. Departure still depends on the train, its range and the route licence.</p>
+   </details>}{commerce?.allowExpandYard==='yes'&&y.owned&&action('Expand '+y.id+' (+'+commerce.yardStepCapacity+' slots)','finance',{commandId:'ui:'+id(),action:{type:'expand-yard',yardId:y.id}},y.capacity>=commerce.maxYardCapacity?'Maximum yard capacity reached.':BigInt(m!.liquidity.availableCashMinor)<BigInt(indexedCapexMinor(commerce.yardExpandCostMinor,m!.capexIndexByYard?.[y.id]?.indexBps??10000))?'Need '+money(indexedCapexMinor(commerce.yardExpandCostMinor,m!.capexIndexByYard?.[y.id]?.indexBps??10000)):'')}</div>;})}
+   {commerce?.allowExpandYard!=='yes'&&<Disabled label="Expand yard" reason="Capacity expansion is not enabled for this company."/>}
   </section>{r&&<><TrainCard row={r}/><section className="rf-card"><h2>Parking & maintenance</h2>
    <label>Yard<select aria-label="Yard" value={yard} disabled={busy} onChange={e=>{reset();setYard(e.target.value);}}><option value="">Choose yard</option>{m!.yards.filter(y=>y.owned&&y.nodeId===r.nodeId).map(y=><option value={y.id} key={y.id}>{y.id} · {y.occupied}/{y.capacity}</option>)}</select></label>
    {fleet('Park at actual location','park',!yard?'Choose an owned yard at this location.':!['IDLE','ASSIGNED'].includes(r.state)?'Train is not idle or assigned.':'')}
@@ -206,10 +233,13 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
   </section></>}</>}
   {tab==='receipts'&&<section><h2>Departure and settlement history</h2>{m!.trips.length?m!.trips.map(t=><TerminalCard key={t.receipt.tripId} t={t}/>):<p className="rf-card">No dispatch receipts yet.</p>}</section>}
   {tab==='catalog'&&<section className="rf-card">
-   {m!.fleetProgress&&<div className="rf-sub"><Pair label="Company fleet capacity">{m!.fleetProgress.activeFleet} / {m!.fleetProgress.limit}</Pair><p>Earn progression points and meet the company charter conditions to add more trains.</p></div>}
-   {commerce?.allowBuyTrain==='yes'&&ownedYards.length>0&&<div className="rf-sub"><h3>Purchase yard allocation</h3><label>Delivery yard<select value={activeBuyYard} disabled={busy} onChange={e=>{reset();setBuyYard(e.target.value);}}>{ownedYards.map(y=><option key={y.id} value={y.id}>{y.stationName} ({y.occupied}/{y.capacity})</option>)}</select></label></div>}
-   <RailwayCatalogPanel models={m!.models} identity={m!.catalogIdentity} actions={commerce?.allowBuyTrain==='yes'?entry=>{const powered='energyPerKm' in entry;const index=m!.capexIndexByYard?.[activeBuyYard];const amount=index?indexedCapexMinor(entry.model.purchasePriceMinor,index.indexBps):entry.model.purchasePriceMinor;const price=BigInt(amount);const targetYard=ownedYards.find(y=>y.id===activeBuyYard);const noRoom=!targetYard||targetYard.occupied>=targetYard.capacity;return action('Purchase '+entry.name+' ('+money(amount)+')','finance',{commandId:'ui:'+id(),action:{type:'buy-train',trainId:nextTrainId(),modelId:entry.model.id,yardId:activeBuyYard}},!powered?'Powered trainset or locomotive required.':noRoom?'Selected yard is full; expand yard first.':m!.fleetProgress?.availableSlots===0?'Company fleet limit reached; earn the next charter.':BigInt(m!.liquidity.availableCashMinor)<price?'Insufficient available cash.':'');}:undefined}/>
+   <nav className="rf-order-filters" aria-label="Order sections"><button type="button" aria-pressed={!showOrdersHistory} disabled={busy} onClick={()=>{reset();setShowOrdersHistory(false);}}>Shop</button><button type="button" aria-pressed={showOrdersHistory} disabled={busy} onClick={()=>{reset();setShowOrdersHistory(true);}}>Order history</button></nav>
+   {showOrdersHistory?<OrderHistory store={store} revision={data.view.revision} models={m!.models} yards={m!.yards}/>:<>
+   {m!.fleetProgress&&<div className="rf-sub"><Pair label="Company fleet capacity">{m!.fleetProgress.activeFleet} / {m!.fleetProgress.limit}</Pair></div>}
+   {commerce?.allowBuyTrain==='yes'&&ownedYards.length>0&&<details className="rf-order-yard"><summary>Delivery · {ownedYards.find(y=>y.id===activeBuyYard)?.stationName??'Choose yard'}</summary><label>Delivery yard<select value={activeBuyYard} disabled={busy} onChange={e=>{reset();setBuyYard(e.target.value);}}>{ownedYards.map(y=><option key={y.id} value={y.id}>{y.stationName} ({y.occupied}/{y.capacity})</option>)}</select></label><p>A confirmed purchase puts the train in this yard immediately.</p></details>}
+   <RailwayCatalogPanel models={m!.models} identity={m!.catalogIdentity} busy={busy} onSelectionChange={reset} priceMinor={entry=>indexedCapexMinor(entry.model.purchasePriceMinor,m!.capexIndexByYard?.[activeBuyYard]?.indexBps??10000)} actions={commerce?.allowBuyTrain==='yes'?entry=>{const powered='energyPerKm' in entry;const index=m!.capexIndexByYard?.[activeBuyYard];const amount=index?indexedCapexMinor(entry.model.purchasePriceMinor,index.indexBps):entry.model.purchasePriceMinor;const price=BigInt(amount);const targetYard=ownedYards.find(y=>y.id===activeBuyYard);const noRoom=!targetYard||targetYard.occupied>=targetYard.capacity||targetYard.baseOccupied>=targetYard.base.capacity;return action('Purchase '+entry.name+' ('+money(amount)+')','finance',{commandId:'ui:'+id(),action:{type:'buy-train',trainId:nextTrainId(),modelId:entry.model.id,yardId:activeBuyYard}},!powered?'Powered trainset or locomotive required.':noRoom?'Selected yard is full; expand yard first.':m!.fleetProgress?.availableSlots===0?'Company fleet limit reached; earn the next charter.':BigInt(m!.liquidity.availableCashMinor)<price?'Insufficient available cash.':'');}:undefined}/>
    {commerce?.allowBuyTrain!=='yes'&&<><Disabled label="Choose starter / order or purchase" reason="Approved company onboarding and ownership acquisition authority are pending."/><Disabled label="Create company" reason="Approved region, base, difficulty and starter scenario are not yet available."/></>}
+   </>}
   </section>}
   {checked&&<section className="rf-card rf-confirm" aria-label="Confirm validated action"><h2>Confirm {checked.label}</h2><p>Validated at durable revision {checked.cursor.revision}. No game state has changed.</p>
     {checked.command.kind==='quote'&&<QuoteCard offer={checked.result as Offer}/>}

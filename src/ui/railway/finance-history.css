@@ -1,0 +1,34 @@
+.rf-finance .rf-nav {
+  display: grid;
+  grid-template-columns: repeat(6,minmax(0,1fr));
+  gap: .35rem;
+  padding: 2px 2px 7px;
+}
+.rf-finance .rf-nav button { padding-inline: .1rem; }
+@media (max-width: 355px) { .rf-finance .rf-nav { grid-template-columns: repeat(3,minmax(0,1fr)); } }
+.rf-finance .rf-history h2 { margin-bottom: .6rem; }
+.rf-finance .rf-history-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .25rem; }
+.rf-finance .rf-history-filters button { font-size: .8rem; padding: .4rem .15rem; border-radius: 7px; }
+.rf-finance .rf-history-filters button[aria-pressed="true"] { color: var(--rf-gold); background: #293b51; }
+.rf-finance .rf-history-caption { font-size: .77rem; color: var(--rf-muted); }
+.rf-finance .rf-history-options summary { min-height: 44px; display: list-item; align-content: center; cursor: pointer; }
+.rf-finance .rf-transaction { border-top: 1px solid var(--rf-line); }
+.rf-finance .rf-transaction > summary {
+  cursor: pointer;
+  list-style: none;
+  display: grid;
+  grid-template-columns: 2rem minmax(0,1fr) minmax(0,42%);
+  align-items: center;
+  min-height: 3.35rem;
+  gap: .5rem;
+  padding: .35rem .1rem;
+  border-radius: 4px;
+}
+.rf-finance .rf-transaction > summary::-webkit-details-marker { display: none; }
+.rf-finance .rf-transaction[open] > summary { background: var(--rf-card-alt); }
+.rf-finance .rf-transaction .rf-transaction-icon { display: grid; place-items: center; height: 2rem; border-radius: 7px; background: #132033; }
+.rf-finance .rf-transaction .rf-transaction-label small { display: block; }
+.rf-finance .rf-transaction .rf-transaction-amount { text-align: right; font-size: .85rem; font-variant-numeric: tabular-nums; }
+.rf-finance .rf-transaction[data-cash-direction="in"] :is(.rf-transaction-icon, .rf-transaction-amount) { color: #9de7b4; }
+.rf-finance .rf-transaction[data-cash-direction="out"] :is(.rf-transaction-icon, .rf-transaction-amount) { color: #ffb7bb; }
+.rf-finance .rf-transaction[data-cash-direction="none"] .rf-transaction-amount { color: var(--rf-muted); }
