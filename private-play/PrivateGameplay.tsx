@@ -20,6 +20,7 @@ import {RouteTicketReview,DepartureReceiptPanel,type RouteTicketDraft} from './R
 import {GeographicBackdrop,type GeographicStatus} from './GeographicBackdrop';
 import {VerifiedTrainTween} from './VerifiedTrainTween';
 import {EnergyMarketPanel,amount} from './EnergyMarketPanel';
+import {GameOverlay} from './GameOverlay';
 import {SettingsOverlay} from './GameplayMenus';
 import type {CompanyRulesControls} from './company-build-rules';
 import {SchedulingPanel} from './SchedulingPanel';
@@ -28,6 +29,7 @@ import {AtlasBackdrop,useReferenceAtlas} from './ReferenceAtlas';
 import {showArchiveStations} from '../src/rail/map/station-archive';
 import {fitBounds,frameIndia,panCamera,zoomAround} from './camera-model.mjs';
 import './gameplay.css';
+import './control-deck.css';
 
 type Data=Awaited<ReturnType<GuestSession['store']['management']>>;
 type View=Data['view'];type Template=Management['templates'][number];
@@ -144,7 +146,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    if(activePanel.current==='company'||activePanel.current==='finance'||activePanel.current==='shop'||activePanel.current==='yard'){setPanelRevision(v.revision);return;}
    void load().catch(e=>{if(!disposed)setError(errorText(e));});
  },onError:e=>{if(!disposed)setError(errorText(e));}}).then(b=>{if(disposed)void b.dispose();else{stop=b.dispose;wake.current=b.wake;}}).catch(e=>setError(errorText(e)));return()=>{disposed=true;wake.current=()=>{};void stop?.();};},[session]);
- useEffect(()=>{if(!plane.current)return;const el=plane.current;const measure=()=>{const viewport={w:el.clientWidth||390,h:el.clientHeight||844};setSize(viewport);if(indiaFramed.current)setCamera(frameIndia(viewport));};const observer=new ResizeObserver(measure);observer.observe(el);measure();return()=>observer.disconnect();},[sub,!!data]);
+ useEffect(()=>{if(!plane.current)return;const el=plane.current;const measure=()=>{const viewport={w:el.clientWidth||390,h:el.clientHeight||844};setSize(viewport);if(indiaFramed.current)setCamera(frameIndia(viewport));};const observer=new ResizeObserver(measure);observer.observe(el);measure();return()=>observer.disconnect();},[!!data]);
  const liveDeparture=m?.rows.some(r=>r.state==='RUNNING'||r.state==='DWELL'||r.state==='ARRIVED')??false;
  useEffect(()=>{
   if(!liveDeparture)return;
@@ -251,7 +253,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   const updated=next.management.rows.find(t=>t.trainId===train.trainId);
   if(updated){setFollowDispatchTab(false);setDrawer(fleetBucket(updated));}
  });
- const openSub=(s:Sub)=>{if(busy)return;cancel();closeDrawer();setSub(s);};
+ const openSub=(s:Sub)=>{if(busy)return;cancel();closeDrawer();setMail(false);setSettings(false);setSub(s);};
  const openEnergy=(unit:'mL'|'Wh')=>{if(busy)return;setEnergyUnit(unit);openSub('energy');};
  const reviewSelected=(id:string)=>{if(!canAct||!m)return;const train=rowsById.get(id),p=serviceDestinations(train,m.templates,'passenger'),f=serviceDestinations(train,m.templates,'freight');if(!p.length&&!f.length)return;setSelected(id);setReceiptId('');setPicking(true);closeDrawer();setTarget('');setPrepared(null);setQuoteId('');setVariantStation('');setServiceKind(p.length?'passenger':'freight');fit(p.length?p:f);};
  const closeSub=()=>{setSub(null);void load().catch(e=>setError(errorText(e)));void loadPoints();};
@@ -304,9 +306,8 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  if(!data||openingError)return <main className="rc-create" aria-label="Opening railway map" aria-busy={!openingError}>
    <section className="rc-recovery">{openingError?<><h1>Could not open the map</h1><p role="alert">{openingError}</p><button type="button" onClick={()=>location.reload()}>Retry opening saved company</button></>:<p role="status">Opening railway map…</p>}</section>
  </main>;
- if(sub==='shop'||sub==='yard')return <RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/>;
- if(sub==='company'||sub==='finance')return <RailwayFinanceScreen key={sub} store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='company'?'company':'summary'}/>;
- return <main className="rc-game" data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
+ const deckOpen=sub==='finance'||sub==='company'||sub==='yard'||sub==='shop';
+ return <main className="rc-game" inert={deckOpen} data-fleet-open={drawer?true:undefined} data-welcome={starterPrompt?true:undefined} aria-label="Railway CEO gameplay" aria-busy={busy}>
  <div className="rc-map-plane" data-satellite={satellite&&satelliteMode?true:undefined} ref={plane}><svg role="img" aria-label={atlas?'Reviewed geographic railway atlas':geography==='ready'?'Geographic railway map':'Railway map'} viewBox={vb} onWheel={e=>{stopZoom();const r=e.currentTarget.getBoundingClientRect();zoom(Math.exp(-Math.max(-100,Math.min(100,e.deltaY))*.003),{x:e.clientX-r.left,y:e.clientY-r.top});}}
  onPointerDown={e=>{if(e.button!==0&&e.pointerType==='mouse')return;if(!pointers.current.size){drag.current=false;stopZoom();}pointers.current.set(e.pointerId,{x:e.clientX,y:e.clientY});}}
  onPointerMove={e=>{
@@ -410,7 +411,9 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
    onRegisterSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?(h,n,id)=>seriesAction('register',h,n,id):undefined}
    onCancelSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
  {receipt&&<DepartureReceiptPanel trip={receipt} stations={m?.templates.find(t=>t.id===receipt.receipt.templateId)?.stations} atSimS={m?.simTimeS} onCancelReservation={cancelReservedTrip} busy={busy} onClose={()=>setReceiptId('')}/>}
- {mail&&<section className="rc-panel" aria-label="Notifications"><h2>Notifications</h2><p>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</p><button onClick={()=>setMail(false)}>Close</button></section>}
+ {mail&&<GameOverlay title="NOTIFICATIONS" onClose={()=>setMail(false)}><div className="rc-deck-notice"><Mail aria-hidden="true"/><span><strong>Trip records</strong><small>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</small></span></div></GameOverlay>}
+ {(sub==='shop'||sub==='yard')&&<GameOverlay key={sub} title={sub==='shop'?'Orders deck':'Yard deck'} embedded onClose={closeSub}><RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/></GameOverlay>}
+ {(sub==='company'||sub==='finance')&&<GameOverlay key={sub} title={sub==='company'?'Company deck':'Finance deck'} embedded variant="finance" onClose={closeSub}><RailwayFinanceScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='company'?'company':'summary'}/></GameOverlay>}
  {sub==='checklist'&&<MissionChecklist store={session.store} runSerialized={runAction} onExit={closeSub} revision={data.view.revision}/>}
  {sub==='service'&&m&&<ServicePanel store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} management={m} onRefresh={load} onClose={closeSub}
    blocked={data.view.recoveryRequired?'Recover your saved company first.':data.view.catchupPending?'Finish offline catch-up first.':!data.view.clock?'Waiting for the saved simulation clock.':undefined}/>}

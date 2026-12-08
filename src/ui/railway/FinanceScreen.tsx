@@ -2,7 +2,7 @@ import {CreditRiskCard,ShareActivity,lenderWindow,principalReviewReason} from '.
 import {FinanceStatements,MoneyRows,Pair,money} from './FinanceStatements';
 import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
 import {useEffect,useRef,useState} from 'react';
-import {Landmark,Fuel,Building2,Receipt,RefreshCw,ArrowDownLeft,ArrowUpRight,ArrowLeftRight,Users} from 'lucide-react';
+import {Landmark,Fuel,Building2,Receipt,RefreshCw,ArrowDownLeft,ArrowUpRight,ArrowLeftRight,Users,Wallet,SlidersHorizontal} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
 import {bindRailwayLifecycle,type createOfflineRunner} from '../../rail/offline/lifecycle';
 import './fleet.css';
@@ -41,6 +41,27 @@ function simulationDate(seconds:number){
 }
 export function postedCashMovement(journal:JournalEntry){
  return journal.postings.reduce((minor,p)=>p.accountId==='cash'?minor+BigInt(p.debitMinor)-BigInt(p.creditMinor):minor,0n);
+}
+export function cashBalanceTrace(journal:readonly JournalEntry[],endCashMinor:string){
+ const moves=journal.map(postedCashMovement).filter(x=>x!==0n).slice(-40),cash=BigInt(endCashMinor);
+ let current=cash-moves.reduce((sum,change)=>sum+change,0n);
+ return [current,...moves.map(change=>(current+=change))];
+}
+function BalanceFlow({journal,cashMinor}:{journal:readonly JournalEntry[];cashMinor:string}){
+ const balances=cashBalanceTrace(journal,cashMinor);
+ if(balances.length<2)return <section className="rf-card rf-finco-flow"><h2>Balance flow</h2><p>No posted cash movement yet.</p></section>;
+ const first=balances[0],last=balances.at(-1)!,low=balances.reduce((a,b)=>a<b?a:b),high=balances.reduce((a,b)=>a>b?a:b),span=high-low;
+ const path=balances.map((balance,i)=>{
+  const x=6+i*288/(balances.length-1),y=span?88-Number((balance-low)*7600n/span)/100:50;
+  return (i?'L':'M')+x+' '+y;
+ }).join(' ');
+ return <section className="rf-card rf-finco-flow"><div className="rf-history-heading"><div><h2>Balance flow</h2><small>Last {balances.length-1} posted cash movements</small></div><strong data-positive={last>=first}>{last>first?'+':''}{money(String(last-first))}</strong></div>
+  <svg viewBox="0 0 300 100" role="img" aria-label={'Posted cash balance started at '+money(String(first))+' and ended at '+money(String(last))}>
+   <path d="M6 12H294M6 50H294M6 88H294" fill="none" stroke="#333439"/>
+   <path d={path+' L294 94 H6 Z'} fill="#106b5129"/>
+   <path d={path} fill="none" stroke="#44c59d" strokeWidth="2.1" vectorEffect="non-scaling-stroke"/>
+  </svg><small>In posting order · cash, not profit</small>
+ </section>;
 }
 function transactionName(journal:JournalEntry,cash:bigint){
  const accounts=[...new Set(journal.postings.filter(p=>p.accountId!=='cash').map(p=>p.accountId))];
@@ -130,29 +151,39 @@ export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revi
  return <main className="rf rf-finance" aria-busy={busy}>
  <header className="rf-top"><div><small>RAILWAY CEO</small><h1>Finance</h1></div><button type="button" aria-label="Refresh financial state" disabled={busy} onClick={()=>void run(async()=>{await refresh();})}><RefreshCw size={20}/></button>{onExit&&<button type="button" disabled={busy} onClick={onExit}>Back</button>}</header>
  {!data||!f||!a||!l||!g?<section className="rf-card"><p role="status">{error?'Unable to read authenticated save.':'Loading financial state…'}</p>{error&&<p role="alert">{error}</p>}</section>:<>
- <div className="rf-hud"><div><small>Cash</small><strong>{money(l.cashMinor)}</strong></div><div><small>Available</small><strong>{money(l.availableCashMinor)}</strong></div><div><small>Accounting profit</small><strong>{money(a.accountingProfitMinor)}</strong></div></div>
- <nav className="rf-nav" aria-label="Financial sections">{([{id:'ledger',label:'History',icon:Receipt},{id:'bank',label:'Bank',icon:Landmark},{id:'exchange',label:'Exchange',icon:ArrowLeftRight},{id:'company',label:'Company',icon:Building2},{id:'energy',label:'Energy',icon:Fuel},{id:'staff',label:'Staff',icon:Users}] as const).map(t=><button type="button" key={t.id} disabled={busy} aria-pressed={tab===t.id} onClick={()=>update(()=>setTab(t.id))}><t.icon size={18}/>{t.label}</button>)}</nav>
+ <section className="rf-ledger-instrument" aria-label="Company balances">
+  <div className="rf-ledger-instrument-head"><Wallet size={18} aria-hidden="true"/><span>Company account</span><small title={'Simulation second '+l.simTimeS}>{simulationDate(l.simTimeS)}</small></div>
+  <dl className="rf-ledger-readouts">
+   <div className="rf-ledger-cash"><dt>Available balance</dt><dd>{money(l.availableCashMinor)}</dd></div>
+   <div><dt>Cash balance</dt><dd>{money(l.cashMinor)}</dd></div>
+   <div data-polarity={BigInt(a.accountingProfitMinor)<0n?'loss':'gain'}><dt>Accounting profit</dt><dd>{money(a.accountingProfitMinor)}</dd></div>
+  </dl>
+ </section>
+ <nav className="rf-nav rf-finance-command" aria-label="Financial sections">{([{id:'ledger',label:'History',icon:Receipt},{id:'bank',label:'Bank',icon:Landmark},{id:'exchange',label:'Exchange',icon:ArrowLeftRight},{id:'company',label:'Company',icon:Building2},{id:'energy',label:'Energy',icon:Fuel},{id:'staff',label:'Staff',icon:Users}] as const).map(t=><button type="button" key={t.id} disabled={busy} aria-pressed={tab===t.id} onClick={()=>update(()=>setTab(t.id))}><t.icon aria-hidden="true" size={17}/>{t.label}</button>)}</nav>
  {blocked&&<p className="rf-blocked">{blocked} {runner&&data.view.catchupPending&&<button type="button" onClick={()=>wakeRef.current?.()}>Continue catch-up</button>}</p>}
  {error&&<p role="alert" className="rf-error">{error}</p>}{feedback&&<p role="status" className="rf-feedback">{feedback}</p>}
  {retry&&<button type="button" disabled={busy} onClick={()=>commit(retry)}>Retry same request (idempotent)</button>}
  {tab==='ledger'&&<>
- <section className="rf-card rf-history"><h2>Transactions</h2>
+ <section className="rf-card rf-history">
+  <div className="rf-history-heading"><h2>Transactions</h2>{historyFilter!=='summary'&&<small aria-live="polite">{filtered.length.toLocaleString('en-IN')} {filtered.length===1?'entry':'entries'}</small>}</div>
   <div className="rf-history-filters" role="group" aria-label="Transaction filters">
    {historyFilters.map(([id,label])=><button key={id} type="button" aria-pressed={historyFilter===id} onClick={()=>{setHistoryFilter(id);setLimit(30);}}>{label}</button>)}
   </div>
   {historyFilter!=='summary'&&<>
-   <p className="rf-history-caption">{historyFilter==='all'?'Posted activity, newest first. Open an entry for its journal.':'Filtered by net cash movement. Cash movement is not the same as profit.'}</p>
-   <details className="rf-history-options"><summary>Search and filter by account</summary>
+   <details className="rf-history-options">
+    <summary><SlidersHorizontal size={14} aria-hidden="true"/>Search and filter by account</summary>
+    <p className="rf-history-caption">Newest first. Open a row for its journal. Income and Expenses filter by cash movement, not accounting profit.</p>
     <label>Account<select aria-label="Journal account" value={account} onChange={e=>{setAccount(e.target.value);setLimit(30);}}><option value="all">All accounts</option>{a.balances.map(b=><option key={b.accountId} value={b.accountId}>{accountName(b.accountId)}</option>)}</select></label>
-    <label>Search<input value={search} onChange={e=>{setSearch(e.target.value);setLimit(30);}}/></label>
+    <label>Search<input type="search" value={search} onChange={e=>{setSearch(e.target.value);setLimit(30);}}/></label>
    </details>
-   <p className="rf-history-caption">{filtered.length.toLocaleString('en-IN')} {filtered.length===1?'entry':'entries'}</p>
+   {(account!=='all'||search)&&<div className="rf-history-active"><span>Account or search filter active</span><button type="button" onClick={()=>{setAccount('all');setSearch('');setLimit(30);}}>Clear filters</button></div>}
    {filtered.slice(0,limit).map(({entry,cash})=><TransactionRow key={entry.eventId} entry={entry} cash={cash}/>)}
    {filtered.length===0&&<p>No posted entries match this view.</p>}
    {limit<filtered.length&&<button type="button" onClick={()=>setLimit(v=>v+30)}>Show more</button>}
   </>}
  </section>
  {historyFilter==='summary'&&<>
+ <BalanceFlow journal={a.journal} cashMinor={l.cashMinor}/>
  <section className="rf-card"><h2>Company activity</h2><div className="rf-discovery" aria-label="Finance shortcuts">
   <div><Pair label="Credit grade">{f.creditRisk.grade}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('bank'))}>Open banking and credit</button></div>
   <div><Pair label="Fictional IPO">{f.ipoEligibility.eligible?'Eligible for a reviewed offer':f.ipoEligibility.reason}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('company'))}>Open IPO, shares and dividends</button></div>

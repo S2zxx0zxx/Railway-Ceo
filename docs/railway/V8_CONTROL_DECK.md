@@ -1,0 +1,9 @@
+# Railway Control Deck draft
+
+The latest installed Android Finance screenshots showed the old full-page, boxed UI. In this draft, Finance, Company, Shop and Yard open as an accessible overlay; the operation map stays mounted and retains its camera. It is inert behind the modal. The existing in-game close/back controls still return to it.
+
+- Game UI references: [Rail Route](https://store.steampowered.com/app/1124180/Rail_Route/) for operating map context and [Mini Metro](https://dinopoloclub.com/games/mini-metro/) for direct map controls.
+- Owner-directed Finance reference: [FinCo-Pilot’s public product tour](https://fincopilot.app/welcome/) and its actual [dashboard screenshot](https://fincopilot.app/welcome/product/dashboard-desktop.webp). The available-balance hierarchy, neutral surfaces, signed movement colors and grouped tools are reimplemented with Railway CEO’s real saved values. Cash flow is plotted in posting order, not as an invented forecast. No FinCo application code, personal account data, services, product assets, or sample amounts are imported.
+- Fleet, Orders, catalogue, service, timetable, fuel, spot, route tickets, receipts, map controls and the private in-game menus use the game’s darker control-panel treatment. Only approved original Railway CEO artwork is used. The simulator, finance commands, route graph and save schema are not changed by this UI branch.
+- Reproduce with a sealed private bundle: `node tools/private-play/verify_control_deck.mjs <bundle> <evidence>`. This exercises the 360–390 px mobile layout, Finance subpanes, catalogue and saved order history, a committed energy refill, maintenance and timetable, then an actual route dispatch and saved-receipt view.
+- This is a stacked draft on the playable-network branch, not an Android release. Native APK safe area and in-place upgrade of this exact UI on a physical phone remain to be tested. Onboarding and other release gates are unchanged.

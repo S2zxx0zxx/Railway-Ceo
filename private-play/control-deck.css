@@ -1,0 +1,135 @@
+/* Shared private-game visual language. No external fonts, images or network requests. */
+.rc-game,.rc-checklist,.rc-service{--deck-ink:#eaf4f0;--deck-muted:#a7beb9;--deck-line:#38514a;--deck-panel:#142521;--deck-recess:#0e1d19;--deck-signal:#8ce3bd;--deck-amber:#ffc96b;--navy:#132722;--yellow:#ffc96b;--blue:#69aedd}
+.rc-game button:focus-visible{outline-color:var(--deck-amber)}
+.rc-game button:where(.rc-primary-action,.rc-detail,.rc-fleet-secondary){min-height:44px}
+.rc-game .rc-hud{background:linear-gradient(110deg,#21362e,#12231e 55%,#0b1b16);border-bottom:1px solid #5a7464;padding-inline:9px;gap:5px}
+.rc-game .rc-hud-value small{color:#a9bfb5;font:700 clamp(8px,2.1vw,12px)/1.1 ui-monospace,monospace;letter-spacing:.1em}
+.rc-game .rc-hud-value strong{color:var(--deck-ink);font-weight:740;font-variant-numeric:tabular-nums}
+.rc-game .rc-hud-value .rc-points{color:var(--deck-amber)}
+.rc-game .rc-company-strip{background:#10231fea;color:#e7f1ec;border:1px solid #476354;border-top:0;border-radius:0 0 11px 11px}
+.rc-side-nav button{gap:0;color:var(--deck-ink);min-height:44px}
+.rc-game .rc-side-nav .rc-hex{aspect-ratio:1.75;clip-path:none;border:1px solid #516e60;border-radius:9px 9px 0 0;background:linear-gradient(150deg,#253f34,#10211c);width:100%}
+.rc-game .rc-side-nav .rc-hex svg{width:21px;height:21px;color:var(--deck-signal)}
+.rc-game .rc-side-nav button span:last-child{background:#10231f;color:#f0f6f1;border:1px solid #516e60;border-top:0;border-radius:0 0 6px 6px;font-size:clamp(8px,1.9vw,11px);font-weight:720;letter-spacing:.04em}
+.rc-game .rc-side-nav .rc-shop .rc-hex svg,.rc-game .rc-side-nav .rc-shop span:last-child{color:var(--deck-amber)}
+.rc-game .rc-list-toggle,.rc-game .rc-drawer-handle{background:#152720;color:var(--deck-signal);border-color:#4b675c}
+.rc-game .rc-panel,.rc-game .rc-ticket-review{background:#13241ff8;color:var(--deck-ink);border:1px solid #577267;box-shadow:0 12px 34px #07150980;border-radius:14px}
+.rc-game .rc-panel p{color:var(--deck-muted)}
+.rc-game .rc-panel button,.rc-game .rc-ticket-secondary,.rc-game .rc-fleet-secondary{background:#25463a;border:1px solid #54746a;color:var(--deck-ink);border-radius:7px;min-height:40px;padding:6px 8px}
+.rc-game .rc-panel .rc-panel-actions button,.rc-game .rc-primary-action,.rc-game .rc-ticket-footer button:not(.rc-ticket-secondary){background:linear-gradient(150deg,#9ce9c8,#63c29a);color:#10251b;border:1px solid #a4e9ce;min-height:44px;font-weight:790}
+.rc-game .rc-panel .rc-panel-actions .rc-cancel{background:#20352d;border-color:#465f56;color:var(--deck-ink)}
+.rc-game .rc-destination-panel .rc-mode{border-color:#354c43}
+.rc-game .rc-destination-panel .rc-mode button[aria-pressed=false],.rc-game .rc-map-calls{background:#0e1f19;color:var(--deck-muted);border-color:var(--deck-line)}
+.rc-game .rc-map-calls summary{color:var(--deck-signal)}
+.rc-game .rc-coach,.rc-game .rc-game-error{border:1px solid var(--deck-line);background:#10221e;color:var(--deck-ink)}
+.rc-game .rc-game-error{border-color:#a76456;color:#ffc6ae}
+.rc-game .rc-game-error button{color:var(--deck-amber)}
+.rc-deck-notice{display:flex;align-items:center;gap:12px;padding:14px;color:var(--deck-ink)}
+.rc-deck-notice svg{color:var(--deck-signal);width:23px}.rc-deck-notice small{display:block;color:var(--deck-muted)}
+
+/* Orders and accounting sit inside the map-attached deck. Tools and lists use one surface, not nested page cards. */
+.rc-game-overlay[data-embedded] .rf{--rf-bg:var(--deck-recess);--rf-card:var(--deck-panel);--rf-card-alt:#1b3028;--rf-gold:var(--deck-amber);--rf-ink:var(--deck-ink);--rf-muted:var(--deck-muted);--rf-line:var(--deck-line);--rf-blue:#27574a;--rf-green:#235b43;background:var(--deck-recess);min-height:0;padding:11px 11px 16px;max-width:none;margin:0;color-scheme:dark;overflow-wrap:anywhere}
+.rc-game-overlay[data-embedded] .rf-top{margin-bottom:8px;padding:0 0 8px;align-items:center}
+.rc-game-overlay[data-embedded] .rf-top h1{margin:0;font-size:21px;line-height:1.15}
+.rc-game-overlay[data-embedded] .rf-top small{display:none}
+.rc-game-overlay[data-embedded] .rf-top button{min-height:44px;min-width:44px;padding:5px 8px;color:var(--deck-signal)}
+.rc-game-overlay[data-embedded] .rf button,.rc-game-overlay[data-embedded] .rf input,.rc-game-overlay[data-embedded] .rf select{background:#172e25;border-color:#435f53;border-radius:7px;padding-block:7px}
+.rc-game-overlay[data-embedded] .rf button[aria-pressed=true]{color:var(--deck-signal);background:#1b392e;border-color:#699884}
+.rc-game-overlay[data-embedded] .rf-nav{gap:1px;margin-bottom:9px;padding:3px;background:#0c1a17;border-bottom:1px solid #496552;border-radius:7px}
+.rc-game-overlay[data-embedded] .rf-nav button{min-height:44px;padding:3px 1px;border-width:0 0 2px;border-radius:0;background:transparent;font-size:clamp(9px,2.55vw,12px);line-height:1.13}
+.rc-game-overlay[data-embedded] .rf-nav button[aria-pressed=true]{border-bottom-color:var(--deck-signal);background:#19352a;color:var(--deck-signal)}
+.rc-game-overlay[data-embedded] .rf-card{padding:11px 8px;margin-bottom:8px;border:0;border-top:1px solid var(--deck-line);border-radius:0;background:transparent;box-shadow:none}
+.rc-game-overlay[data-embedded] .rf-sub{padding:9px 0;border-color:var(--deck-line)}
+.rc-game-overlay[data-embedded] .rf-hud{gap:1px;margin:0 0 8px;border-bottom:1px solid #3e5a4b;background:#12271e;border-radius:8px}
+.rc-game-overlay[data-embedded] .rf-hud>div{box-shadow:none;border:0;border-radius:0;background:transparent;padding:6px 8px}
+.rc-game-overlay[data-embedded] .rf .rf-confirm{padding:11px 9px;border:1px solid #739782;border-left:4px solid var(--deck-amber);background:#20382c;border-radius:7px}
+.rc-game-overlay[data-embedded] .rf .rf-primary{background:#a5e7c5;color:#102719;border-color:#b6eccf}
+.rc-game-overlay[data-embedded] .rf .rf-danger{background:#3a2729;color:#ffd6cd;border-color:#8a5656}
+.rc-game-overlay[data-embedded] .rf .rf-action>button:not(:disabled){border-left:3px solid #70c79f;text-align:left}
+.rc-game-overlay[data-embedded] .rf .rf-order-card{background:#20362d;border-color:#476356}
+.rc-game-overlay[data-embedded] .rf .rf-order-filters button[aria-pressed=true],.rc-game-overlay[data-embedded] .rf .rf-order-card button[aria-pressed=true]{color:var(--deck-amber);background:#2b3828;border-color:#a8854a}
+.rc-game-overlay[data-embedded] .rf .rf-order-history li{border-color:#395748}
+
+/* Live tickets and receipts share the control deck trim without changing their controls. */
+.rc-game .rc-ticket-header{background:linear-gradient(130deg,#274435,#142723 48%,#0c1e17);border-bottom:1px solid #4d6b60;color:var(--deck-ink)}
+.rc-game .rc-ticket-header h2{letter-spacing:.1em;font-size:14px}
+.rc-game .rc-ticket-header button{color:var(--deck-signal)}
+.rc-game .rc-ticket-scroll{padding:8px;gap:6px}
+.rc-game .rc-ticket-box{box-sizing:border-box;background:#1a2d25;color:var(--deck-ink);border-color:#3c5449}
+.rc-game .rc-ticket-box h3{background:#20392e;color:var(--deck-signal);font-size:10px;letter-spacing:.1em;border-bottom:1px solid #466458}
+.rc-game .rc-ticket-values>div{border-color:#354b41}
+.rc-game .rc-ticket-values dt{color:var(--deck-muted)}
+.rc-game .rc-ticket-values dd,.rc-game .rc-ticket-path{font-variant-numeric:tabular-nums}
+.rc-game .rc-ticket-footer,.rc-game .rc-ticket-stop-dot{background:#0f221a;border-color:#587569;color:var(--deck-ink)}
+.rc-game .rc-ticket-fares,.rc-game .rc-ticket-identity input,.rc-game .rc-ticket-fares input,.rc-game .rc-ticket-return select{background:#11231b;color:var(--deck-ink);border-color:#557268}
+.rc-game .rc-ticket-line-name{color:var(--deck-signal)}.rc-game .rc-ticket-warning{color:var(--deck-amber)}
+.rc-game .rc-ticket-review[data-deck-receipt] .rc-ticket-header{border-bottom:2px solid #6cad93}
+.rc-game .rc-ticket-review[data-deck-receipt=reserved] .rc-ticket-header{border-color:var(--deck-amber)}
+.rc-game .rc-ticket-review[data-deck-receipt=cancelled] .rc-ticket-header{border-color:#c98472}
+
+/* Fleet drawer, settings and timetable use the same instrument rail and pressed states. */
+.rc-game .rc-fleet-drawer{background:#10231fea;border-color:#587466;color:var(--deck-ink)}
+.rc-game .rc-drawer-title,.rc-game .rc-drawer-tabs,.rc-game .rc-fleet-columns,.rc-game .rc-route-actions{background:#1b3428;color:var(--deck-ink)}
+.rc-game .rc-drawer-tabs button[aria-pressed=true]{color:var(--deck-signal);background:#2a5141;border-bottom:2px solid #8bceab}
+.rc-game .rc-fleet-row-wrap,.rc-game .rc-train-card,.rc-game .rc-train-card header,.rc-game .rc-fleet-facts,.rc-game .rc-fleet-operation,.rc-game .rc-fleet-empty,.rc-game .rc-fleet-service-switch{background:#152b22;border-color:#45675b;color:var(--deck-ink)}
+.rc-game .rc-fleet-compact-row,.rc-game .rc-train-card header button,.rc-game .rc-train-card header strong{color:var(--deck-ink)}
+.rc-game .rc-fleet-line small,.rc-game .rc-fleet-operation p{color:var(--deck-muted)}
+.rc-game .rc-fleet-facts>div{border-color:#375247}
+.rc-game .rc-card-row{background:#234236;color:var(--deck-ink)}
+.rc-game .rc-card-row strong{color:var(--deck-signal)}
+.rc-game .rc-detail{background:#245143;color:var(--deck-ink)}
+.rc-game .rc-map-popover,.rc-game .rc-map-controls-row>div{background:#142920;color:var(--deck-ink);border:1px solid #546f63;box-shadow:0 5px 15px #09181360}
+.rc-game .rc-map-controls-row button,.rc-game .rc-map-popover-close,.rc-game .rc-map-switch,.rc-game .rc-map-theme{background:#172e25;color:var(--deck-ink);border-color:#3d5d50}
+.rc-game .rc-map-theme small{color:var(--deck-muted)}
+.rc-game .rc-map-controls-row button[aria-expanded=true],.rc-game .rc-map-theme[aria-pressed=true]{background:#285243;color:var(--deck-signal);border-color:#83bc9b}
+.rc-game-overlay .rc-menu-settings,.rc-game-overlay .rc-menu-description,.rc-game-overlay .rc-menu-account,.rc-game-overlay .rc-schedule-note,.rc-game-overlay .rc-schedule-card{background:var(--deck-panel);color:var(--deck-ink);border-color:var(--deck-line)}
+.rc-game-overlay .rc-menu-description p,.rc-game-overlay .rc-schedule-card details,.rc-game-overlay .rc-schedule-values dt{color:var(--deck-muted)}
+.rc-game-overlay .rc-menu-description details,.rc-game-overlay .rc-schedule-values>div{border-color:var(--deck-line)}
+.rc-game-overlay .rc-menu-settings select,.rc-game-overlay .rc-menu-button,.rc-game-overlay .rc-schedule-card button,.rc-game-overlay .rc-schedule-card select,.rc-game-overlay .rc-schedule-card input{background:#18382d;border:1px solid #547d6a;color:var(--deck-ink);min-height:44px;border-radius:7px}
+.rc-game-overlay .rc-menu-switch[aria-checked=true]{background:#4b926e}
+.rc-game-overlay .rc-schedule-alert{background:#392725;color:#ffd4c4}
+.rc-game-overlay .rc-company-build-rules,.rc-game-overlay .rc-build-rules{color:#27392f}
+.rc-checklist-frame,.rc-checklist-top{background:#172e24;border-color:#49675b;color:var(--deck-amber)}
+.rc-checklist-scroll,.rc-checklist-summary,.rc-checklist-empty,.rc-checklist-row,.rc-checklist-row:nth-child(even){background:#152921;color:var(--deck-ink);border-color:#375448}
+.rc-checklist-group h3{background:#1f392e;color:var(--deck-signal)}
+.rc-checklist-mission>span{color:var(--deck-muted)}.rc-checklist-row-completed .rc-checklist-mission strong{color:var(--deck-signal)}
+.rc-checklist-claim,.rc-checklist-close{background:#275341;color:#e4f6ef;border:1px solid #739d8b;min-height:44px}
+@media(orientation:landscape) and (max-height:500px){.rc-game .rc-side-nav button{min-height:32px}.rc-game .rc-side-nav .rc-hex svg{width:15px;height:15px}}
+.rc-game .rc-service-dialog[open]{position:fixed;inset:auto 0 max(9px,env(safe-area-inset-bottom));margin:0 auto;max-height:calc(100dvh - max(14dvh,calc(env(safe-area-inset-top) + 59px)) - max(9px,env(safe-area-inset-bottom)));border:1px solid #5c7669;border-radius:18px 18px 12px 12px}
+.rc-game .rc-service-dialog::backdrop{background:linear-gradient(180deg,#07120c38,#060f0bd4)}
+@media(orientation:landscape) and (min-width:680px){.rc-game .rc-service-dialog[open]{inset:max(8px,env(safe-area-inset-top)) max(10px,env(safe-area-inset-right)) max(8px,env(safe-area-inset-bottom)) auto;margin:0;width:min(52vw,590px);max-height:none}}
+.rc-game-overlay[data-embedded] .rc-overlay-close{min-height:36px;min-width:36px}
+.rc-game-overlay[data-deck-variant=finance]{--deck-ink:#f5f5f7;--deck-muted:#aeafb5;--deck-line:#303136;--deck-panel:#19191c;--deck-recess:#111112;--deck-signal:#72d8b6;--deck-amber:#80d6bb;--overlay-navy:#151516}
+.rc-game-overlay[data-deck-variant=finance] .rc-overlay-shell{border-color:#515157;box-shadow:0 16px 46px #0009}
+.rc-game-overlay[data-deck-variant=finance] .rc-overlay-title{background:#151516}
+.rc-game-overlay[data-deck-variant=finance] .rc-deck-serial{font:650 10px/1.2 system-ui,sans-serif;letter-spacing:.11em;color:#b7b8bf}
+.rc-game-overlay[data-deck-variant=finance] .rc-overlay-close{background:#1b1b1f;color:#e1e1e5;border-color:#424248}
+.rc-game-overlay[data-deck-variant=finance] .rf{--rf-blue:#233a32;--rf-card-alt:#222226;padding:12px;background:var(--deck-recess)}
+.rc-game-overlay[data-deck-variant=finance] .rf-top button{background:#1a1a1d;color:#e4e4ea;border-color:#343438}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-ledger-instrument{background:#19191c;border:1px solid #252528;border-radius:14px;box-shadow:none;padding:13px 14px 12px}
+.rc-game-overlay[data-deck-variant=finance] .rf-ledger-instrument-head{color:#b9bac1}
+.rc-game-overlay[data-deck-variant=finance] .rf-ledger-instrument-head>span{letter-spacing:0;text-transform:none;font-size:11px}
+.rc-game-overlay[data-deck-variant=finance] .rf-ledger-readouts .rf-ledger-cash{display:grid;gap:3px;border-bottom:1px solid #343439;padding:4px 0 9px}
+.rc-game-overlay[data-deck-variant=finance] .rf-ledger-cash dd{color:#f6f6f8;font-weight:740;font-size:clamp(25px,7.7vw,40px);line-height:1.08;letter-spacing:-.025em}
+.rc-game-overlay[data-deck-variant=finance] .rf-ledger-readouts [data-polarity=loss] dd,.rc-game-overlay[data-deck-variant=finance] .rf-flow [data-positive=false]{color:#ffa7aa}
+.rc-game-overlay[data-deck-variant=finance] .rf-ledger-readouts [data-polarity=gain] dd{color:#75d7af}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-finance-command{background:#151517;border-color:#2f3035}
+.rc-game-overlay[data-deck-variant=finance] .rf-finance-command button[aria-pressed=true]{background:#1d2b26}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-card:not(.rf-confirm){background:#19191c;border:1px solid #27272b;border-radius:11px;padding:11px;margin-bottom:8px}
+.rc-game-overlay[data-deck-variant=finance] .rf :is(button,input,select){background:#202024;border-color:#37373c}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-nav button{background:transparent;border-color:transparent}
+.rc-game-overlay[data-deck-variant=finance] .rf button[aria-pressed=true]{color:#9de4c9;background:#1d2e27;border-color:#4f8873}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-nav button[aria-pressed=true]{border-color:transparent transparent #70d3ad;background:#1c2b24}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-history-filters{padding:3px;background:#111112;border-radius:8px;gap:1px}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-history-filters button{border-color:transparent;min-height:42px}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-history-filters button[aria-pressed=true]{border-color:#37574a}
+.rc-game-overlay[data-deck-variant=finance] .rf-transaction .rf-transaction-icon{background:#29292d;border-radius:50%}
+.rc-game-overlay[data-deck-variant=finance] .rf-transaction[data-cash-direction=in] .rf-transaction-icon{background:#17362a}
+.rc-game-overlay[data-deck-variant=finance] .rf-transaction[data-cash-direction=out] .rf-transaction-icon{background:#37252a}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-confirm{background:#182721;border-color:#456e5e;border-left-color:#7ed7b6}
+.rc-game-overlay[data-deck-variant=finance] .rf .rf-primary{color:#11241b;background:#a3e3c5}
+.rf-finco-flow svg{display:block;width:100%;height:auto;margin-bottom:5px}
+.rf-finco-flow [data-positive=true]{color:#86e1bd}
+.rf-finco-flow [data-positive=false]{color:#ffa7aa}
+.rc-game button,.rc-game-overlay button,.rc-game-overlay summary,.rc-game [role=button]{-webkit-tap-highlight-color:transparent}
+.rc-game button:not(:disabled):active,.rc-game-overlay button:not(:disabled):active{filter:brightness(1.15)}

@@ -80,14 +80,14 @@ function PriceHistory({history,unit}:{history:History;unit:Unit}){
   const label=unit==='mL'?'Diesel':'Electricity';
   return <>
     <svg className="rc-energy-chart" viewBox="0 0 318 170" role="img" aria-label={label+' saved price history'}>
-      <defs><linearGradient id={fillId} x2="0" y2="1"><stop stopColor="#69a6db" stopOpacity=".72"/><stop offset="1" stopColor="#69a6db" stopOpacity=".04"/></linearGradient></defs>
+      <defs><linearGradient id={fillId} x2="0" y2="1"><stop stopColor="var(--energy-fill)" stopOpacity=".72"/><stop offset="1" stopColor="var(--energy-fill)" stopOpacity=".04"/></linearGradient></defs>
       <g transform="translate(0 5) scale(1 1.24)">
-      {[12,42,72,102].map(y=><path key={y} d={`M18 ${y}H300`} stroke="#d3dbea" fill="none"/>)}
-      <path d="M18 12 V105 H300" fill="none" stroke="#8b98ae"/>
-      {coords.length===1?<circle cx={coords[0].x} cy={coords[0].y} r="4" fill="#2c79cb"/>:<polyline points={coords.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="#2c79cb" strokeWidth="2.5"/>}
+      {[12,42,72,102].map(y=><path key={y} d={`M18 ${y}H300`} stroke="var(--deck-edge)" fill="none"/>)}
+      <path d="M18 12 V105 H300" fill="none" stroke="var(--deck-muted)"/>
+      {coords.length===1?<circle cx={coords[0].x} cy={coords[0].y} r="4" fill="var(--energy-tone)"/>:<polyline points={coords.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="var(--energy-tone)" strokeWidth="2.5"/>}
       {coords.length>1&&<path d={'M'+coords[0].x+' 105 L'+coords.map(p=>p.x+' '+p.y).join(' L')+' L'+coords.at(-1)!.x+' 105 Z'} fill={'url(#'+fillId+')'}/>}
-      {coords.map((p,i)=><circle key={points[i].simTimeS} cx={p.x} cy={p.y} r="2.4" fill="#4388ca"/>)}
-      </g><text x="18" y="159" fill="#544f58" fontSize="9">{displayTime(first)}</text><text x="300" y="159" textAnchor="end" fill="#544f58" fontSize="9">{displayTime(points.at(-1)!.simTimeS)}</text>
+      {coords.map((p,i)=><circle key={points[i].simTimeS} cx={p.x} cy={p.y} r="2.4" fill="var(--energy-tone)"/>)}
+      </g><text x="18" y="159" fill="var(--deck-muted)" fontSize="9">{displayTime(first)}</text><text x="300" y="159" textAnchor="end" fill="var(--deck-muted)" fontSize="9">{displayTime(points.at(-1)!.simTimeS)}</text>
     </svg>
     <p className="rc-energy-chart-caption">{points.length} saved observation{points.length!==1?'s':''} · {money(priceFor1000(String(lo),history.priceQuantity))}–{money(priceFor1000(String(hi),history.priceQuantity))} per 1,000 {unitLabel(unit)}</p>
   </>;
@@ -210,7 +210,8 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',inventory,revi
             <div className="rc-energy-gauge" role="meter" aria-label="Storage utilisation" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill.actual} aria-valuetext={amount(held,unit)+' of '+amount(stock.capacity,unit)} style={{'--energy-actual':fill.actual/100,'--energy-preview':fill.preview/100} as CSSProperties}>
              <div className="rc-energy-gauge-preview" aria-hidden="true"/>
              <div className="rc-energy-gauge-actual" aria-hidden="true"/>
-             <span>{unit==='mL'?<Fuel/>:<Zap/>}</span>
+             <span aria-hidden="true">{unit==='mL'?<Fuel/>:<Zap/>}</span>
+             <strong aria-hidden="true">{fill.actual}%</strong>
             </div>
             <dl><Pair label="Remaining capacity"><AmountLabel value={BigInt(stock.capacity)-held} unit={unit}/></Pair><Pair label="Current holding"><AmountLabel value={held} unit={unit}/></Pair>
              <Pair label="Reserved inventory"><AmountLabel value={BigInt(stock.reserved)} unit={unit}/></Pair></dl>

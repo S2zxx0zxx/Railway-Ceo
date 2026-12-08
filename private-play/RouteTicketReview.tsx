@@ -168,7 +168,7 @@ export function DepartureReceiptPanel({trip,stations,onClose,atSimS,onCancelRese
   const loads=payloadLegRows(receipt,stations);
   const reserved=energy&&!energy.closed?energyTotals(energy.allocations):[];
   const consumed=energy?.closed?energyTotals(energy.closed.consumed):[];
-  return <section className="rc-ticket-review" aria-label="Departure summary">
+  return <section className="rc-ticket-review" data-deck-receipt={settled?'settled':closure?.outcome==='cancelled'?'cancelled':waiting?'reserved':'running'} aria-label="Departure summary">
     <header className="rc-ticket-header"><button type="button" aria-label="Close departure summary" onClick={onClose}><X size={21}/></button><h2>{settled?'ARRIVAL SUMMARY':closure?.outcome==='cancelled'?'TRIP CANCELLED':'DEPARTURE SUMMARY'}</h2></header>
     <div className="rc-ticket-scroll">
       <section className="rc-ticket-box"><h3>TRIP RECEIPT</h3>
