@@ -482,8 +482,9 @@ try {
   }
   const fleetClose=game.getByRole('button',{name:'Close train list'});
   if(await fleetClose.count())await fleetClose.click();
-  await game.getByRole('button',{name:'Zoom in',exact:true}).click();
-  await game.getByRole('button',{name:'Zoom out',exact:true}).click();
+  const zoomIn=game.getByRole('button',{name:'Zoom in',exact:true}),zoomOut=game.getByRole('button',{name:'Zoom out',exact:true});
+  // The active route may have already fitted to the maximum camera zoom.
+  if(await zoomIn.isEnabled()){await zoomIn.click();await zoomOut.click();}else{await zoomOut.click();await zoomIn.click();}
   if(cli['checklist-service']){
     await game.getByRole('button',{name:'CHECKLIST',exact:true}).tap();
     const checklist=page.getByRole('dialog',{name:'Checklist'});
@@ -517,7 +518,7 @@ try {
   }
   if(cli['gameplay-panels']){
     await game.getByRole('button',{name:'FINANCE',exact:true}).tap();
-    await page.getByRole('heading',{name:'Company & finance',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Finance',exact:true}).waitFor();
     const tabs=page.getByRole('navigation',{name:'Financial sections'});
     await tabs.getByRole('button',{name:'Bank',exact:true}).tap();
     await page.getByRole('heading',{name:'Banking & liabilities',exact:true}).waitFor();
@@ -560,18 +561,24 @@ try {
   }
   await page.getByRole('status').filter({ hasText: /Committed:/ }).waitFor({ timeout: 20000 });
 
+  await page.getByRole('navigation', {name:'Order sections'}).getByRole('button',{name:'Order history',exact:true}).click();
+  const history = page.getByRole('region',{name:'Order history',exact:true});
+  await history.getByText(/Purchased · /).waitFor();
+  await page.screenshot({path:`${outDir}/04b_order_history_390.png`});
+
   // 4. Finance & fail-closed fictional IPO (no approved policy in private play)
   await page.getByRole('button', { name: 'Back', exact: true }).click();
   await game.waitFor();
   await game.getByRole('navigation',{name:'Game navigation'}).getByRole('button',{name:'COMPANY',exact:true}).click();
-  await page.getByRole('navigation',{name:'Financial sections'}).getByRole('button',{name:'Summary',exact:true}).click();
+  await page.getByRole('navigation',{name:'Financial sections'}).getByRole('button',{name:'History',exact:true}).click();
+  await page.getByRole('group',{name:'Transaction filters'}).getByRole('button',{name:'Summary',exact:true}).click();
   await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
   await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
   await page.getByRole('navigation').getByRole('button', { name: 'Company', exact: true }).click();
   const ipoPreview=page.getByRole('button', { name: 'Preview IPO share issue', exact: true });
   await ipoPreview.waitFor();
   assert.equal(await ipoPreview.isDisabled(),true,'No approved private-play IPO policy may issue shares');
-  await page.getByText('IPO approval policy is not configured for this save.',{exact:true}).waitFor();
+  await page.getByText(/IPO approval policy is not configured for this save|not reached the approved minimum operating age/).first().waitFor();
   assert.equal(await page.getByRole('heading',{name:'Confirm ipo-issue',exact:true}).count(),0);
   await page.screenshot({ path: `${outDir}/06_finance_ipo_390.png`, fullPage: true });
 

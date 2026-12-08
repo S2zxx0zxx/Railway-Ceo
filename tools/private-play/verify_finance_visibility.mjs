@@ -84,11 +84,17 @@ try{
  let p=a.page;
  await createCompany(p);
  await finance(p);
- await p.getByRole('heading',{name:'Company & finance',exact:true}).waitFor();
- await p.getByRole('heading',{name:'Company activity',exact:true}).waitFor();
+ await p.getByRole('heading',{name:'Finance',exact:true}).waitFor();
+ await p.getByRole('heading',{name:'Transactions',exact:true}).waitFor();
+ const historyFilters=p.getByRole('group',{name:'Transaction filters'});
+ await historyFilters.getByRole('button',{name:'Income',exact:true}).click();
+ assert.equal(await p.locator('.rf-transaction[data-cash-direction="out"]').count(),0);
+ await historyFilters.getByRole('button',{name:'Expenses',exact:true}).click();
+ assert.equal(await p.locator('.rf-transaction[data-cash-direction="in"]').count(),0);
+ await historyFilters.getByRole('button',{name:'All',exact:true}).click();
  assert.equal((await savedLoans(p)).length,0);
  await screen(p,'02-finance-actual-summary');
- await p.getByRole('button',{name:'Open IPO, shares and dividends',exact:true}).click();
+ await p.getByRole('button',{name:'Exchange',exact:true}).click();
  await p.getByRole('heading',{name:'Issue fictional IPO equity',exact:true}).waitFor();
  assert.ok(await p.getByRole('button',{name:'Preview IPO share issue',exact:true}).isDisabled());
  await p.getByText('The company has not reached the approved minimum operating age.',{exact:true}).scrollIntoViewIfNeeded();
@@ -126,11 +132,11 @@ try{
   await game(p).getByRole('button',{name:'Close train list'}).click();
  }
  await finance(p);
- await p.getByRole('button',{name:'Inspect accounting entries',exact:true}).click();
- await p.getByRole('heading',{name:'Transaction journal',exact:true}).waitFor();
+ await p.getByRole('heading',{name:'Transactions',exact:true}).waitFor();
+ await p.getByText('Search and filter by account',{exact:true}).click();
  const search=p.getByRole('textbox',{name:'Search',exact:true});
  await search.fill(posted[0].commandId);
- await p.getByText('1 matching entries',{exact:true}).waitFor();
+ await p.getByText('1 entry',{exact:true}).waitFor();
  await screen(p,'07-finance-posted-journal-after-restart');
  assert.deepEqual(errors,[]);
  const result={before:beforeBuild.sourceCommit,after:afterBuild.sourceCommit,screenCount:7,verdict:'PASS: finance now reaches actual summary, bank, credit, IPO gate and journal; loan review does not post; confirmed loan posts once and survives restart',loan:posted[0],untested:'A newly opened company is not eligible; no positive IPO issue, secondary trade or dividend committed in this browser run.'};

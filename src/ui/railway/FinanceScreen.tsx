@@ -2,11 +2,12 @@ import {CreditRiskCard,ShareActivity,lenderWindow,principalReviewReason} from '.
 import {FinanceStatements,MoneyRows,Pair,money} from './FinanceStatements';
 import {confirmReviewed,type ClockReview,type RunSerialized} from './confirm-reviewed';
 import {useEffect,useRef,useState} from 'react';
-import {Wallet,Landmark,Fuel,Building2,Receipt,RefreshCw} from 'lucide-react';
+import {Landmark,Fuel,Building2,Receipt,RefreshCw,ArrowDownLeft,ArrowUpRight,ArrowLeftRight,Users} from 'lucide-react';
 import type {createRailwayStore} from '../../rail/persistence';
 import {bindRailwayLifecycle,type createOfflineRunner} from '../../rail/offline/lifecycle';
 import './fleet.css';
 import './finance.css';
+import './finance-history.css';
 
 type Store=ReturnType<typeof createRailwayStore>;
 type Runner=ReturnType<typeof createOfflineRunner>;
@@ -30,10 +31,46 @@ function History({history}:{history:NonNullable<Finance['market']>['history'][nu
  <Pair label="Displayed low / high">{money(String(lo))} / {money(String(hi))}</Pair><details><summary>Recorded price points</summary>{tail.map(p=><Pair key={p.simTimeS} label={'Simulation second '+p.simTimeS}>{money(p.priceMinor)}</Pair>)}</details></section>;
 }
 function Postings({journal}:{journal:Finance['accounting']['journal']}){return <>{journal.map(j=><article className="rf-sub" key={j.eventId}><strong>{j.commandId}</strong><small className="rf-line">Simulation second {j.simTimeS} · {j.eventId}</small>{j.postings.map((p,i)=><Pair key={i} label={p.accountId}>{p.debitMinor!=='0'?'Dr '+money(p.debitMinor):'Cr '+money(p.creditMinor)}</Pair>)}</article>)}</>;}
+type JournalEntry=Finance['accounting']['journal'][number];
+type HistoryFilter='all'|'income'|'expenses'|'summary';
+const historyFilters=[['all','All'],['income','Income'],['expenses','Expenses'],['summary','Summary']] as const;
+const accountName=(id:string)=>id.replaceAll('-',' ').replace(/^./,c=>c.toUpperCase());
+function simulationDate(seconds:number){
+ const day=Math.floor(seconds/86400)+1,hour=Math.floor(seconds%86400/3600),minute=Math.floor(seconds%3600/60);
+ return 'Sim day '+day.toLocaleString('en-IN')+' · '+String(hour).padStart(2,'0')+':'+String(minute).padStart(2,'0');
+}
+export function postedCashMovement(journal:JournalEntry){
+ return journal.postings.reduce((minor,p)=>p.accountId==='cash'?minor+BigInt(p.debitMinor)-BigInt(p.creditMinor):minor,0n);
+}
+function transactionName(journal:JournalEntry,cash:bigint){
+ const accounts=[...new Set(journal.postings.filter(p=>p.accountId!=='cash').map(p=>p.accountId))];
+ const has=(id:string)=>accounts.includes(id);
+ if(has('opening-equity'))return 'Opening equity contribution';
+ if(has('issued-equity'))return 'Share issue';
+ if(has('dividends-paid'))return 'Dividend paid';
+ if(has('loan-principal'))return cash>0n?'Loan received':'Loan repayment';
+ if(has('passenger-revenue')||has('cargo-revenue'))return 'Trip settlement';
+ if(has('route-licence'))return 'Route licence';
+ if(has('train-assets'))return cash>0n?'Train sale':cash<0n?'Train purchase':'Train asset adjustment';
+ if(has('energy-inventory')&&cash<0n)return 'Energy purchase';
+ return accounts.length===1?accountName(accounts[0]):'Journal entry';
+}
+function TransactionRow({entry,cash}:{entry:JournalEntry;cash:bigint}){
+ const Icon=cash>0n?ArrowDownLeft:cash<0n?ArrowUpRight:Receipt;
+ return <details className="rf-transaction" data-cash-direction={cash>0n?'in':cash<0n?'out':'none'}>
+  <summary>
+   <span className="rf-transaction-icon"><Icon size={17} aria-hidden="true"/></span>
+   <span className="rf-transaction-label"><strong>{transactionName(entry,cash)}</strong><small title={'Simulation second '+entry.simTimeS}>{simulationDate(entry.simTimeS)}</small></span>
+   <strong className="rf-transaction-amount">{cash>0n?'+':''}{cash===0n?'Non-cash':money(String(cash))}</strong>
+  </summary>
+  {entry.eventId==='r29-opening'&&<p className="rf-history-caption">Opening contribution before starter costs. The available balance above is spendable cash.</p>}
+  <Postings journal={[entry]}/>
+ </details>;
+}
 export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revision,onExit,initialSection='summary'}:{store:Store;runner?:Runner;runSerialized?:RunSerialized;localClock?:ClockReview;revision?:number;onExit?:()=>void;initialSection?:'summary'|'ledger'|'energy'|'bank'|'company'|'staff'}){
- const [data,setData]=useState<Data>(),[tab,setTab]=useState<'summary'|'ledger'|'energy'|'bank'|'company'|'staff'>(initialSection),[unit,setUnit]=useState(''),[qty,setQty]=useState(''),[contract,setContract]=useState(''),[expiry,setExpiry]=useState(''),[loan,setLoan]=useState(''),[repay,setRepay]=useState(''),[rescue,setRescue]=useState(''),[account,setAccount]=useState('all'),[search,setSearch]=useState(''),[limit,setLimit]=useState(30),[preview,setPreview]=useState<Preview>(),[retry,setRetry]=useState<Preview>(),[error,setError]=useState(''),[feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false);
+ const [data,setData]=useState<Data>(),[tab,setTab]=useState<'ledger'|'energy'|'bank'|'company'|'staff'|'exchange'>(initialSection==='summary'?'ledger':initialSection),[unit,setUnit]=useState(''),[qty,setQty]=useState(''),[contract,setContract]=useState(''),[expiry,setExpiry]=useState(''),[loan,setLoan]=useState(''),[repay,setRepay]=useState(''),[rescue,setRescue]=useState(''),[account,setAccount]=useState('all'),[search,setSearch]=useState(''),[limit,setLimit]=useState(30),[preview,setPreview]=useState<Preview>(),[retry,setRetry]=useState<Preview>(),[error,setError]=useState(''),[feedback,setFeedback]=useState(''),[busy,setBusy]=useState(false);
  const [offer,setOffer]=useState(''),[recoveryOffer,setRecoveryOffer]=useState(''),[arrearsPay,setArrearsPay]=useState(''),[principal,setPrincipal]=useState(''),[role,setRole]=useState(''),[employee,setEmployee]=useState('');
- const [dividend,setDividend]=useState('');
+ const [dividend,setDividend]=useState(''),[historyFilter,setHistoryFilter]=useState<HistoryFilter>('all');
  const [ipoBuyer,setIpoBuyer]=useState(''),[ipoSeller,setIpoSeller]=useState(''),[ipoShares,setIpoShares]=useState('100');
  const previewPanel=useRef<HTMLElement>(null);
  useEffect(()=>{if(preview){previewPanel.current?.focus();previewPanel.current?.scrollIntoView({block:'nearest'});}},[preview]);
@@ -69,7 +106,13 @@ export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revi
  const expiryNumber=/^\d+$/.test(expiry)?Number(expiry):NaN;
  const canExpiry=!!f&&Number.isSafeInteger(expiryNumber)&&expiryNumber>f.simTimeS&&expiryNumber-f.simTimeS<=(f.marketPolicy?.maxContractDurationS??0);
  const procureReason=g?.stage!=='HEALTHY'?'Company must be healthy.':!unit?'Choose an energy unit.':!amountOk(qty)?'Enter a positive whole quantity in the selected unit.':'';
- const filtered=a?.journal.filter(j=>(account==='all'||j.postings.some(p=>p.accountId===account))&&(!search||[j.commandId,j.eventId,...j.postings.map(p=>p.accountId)].join(' ').toLowerCase().includes(search.toLowerCase()))).slice().reverse()??[];
+ const filtered=tab==='ledger'&&historyFilter!=='summary'?(a?.journal??[]).flatMap(entry=>{
+  if(account!=='all'&&!entry.postings.some(p=>p.accountId===account))return [];
+  const cash=postedCashMovement(entry);
+  if((historyFilter==='income'&&cash<=0n)||(historyFilter==='expenses'&&cash>=0n))return [];
+  if(search&&![transactionName(entry,cash),entry.commandId,entry.eventId,...entry.postings.map(p=>p.accountId)].join(' ').toLowerCase().includes(search.toLowerCase()))return [];
+  return [{entry,cash}];
+ }).reverse():[];
  const update=(fn:()=>void)=>{setPreview(undefined);fn();};
  const eq=f?.equity??null,eqPol=f?.equityPolicy??null;
  const npcBuyer=ipoBuyer||(eqPol?.npcs[0]?.ownerId??'');
@@ -85,25 +128,43 @@ export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revi
   !sellerHolding||sharesNum>sellerHolding.shares?'Selected seller does not hold that many shares.':
   !stockLimit||sharesNum>stockLimit.maxBuyShares?'Buyer cannot purchase that quantity at the current price.':'';
  return <main className="rf rf-finance" aria-busy={busy}>
- <header className="rf-top"><div><small>RAILWAY CEO</small><h1>Company & finance</h1></div><button type="button" aria-label="Refresh financial state" disabled={busy} onClick={()=>void run(async()=>{await refresh();})}><RefreshCw size={20}/></button>{onExit&&<button type="button" disabled={busy} onClick={onExit}>Back</button>}</header>
+ <header className="rf-top"><div><small>RAILWAY CEO</small><h1>Finance</h1></div><button type="button" aria-label="Refresh financial state" disabled={busy} onClick={()=>void run(async()=>{await refresh();})}><RefreshCw size={20}/></button>{onExit&&<button type="button" disabled={busy} onClick={onExit}>Back</button>}</header>
  {!data||!f||!a||!l||!g?<section className="rf-card"><p role="status">{error?'Unable to read authenticated save.':'Loading financial state…'}</p>{error&&<p role="alert">{error}</p>}</section>:<>
  <div className="rf-hud"><div><small>Cash</small><strong>{money(l.cashMinor)}</strong></div><div><small>Available</small><strong>{money(l.availableCashMinor)}</strong></div><div><small>Accounting profit</small><strong>{money(a.accountingProfitMinor)}</strong></div></div>
- <nav className="rf-nav" aria-label="Financial sections">{([{id:'summary',label:'Summary',icon:Wallet},{id:'ledger',label:'Ledger',icon:Receipt},{id:'energy',label:'Energy',icon:Fuel},{id:'bank',label:'Bank',icon:Landmark},{id:'company',label:'Company',icon:Building2},{id:'staff',label:'Staff',icon:Building2}] as const).map(t=><button type="button" key={t.id} disabled={busy} aria-pressed={tab===t.id} onClick={()=>update(()=>setTab(t.id))}><t.icon size={18}/>{t.label}</button>)}</nav>
+ <nav className="rf-nav" aria-label="Financial sections">{([{id:'ledger',label:'History',icon:Receipt},{id:'bank',label:'Bank',icon:Landmark},{id:'exchange',label:'Exchange',icon:ArrowLeftRight},{id:'company',label:'Company',icon:Building2},{id:'energy',label:'Energy',icon:Fuel},{id:'staff',label:'Staff',icon:Users}] as const).map(t=><button type="button" key={t.id} disabled={busy} aria-pressed={tab===t.id} onClick={()=>update(()=>setTab(t.id))}><t.icon size={18}/>{t.label}</button>)}</nav>
  {blocked&&<p className="rf-blocked">{blocked} {runner&&data.view.catchupPending&&<button type="button" onClick={()=>wakeRef.current?.()}>Continue catch-up</button>}</p>}
  {error&&<p role="alert" className="rf-error">{error}</p>}{feedback&&<p role="status" className="rf-feedback">{feedback}</p>}
  {retry&&<button type="button" disabled={busy} onClick={()=>commit(retry)}>Retry same request (idempotent)</button>}
- {tab==='summary'&&<>
+ {tab==='ledger'&&<>
+ <section className="rf-card rf-history"><h2>Transactions</h2>
+  <div className="rf-history-filters" role="group" aria-label="Transaction filters">
+   {historyFilters.map(([id,label])=><button key={id} type="button" aria-pressed={historyFilter===id} onClick={()=>{setHistoryFilter(id);setLimit(30);}}>{label}</button>)}
+  </div>
+  {historyFilter!=='summary'&&<>
+   <p className="rf-history-caption">{historyFilter==='all'?'Posted activity, newest first. Open an entry for its journal.':'Filtered by net cash movement. Cash movement is not the same as profit.'}</p>
+   <details className="rf-history-options"><summary>Search and filter by account</summary>
+    <label>Account<select aria-label="Journal account" value={account} onChange={e=>{setAccount(e.target.value);setLimit(30);}}><option value="all">All accounts</option>{a.balances.map(b=><option key={b.accountId} value={b.accountId}>{accountName(b.accountId)}</option>)}</select></label>
+    <label>Search<input value={search} onChange={e=>{setSearch(e.target.value);setLimit(30);}}/></label>
+   </details>
+   <p className="rf-history-caption">{filtered.length.toLocaleString('en-IN')} {filtered.length===1?'entry':'entries'}</p>
+   {filtered.slice(0,limit).map(({entry,cash})=><TransactionRow key={entry.eventId} entry={entry} cash={cash}/>)}
+   {filtered.length===0&&<p>No posted entries match this view.</p>}
+   {limit<filtered.length&&<button type="button" onClick={()=>setLimit(v=>v+30)}>Show more</button>}
+  </>}
+ </section>
+ {historyFilter==='summary'&&<>
  <section className="rf-card"><h2>Company activity</h2><div className="rf-discovery" aria-label="Finance shortcuts">
   <div><Pair label="Credit grade">{f.creditRisk.grade}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('bank'))}>Open banking and credit</button></div>
   <div><Pair label="Fictional IPO">{f.ipoEligibility.eligible?'Eligible for a reviewed offer':f.ipoEligibility.reason}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('company'))}>Open IPO, shares and dividends</button></div>
-  <div><Pair label="Posted transactions">{a.journal.length}</Pair><button type="button" disabled={busy} onClick={()=>update(()=>setTab('ledger'))}>Inspect accounting entries</button></div>
+  <div><Pair label="Posted transactions">{a.journal.length}</Pair><button type="button" disabled={busy} onClick={()=>setHistoryFilter('all')}>Inspect accounting entries</button></div>
  </div></section>
  <section className="rf-card"><h2>Cash is not profit</h2><MoneyRows rows={ [['Cash balance',l.cashMinor],['Reserved cash',l.reservedCashMinor],['Available cash',l.availableCashMinor],['Recognized revenue',a.revenueMinor],['Operating costs',a.operatingCostsMinor],['Operating margin',a.operatingMarginMinor],['Operating profit',a.operatingProfitMinor],['Accounting profit',a.accountingProfitMinor],['Book equity',a.equityMinor],['Debt payoff amount',l.totalPayoffMinor]]}/><p>Posted at accounting second {l.simTimeS}. Simulation second {f.simTimeS}. Reservations are not expenses.</p></section>
  <FinanceStatements accounting={a}/>
  <section className="rf-card"><h2>Cash flow by category</h2>{a.cashFlow.map(c=><div className="rf-sub" key={c.category}><h3>{c.category}</h3><MoneyRows rows={ [['Cash in',c.cashInMinor],['Cash out',c.cashOutMinor],['Net cash flow',c.netMinor]]}/></div>)}</section>
  <section className="rf-card"><h2>Trailing seven-day posted report</h2>{f.period?<><p>Simulation seconds [{f.period.startSimS}, {f.period.endSimS}) — exclusive end; excludes transactions at the current accounting second.</p><MoneyRows rows={ [['Opening cash',f.period.openingCashMinor],['Closing cash',f.period.closingCashMinor],['Cash flow',f.period.cashFlowNetMinor],['Revenue',f.period.revenueMinor],['Operating costs',f.period.operatingCostsMinor],['Depreciation',f.period.depreciationMinor],['Interest',f.period.interestMinor],['Disposal gain / loss',f.period.disposalGainLossMinor],['Accounting profit',f.period.accountingProfitMinor]]}/></>:<p>No completed reporting interval yet. Lifetime posted values above remain available.</p>}</section>
+ <section className="rf-card"><h2>Account balances</h2>{a.balances.map(b=><Pair key={b.accountId} label={accountName(b.accountId)}>{money(b.debitBalanceMinor)}</Pair>)}<p>Debit balance convention; credit balances are negative.</p></section>
  </>}
- {tab==='ledger'&&<><section className="rf-card"><h2>Account balances</h2>{a.balances.map(b=><Pair key={b.accountId} label={b.accountId}>{money(b.debitBalanceMinor)}</Pair>)}<p>Debit balance convention; credit balances are negative.</p></section><section className="rf-card"><h2>Transaction journal</h2><label>Account<select aria-label="Journal account" value={account} onChange={e=>{setAccount(e.target.value);setLimit(30);}}><option value="all">All accounts</option>{a.balances.map(b=><option key={b.accountId}>{b.accountId}</option>)}</select></label><label>Search<input value={search} onChange={e=>{setSearch(e.target.value);setLimit(30);}}/></label><p>{filtered.length} matching entries</p><Postings journal={filtered.slice(0,limit)}/>{limit<filtered.length&&<button type="button" onClick={()=>setLimit(v=>v+30)}>Show more</button>}</section></>}
+ </>}
  {tab==='energy'&&<><section className="rf-card"><h2>Energy storage</h2>{f.energy.inventory.map(i=><div className="rf-sub" key={i.unit}><h3>{i.unit}</h3><Pair label="On hand / capacity">{i.onHand} / {i.capacity}</Pair><Pair label="Reserved">{i.reserved}</Pair><Pair label="Available">{i.available}</Pair><Pair label="Free storage">{String(BigInt(i.capacity)-BigInt(i.onHand))}</Pair><Pair label="Carrying cost">{money(i.carryingCostMinor)}</Pair><progress aria-label={i.unit+' storage utilization'} max={10000} value={BigInt(i.capacity)>0n?Number(BigInt(i.onHand)*10000n/BigInt(i.capacity)):0}/></div>)}<details><summary>Actual inventory lots</summary>{f.energy.lots.map(x=><div className="rf-sub" key={x.lot.id}><strong>{x.lot.id}</strong><Pair label="Remaining quantity">{x.lot.energy.quantity} {x.lot.energy.unit}</Pair><Pair label="Reserved">{x.lot.reservedQuantity}</Pair><Pair label="Remaining cost">{money(x.lot.costMinor)}</Pair><Pair label="Source">{x.source.kind}</Pair></div>)}</details>{f.marketPolicy?.procurementPolicy?.capacityUpgrades.length?f.marketPolicy.procurementPolicy.capacityUpgrades.map(rule=><div className="rf-sub" key={rule.unit}><Pair label={rule.unit+' increment / maximum'}>{rule.increment} / {rule.maxCapacity}</Pair><Pair label="Configured cost">{money(rule.costMinor)}</Pair>{btn('Preview '+rule.unit+' capacity upgrade',{type:'upgrade-capacity',unit:rule.unit},g.stage!=='HEALTHY'?'Company must be healthy.':'')}</div>):<Disabled label="Upgrade tank / capacity" reason="No configured capacity upgrade policy."/>}</section>
  {market?<><section className="rf-card"><h2>Spot procurement & price lock</h2><p>Fictional game market. Purchases debit actual cash; a contract locks terms but does not deliver stock until drawn.</p>{market.prices.map(p=><Pair key={p.unit} label={p.priceQuantity+' '+p.unit}>{money(p.priceMinor)}</Pair>)}<Pair label="Next price tick">{market.secondsUntilUpdate===null?'Unavailable':market.secondsUntilUpdate+' simulation seconds'}</Pair>
  <label>Energy unit<select aria-label="Energy unit" disabled={busy} value={unit} onChange={e=>update(()=>{setUnit(e.target.value);setContract('');})}><option value="">Choose unit</option>{market.prices.map(p=><option key={p.unit}>{p.unit}</option>)}</select></label>
@@ -139,7 +200,8 @@ export function RailwayFinanceScreen({store,runner,runSerialized,localClock,revi
  </>}
  {g.restart&&<p>Archived company. Saved cash {money(g.restart.archivedCashMinor)} and debt {money(g.restart.archivedDebtMinor)} are retained in the record, not transferred to a new company.</p>}
  {f.commerce?.allowSellTrain==='yes'?<p>Ordinary fleet disposal is available under Operations → Fleet / Yard while healthy.</p>:<Disabled label="Liquidate assets / restart" reason="Controlled fleet disposal and new-company restart integration are deferred; no silent write-off or new cash."/>}
- </section><section className="rf-card"><h2>Progression & fictional IPO</h2><p>All shares and finance here are virtual game mechanics, never real securities.</p>{f.fleetProgress?f.fleetProgress.tiers.map(t=><Pair key={t.id} label={t.id}>{t.eligible?'Fleet limit '+t.fleetLimit:'Locked · '+t.missing.join(', ')}</Pair>):g.unlocks.map(u=><Pair key={u.id} label={u.id}>{u.eligible?'Eligible':'Locked'}</Pair>)}
+ </section></>}
+ {(tab==='company'||tab==='exchange')&&<><section className="rf-card"><h2>{tab==='exchange'?'Stock exchange':'Progression & fictional IPO'}</h2><p>All shares and finance here are virtual game mechanics, never real securities.</p>{f.fleetProgress?f.fleetProgress.tiers.map(t=><Pair key={t.id} label={t.id}>{t.eligible?'Fleet limit '+t.fleetLimit:'Locked · '+t.missing.join(', ')}</Pair>):g.unlocks.map(u=><Pair key={u.id} label={u.id}>{u.eligible?'Eligible':'Locked'}</Pair>)}
  {eq&&eqPol?<>
   <Pair label="Issued shares / cap">{eq.shares.issued} / {eqPol.maxIssued}</Pair>
   <Pair label="IPO subscription price">{money(eqPol.subscriptionPriceMinor)} / share</Pair>

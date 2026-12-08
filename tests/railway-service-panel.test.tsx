@@ -1,8 +1,10 @@
+import {minor} from '../src/domain/units';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {describe,expect,test} from 'vitest';
 import type {ComponentProps} from 'react';
 import type {Management} from '../src/rail/map/projection';
-import {getServiceAction,ServicePanel} from '../private-play/ServicePanel';
+import {getServiceAction,ServicePanel,wearLinerBlockReason} from '../private-play/ServicePanel';
+import {PRIVATE_WEAR_LINER} from '../src/rail/economy/reliability-refit';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 
 type Row=Management['rows'][number];
@@ -24,6 +26,15 @@ describe('service popup',()=>{
   expect(getServiceAction(m,{...waiting,nodeId:'somewhere-else'})).toHaveProperty('reason');
   expect(getServiceAction({...m,yards:[{...m.yards[0],occupied:2}]},waiting)).toHaveProperty('reason');
   expect(getServiceAction({...m,yards:[{...m.yards[0],owned:false}]},waiting)).toHaveProperty('reason');
+ });
+ test('shows wear-liner eligibility only for an idle compatible train parked in an owned yard',()=>{
+  const eligible={...row,refit:{policy:PRIVATE_WEAR_LINER,installed:null}} as Row;
+  const view={...m,liquidity:{...m.liquidity,availableCashMinor:minor(PRIVATE_WEAR_LINER.expenseMinor)}};
+  expect(wearLinerBlockReason(view,eligible)).toBeUndefined();
+  expect(wearLinerBlockReason({...view,yards:[]},eligible)).toContain('owned yard');
+  expect(wearLinerBlockReason(view,{...eligible,inboundYardId:'pending'})).toContain('active trip');
+  expect(wearLinerBlockReason({...view,liquidity:{...view.liquidity,availableCashMinor:minor('0')}},eligible)).toContain('cash');
+  expect(wearLinerBlockReason(view,{...eligible,condition:{...eligible.condition,conditionBps:6900}})).toContain('70%');
  });
  test('renders real wear and a quote, not an automatic or fake repair charge',()=>{
   const html=renderToStaticMarkup(<ServicePanel store={{} as Props['store']} management={m} onRefresh={async()=>{}} onClose={()=>{}}/>);

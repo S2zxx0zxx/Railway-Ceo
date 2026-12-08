@@ -20,6 +20,17 @@ const money=(minor:string)=>{const n=BigInt(minor),a=n<0n?-n:n;return(n<0n?'−'
 const duration=(s:number)=>{const t=Math.max(0,s);return [Math.floor(t/3600),Math.floor(t%3600/60),Math.floor(t%60)].map(n=>String(n).padStart(2,'0')).join(':');};
 const namedYard=(m:Management,row:Row)=>m.yards.find(y=>y.owned&&y.nodeId===row.nodeId&&y.occupied<y.capacity&&y.baseOccupied<y.base.capacity);
 
+export function wearLinerBlockReason(m:Pick<Management,'yards'|'governance'|'liquidity'>,row:Row):string|undefined{
+ if(!row.refit)return 'Modifications are not enabled under this company’s rules.';
+ if(row.refit.installed)return 'Wear liner installed.';
+ if(m.governance.stage!=='HEALTHY')return 'A healthy company is required before fitting.';
+ if(row.tripId||row.inboundYardId||row.jobId)return 'Finish the active trip, yard move, or service first.';
+ if(row.state!=='PARKED'||!row.yardId||!m.yards.some(y=>y.id===row.yardId&&y.owned))return 'Park this train at an owned yard before fitting.';
+ if(row.condition.conditionBps<row.refit.policy.minimumConditionBps)return 'Repair this train to '+row.refit.policy.minimumConditionBps/100+'% condition before fitting.';
+ if(BigInt(m.liquidity.availableCashMinor)<BigInt(row.refit.policy.expenseMinor))return 'Available cash is below the one-time refit cost.';
+}
+
+
 function ServiceArtwork({row,identity,immediate=false}:{row:Row;identity:Management['catalogIdentity'];immediate?:boolean}){
  const ref=useRef<HTMLDivElement>(null);
  const [seen,setSeen]=useState(immediate);
@@ -58,6 +69,7 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
  const [busy,setBusy]=useState(false),[error,setError]=useState(''),[notice,setNotice]=useState('');
  const rows=management.rows.filter(r=>r.maintenance.availability!=='DISPOSED');
  const selectedRow=rows.find(r=>r.trainId===selected)??rows[0];
+ const refitReason=selectedRow?wearLinerBlockReason(management,selectedRow):undefined;
  const visible=rows.filter(r=>wearPct(r)>=filter.wear&&(!filter.dueOnly||due(r)||!!r.maintenance.activeJob));
  const timeRun=useMemo(()=>{
   const actual=new Map<string,number>();
@@ -74,7 +86,9 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
   const latest=await store.management();
   if(blocked||latest.view.recoveryRequired||latest.view.catchupPending||!latest.view.clock)throw Error(blocked||'Finish catch-up first.');
   const row=latest.management.rows.find(x=>x.trainId===id);
-  if(!row?.refit||row.refit.installed)throw Error('This modification is not available.');
+  if(!row?.refit)throw Error('This modification is not available.');
+  const reason=wearLinerBlockReason(latest.management,row);
+  if(reason)throw Error(reason);
   const command:RefitCommand={requestId:'refit:'+crypto.randomUUID(),kind:'finance',input:{commandId:'refit:'+crypto.randomUUID(),action:{type:'fit-wear-liner',trainId:id}}};
   const cursor={revision:latest.view.revision,tag:latest.view.tag};
   const checked=await store.checkManagement(command,cursor);
@@ -125,7 +139,7 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
  });}
  return <dialog ref={dialog} className="rc-service-dialog" aria-labelledby="rc-service-title" onCancel={e=>{e.preventDefault();if(!busy)onClose();}} aria-busy={busy}>
   <header className="rc-service-top"><h2 id="rc-service-title"><Wrench size={19} aria-hidden="true"/> SERVICE</h2><button type="button" aria-label="Close service" disabled={busy} onClick={onClose}><X size={22}/></button></header>
-  <nav className="rc-service-tabs" aria-label="Service sections"><button type="button" aria-pressed={tab==='modifications'} disabled={busy} onClick={()=>{setTab('modifications');setPreview(undefined);setRefit(undefined);}}><DraftingCompass size={16} aria-hidden="true"/>MODIFICATIONS</button><button type="button" aria-pressed={tab==='servicing'} disabled={busy} onClick={()=>setTab('servicing')}><Wrench size={16} aria-hidden="true"/>SERVICING</button></nav>
+  <nav className="rc-service-tabs" aria-label="Service sections"><button type="button" aria-pressed={tab==='modifications'} disabled={busy} onClick={()=>{setTab('modifications');setPreview(undefined);setRefit(undefined);}}><DraftingCompass size={16} aria-hidden="true"/>MODIFICATIONS</button><button type="button" aria-pressed={tab==='servicing'} disabled={busy} onClick={()=>{setTab('servicing');setRefit(undefined);}}><Wrench size={16} aria-hidden="true"/>SERVICING</button></nav>
   <div className="rc-service-body">
    {error&&<p role="alert" className="rc-service-error">{error}</p>}{notice&&<p role="status" className="rc-service-notice">{notice}</p>}{blocked&&<p role="status" className="rc-service-error">{blocked}</p>}
    {tab==='servicing'?<>
@@ -136,16 +150,23 @@ export function ServicePanel({store,management,onRefresh,onClose,runSerialized,l
      {job?<p className="rc-service-active"><Clock size={15} aria-hidden="true"/> {job.job.endS>management.simTimeS?duration(job.job.endS-management.simTimeS)+' sim time remaining':'Waiting for simulation completion'}</p>:available?<button type="button" className="rc-service-primary" disabled={busy||!!preview||!!blocked} onClick={()=>quote(row.trainId)}>{step.action==='park'?'REVIEW PARKING':'REVIEW SERVICE QUOTE'}</button>:<p className="rc-service-disabled">{step.reason}</p>}
     </article>;})}
    </>:<>
-    {rows.length===0?<p className="rc-service-empty">No train available.</p>:<><label className="rc-service-picker">Select owned train<select value={selectedRow?.trainId??''} onChange={e=>{setSelected(e.target.value);setRefit(undefined);}}>{rows.map(r=><option value={r.trainId} key={r.trainId}>{r.trainId.toUpperCase()} · {r.model.name}</option>)}</select></label>
+    {rows.length===0?<p className="rc-service-empty">No train available.</p>:<><label className="rc-service-picker">Select owned train<select disabled={busy} value={selectedRow?.trainId??''} onChange={e=>{setSelected(e.target.value);setRefit(undefined);}}>{rows.map(r=><option value={r.trainId} key={r.trainId}>{r.trainId.toUpperCase()} · {r.model.name}</option>)}</select></label>
     {selectedRow&&<article className="rc-service-train"><header><ServiceArtwork row={selectedRow} identity={management.catalogIdentity} immediate/><div><h3>{selectedRow.model.name}</h3><small><MapPin size={12} aria-hidden="true"/> {selectedRow.location?.[0]?.name??(selectedRow.tripId?'En route':'Location not listed')}</small></div></header>
     <dl className="rc-service-mod-specs"><div><dt>Speed</dt><dd>{selectedRow.model.model.maxSpeedKmh} km/h</dd></div>{'rangeM' in selectedRow.model.model&&<div><dt>Range</dt><dd>{(selectedRow.model.model.rangeM/1000).toLocaleString('en-IN')} km</dd></div>}<div><dt>Capacity</dt><dd>{selectedRow.model.model.capacitySeats>0?selectedRow.model.model.capacitySeats+' passengers':selectedRow.model.model.cargoCapacityKg+' kg'}</dd></div>{'energyPerKm' in selectedRow.model&&selectedRow.model.energyPerKm.map(rate=><div key={rate.unit}><dt>Consumption ({rate.mode})</dt><dd>{(Number(rate.quantityPerKm)/1000).toLocaleString('en-IN',{maximumFractionDigits:3})} {rate.unit==='Wh'?'kWh':rate.unit==='mL'?'L':'kg'}/km</dd></div>)}</dl>
-    {selectedRow.refit?<><p className="rc-service-disabled">Wear liner: {selectedRow.refit.policy.wearReductionBps/100}% lower future wear. {selectedRow.refit.installed?'Installed.':selectedRow.state!=='PARKED'?'Park at an owned yard before fitting.':'Review the one-time cost before fitting.'}</p><button className="rc-service-primary" type="button" disabled={busy||!!blocked||!!refit||!!selectedRow.refit.installed||selectedRow.state!=='PARKED'} onClick={()=>previewRefit(selectedRow.trainId)}>REVIEW MODIFICATION</button></>:<><p className="rc-service-disabled">No refit is available for this locomotive under the current company rules. These are its saved specifications.</p></>}</article>}</>}
+    <p className="rc-service-disabled">Saved locomotive specifications. Speed, range, capacity and consumption cannot be modified here.</p>
+    {selectedRow.refit?<section aria-label="Wear liner">
+     <dl><div><dt>Wear liner</dt><dd>{selectedRow.refit.installed?'Installed':'Not installed'}</dd></div>
+      <div><dt>Future wear reduction</dt><dd>{selectedRow.refit.policy.wearReductionBps/100}%</dd></div>
+      {!selectedRow.refit.installed&&<div><dt>One-time fitting cost</dt><dd>{money(selectedRow.refit.policy.expenseMinor)}</dd></div>}</dl>
+     {refitReason&&<p className="rc-service-disabled">{refitReason}</p>}
+     {!selectedRow.refit.installed&&<button className="rc-service-primary" type="button" disabled={busy||!!blocked||!!refit||!!refitReason} onClick={()=>previewRefit(selectedRow.trainId)}>REVIEW MODIFICATION</button>}
+    </section>:<p className="rc-service-disabled">{refitReason}</p>}</article>}</>}
    </>}
   </div>
   {tab==='servicing'&&!preview&&<div className="rc-service-filter"><label>Wear at least <output>{filter.wear}%</output><input type="range" min="0" max="100" value={filter.wear} disabled={busy} onChange={e=>setFilter(old=>({...old,wear:Number(e.target.value)}))}/></label><label><input type="checkbox" checked={filter.dueOnly} disabled={busy} onChange={e=>setFilter(old=>({...old,dueOnly:e.target.checked}))}/> Due or servicing only</label></div>}
   {refit&&<section className="rc-service-confirm" aria-label="Confirm modification">
    <h3>CONFIRM MODIFICATION · {refit.name}</h3><p>{money(refit.cost)} to install one wear liner. Existing speed, range, gauge and route licences will not change.</p>
-   <div className="rc-service-buttons"><button type="button" disabled={busy} onClick={()=>setRefit(undefined)}>CANCEL</button><button type="button" className="rc-service-primary" disabled={busy||!!blocked} onClick={()=>confirmRefit(refit)}>FIT WEAR LINER</button></div>
+   <div className="rc-service-buttons"><button type="button" disabled={busy} onClick={()=>setRefit(undefined)}>CANCEL</button><button type="button" className="rc-service-primary" disabled={busy||!!blocked||!!refitReason} onClick={()=>confirmRefit(refit)}>FIT WEAR LINER</button></div>
   </section>}
   {preview&&<section className="rc-service-confirm" aria-label={preview.job?'Confirm service quote':'Confirm parking'}><h3>{preview.job?'CONFIRM SERVICE':'CONFIRM PARKING'} · {preview.trainName}</h3>{preview.job?<dl><div><dt>Total cost</dt><dd>{money(preview.job.job.costMinor)}</dd></div><div><dt>Duration (sim)</dt><dd>{duration(preview.job.job.endS-preview.job.job.startS)}</dd></div><div><dt>Target condition</dt><dd>{preview.job.targetConditionBps/100}%</dd></div></dl>:<p>Park at {preview.yardName}. No servicing is started by parking.</p>}<div className="rc-service-buttons"><button type="button" disabled={busy} onClick={()=>setPreview(undefined)}>CANCEL</button><button type="button" className="rc-service-primary" disabled={busy||!!blocked} onClick={()=>confirm(preview)}>{preview.job?'START SERVICING':'PARK TRAIN'}</button></div></section>}
  </dialog>;
