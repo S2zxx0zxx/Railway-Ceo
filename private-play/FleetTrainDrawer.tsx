@@ -61,10 +61,10 @@ function buildHistory(trips:Management['trips']){
  return {latest,aliases,byId};
 }
 
-export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false,onOpenTripReceipt,catchupPending,nextScheduledStop,currentScheduledStop,nextPass,onLocate}: {
+export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucketFor,onBucket,onSelect,onBack,onClose,onCreateRoute,routeBlockReason,onPark,onUnpark,onReviewSelected,canReviewSelected,tutorial=false,onOpenTripReceipt,catchupPending,nextScheduledStop,currentScheduledStop,nextPass,onLocate}: {
  management:Management; bucket:TrainBucket; selectedId:string; detail:boolean; busy:boolean;
  bucketFor:(row:Row)=>TrainBucket; onBucket:(bucket:TrainBucket)=>void; onSelect:(trainId:string)=>void; onBack:()=>void; onClose:()=>void;
- onCreateRoute?:()=>void; onPark?:()=>void; onUnpark?:()=>void; tutorial?:boolean;
+ onCreateRoute?:()=>void; routeBlockReason?:string; onPark?:()=>void; onUnpark?:()=>void; tutorial?:boolean;
  onReviewSelected?:(trainId:string)=>void; canReviewSelected?:(row:Row)=>boolean;
  onOpenTripReceipt?:(tripId:string)=>void; catchupPending?:boolean;
  nextScheduledStop?:string;currentScheduledStop?:string;nextPass?:{name:string;distanceM:number};onLocate?:()=>void;
@@ -120,6 +120,12 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
  };
  return <aside className="rc-drawer rc-fleet-drawer" aria-label="Train list" aria-busy={busy}>
    <header className="rc-drawer-title">{detail&&current&&<button className="rc-fleet-back" type="button" aria-label="Back to train list" onClick={onBack}><ArrowLeft size={18}/></button>}{bucket==='station'?'AT STATION':tabs.find(t=>t[0]===bucket)?.[1]}<button type="button" aria-label="Close train list" onClick={onClose}><X size={20}/></button></header>
+   {current&&(showCard||tutorial)&&(onCreateRoute||routeBlockReason||onPark||onUnpark)&&<div className="rc-route-actions rc-fleet-actions rc-fleet-route-entry" aria-label="Route actions">
+    {onUnpark&&<button className="rc-primary-action" disabled={busy} type="button" onClick={onUnpark}>RELEASE FROM YARD</button>}
+    {(onCreateRoute||routeBlockReason)&&<button className={'rc-primary-action'+(tutorial&&onCreateRoute?' rc-teach-highlight':'')} disabled={busy||!onCreateRoute}
+      aria-describedby={routeBlockReason?'rc-fleet-route-reason':undefined} type="button" onClick={onCreateRoute}>+ CREATE NEW ROUTE</button>}
+    {routeBlockReason&&<p id="rc-fleet-route-reason">{routeBlockReason}</p>}
+   </div>}
    <div className="rc-drawer-scroll rc-fleet-scroll">
      {rows[bucket].length===0&&<p className="rc-fleet-empty">No trains in this category.</p>}
      {showCard&&current?<article className="rc-train-card rc-fleet-feature" aria-label={title(current)+' train details'}>
@@ -172,11 +178,7 @@ export function FleetTrainDrawer({management,bucket,selectedId,detail,busy,bucke
     {onReviewSelected&&reviewable.length>0&&<p>{selectedForReview.length>1?'Review one train at a time.':'Ticket review is required before departure.'}</p>}
     <label className="rc-fleet-service-switch"><span>IN SERVICE</span><input type="checkbox" role="switch" aria-label="Show only in-service trains" checked={serviceOnly} disabled={busy} onChange={e=>{setServiceOnly(e.target.checked);setChecked(new Set());}}/><i aria-hidden="true"/></label>
    </div>}
-   {current&&(showCard||tutorial)&&(onCreateRoute||onPark||onUnpark)&&<div className="rc-route-actions rc-fleet-actions"><h2>ROUTE ACTIONS</h2>
-    {onCreateRoute&&<button className={'rc-primary-action'+(tutorial?' rc-teach-highlight':'')} disabled={busy} type="button" onClick={onCreateRoute}>+ CREATE NEW ROUTE</button>}
-    {onPark&&<button className="rc-fleet-secondary" disabled={busy} type="button" onClick={onPark}>PARK LOCOMOTIVE</button>}
-    {onUnpark&&<button className="rc-fleet-secondary" disabled={busy} type="button" onClick={onUnpark}>RELEASE FROM YARD</button>}
-   </div>}
+   {current&&(showCard||tutorial)&&onPark&&<div className="rc-route-actions rc-fleet-actions rc-fleet-parking"><button className="rc-fleet-secondary" disabled={busy} type="button" onClick={onPark}>PARK LOCOMOTIVE</button></div>}
    <button className="rc-drawer-handle" type="button" aria-label="Collapse train list" onClick={onClose}><ChevronLeft/></button>
    <nav className="rc-drawer-tabs" aria-label="Fleet status">{tabs.map(([id,name,Icon])=><button type="button" key={id} aria-pressed={bucket===id} aria-label={name+' ('+rows[id].length+')'} onClick={()=>{setChecked(new Set());onBucket(id);}}><i>{rows[id].length}</i><Icon aria-hidden="true"/>{name}</button>)}</nav>
  </aside>;

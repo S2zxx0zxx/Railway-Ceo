@@ -3,6 +3,7 @@ import {describe, expect, test} from 'vitest';
 import type {ComponentProps} from 'react';
 import type {Management} from '../src/rail/map/projection';
 import {FleetTrainDrawer} from '../private-play/FleetTrainDrawer';
+import {routeEntryReason} from '../private-play/fleet-route-entry';
 
 type Props=ComponentProps<typeof FleetTrainDrawer>;
 type Row=Management['rows'][number];
@@ -32,6 +33,24 @@ describe('map fleet drawer',()=>{
     expect(intro).toContain('ALL DETAILS');
     expect(intro).not.toContain('CREATE NEW ROUTE');
     expect(render({management:m,onCreateRoute:noop,tutorial:true})).toContain('CREATE NEW ROUTE');
+  });
+  test('puts a selected train’s route entry before the detail scroll, with accurate disabled reasons',()=>{
+    const parked={...makeRow('trn-01','PARKED',9900),yardId:'yard-hwh-main'};
+    const ready={...parked,state:'IDLE',yardId:null} as Row;
+    const context={hasRoutes:false,clockReady:true,catchupPending:false,recoveryRequired:false,busy:false};
+    expect(routeEntryReason(ready,{...context,hasRoutes:true})).toBeUndefined();
+    expect(routeEntryReason(ready,context)).toMatch(/No compatible route/);
+    expect(routeEntryReason(ready,{...context,hasRoutes:true,companyStage:'LIQUIDATION'})).toMatch(/Company in liquidation/);
+    expect(routeEntryReason(ready,{...context,hasRoutes:true,companyStage:'RESTART_AUTHORIZED'})).toMatch(/archived company/);
+    expect(routeEntryReason(parked,{...context,catchupPending:true})).toMatch(/offline catch-up/);
+    expect(routeEntryReason({...ready,state:'RUNNING'} as Row,context)).toMatch(/current trip/);
+    expect(routeEntryReason({...ready,state:'RESERVED'} as Row,context)).toMatch(/reserved departure/);
+    expect(routeEntryReason({...ready,state:'BLOCKED'} as Row,context)).toMatch(/out of service/);
+    const html=render({management:management([parked],[]),detail:true,onUnpark:noop,routeBlockReason:routeEntryReason(parked,context)});
+    expect(html).toMatch(/<button[^>]+disabled=""[^>]*aria-describedby="rc-fleet-route-reason"[^>]*>[+] CREATE NEW ROUTE/);
+    expect(html).toContain('Release this train from the yard first.');
+    expect(html.indexOf('CREATE NEW ROUTE')).toBeLessThan(html.indexOf('rc-fleet-scroll'));
+    expect(html).toContain('RELEASE FROM YARD');
   });
   test('shows stable line aliases and real ETA/arrival in compact tabs',()=>{
     const m=management([makeRow('trn-02','RUNNING',9280,{expectedArrivalSimS:5100}),makeRow('trn-01','SETTLED',9800)],

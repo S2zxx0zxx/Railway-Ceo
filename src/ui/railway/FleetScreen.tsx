@@ -145,6 +145,12 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  const [routeNameInput,setRouteNameInput]=useState(''),[routeColor,setRouteColor]=useState('#295e99');
  const [fareBaseMinor,setFareBaseMinor]=useState('2500'),[fareRateMinorPerKm,setFareRateMinorPerKm]=useState('130'),[fareDiscountBps,setFareDiscountBps]=useState('0'),[fareCapMinor,setFareCapMinor]=useState('240000');
  const [buyYard,setBuyYard]=useState(''),[showOrdersHistory,setShowOrdersHistory]=useState(false);
+ const [yardStage,setYardStage]=useState<'yards'|'trains'>('yards');
+ const yardReviewRef=useRef<HTMLElement>(null);
+ useEffect(()=>{if(tab==='yard'&&checked){
+  yardReviewRef.current?.focus({preventScroll:true});
+  yardReviewRef.current?.scrollIntoView({block:'nearest',behavior:'auto'});
+ }},[tab,checked]);
  const gate=useRef(false),mounted=useRef(false),refreshGeneration=useRef(0),wakeRef=useRef<(()=>void)|undefined>(undefined);
  const refresh=async()=>{const gen=++refreshGeneration.current;const d=await store.management();if(mounted.current&&gen===refreshGeneration.current){setData(d);}return d;};
  useEffect(()=>{mounted.current=true;let disposed=false,cleanup:(()=>Promise<void>)|undefined;
@@ -154,7 +160,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  },[store,runner]);
  useEffect(()=>{if(revision!==undefined&&!gate.current)void refresh().catch(e=>{if(mounted.current)setError(err(e));});},[revision]);
  const run=async(fn:()=>Promise<void>)=>{if(gate.current)return;gate.current=true;setBusy(true);setError('');try{const serial=runSerialized??runner?.runExclusive;await(serial?serial(fn):fn());}catch(e){if(mounted.current)setError(err(e));}finally{gate.current=false;if(mounted.current)setBusy(false);}};
- const m=data?.management,r=m?.rows.find(x=>x.trainId===train),t=m?.templates.find(x=>x.id===template&&x.modelId===r?.model.model.id);
+ const m=data?.management,r=m?.rows.find(x=>x.trainId===train),yardTrain=r??(m?.rows.length===1?m.rows[0]:undefined),t=m?.templates.find(x=>x.id===template&&x.modelId===r?.model.model.id);
  const quote=m&&m.quotes.find(o=>o.templateId===template&&o.quote.quote.trainId===train&&isLive(o,m));
  const live=m?m.quotes.filter(o=>isLive(o,m)):[];
  const registry=m?.licensedRoutes,registered=registry?.routes.find(x=>x.routeId===t?.route.id),assignment=registry?.assignments.find(x=>x.trainId===train);
@@ -164,7 +170,12 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  const allowFares=!!m?.allowDynamicFares;
  const [yardFilter,setYardFilter]=useState<'all'|'owned'|'configured'>('all');
  const ownedYards=m?.yards.filter(y=>y.owned)??[];
- const footprints=useMemo(()=>tab==='yard'&&m?new Map(m.yards.map(y=>[y.nodeId,stationFootprint(m.templates,y.nodeId)])):null,[tab,m?.yards,m?.templates]);
+ const footprints=useMemo(()=>tab==='yard'&&yardStage==='yards'&&m?new Map(m.yards.map(y=>[y.nodeId,stationFootprint(m.templates,y.nodeId)])):null,[tab,yardStage,m?.yards,m?.templates]);
+ const localParking=ownedYards.filter(y=>y.nodeId===yardTrain?.nodeId);
+ const parkedAtOwned=ownedYards.some(y=>y.id===yardTrain?.yardId);
+ const room=(y:M['yards'][number])=>y.occupied<y.capacity&&y.baseOccupied<y.base.capacity;
+ const parkable=localParking.filter(room);
+ const parkChoice=localParking.find(y=>y.id===yard)??(parkable.length===1?parkable[0]:undefined);
  const activeBuyYard=(ownedYards.some(y=>y.id===buyYard)?buyYard:undefined)??ownedYards.find(y=>y.occupied<y.capacity&&y.baseOccupied<y.base.capacity)?.id??ownedYards[0]?.id??'';
  const reset=()=>{setChecked(undefined);setFeedback('');};
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
@@ -177,7 +188,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
   }catch(e){setError(err(e)+' — refresh and check the durable receipt before retrying.');try{await refresh();}catch{/* preserve original error */}}
  });
  const action=(label:string,kind:Kind,input:unknown,reason='')=><div className="rf-action"><button type="button" disabled={busy||!!blocked||!!reason} onClick={()=>preview(label,command(kind,input))}>{label}</button>{reason&&<small>{reason}</small>}</div>;
- const fleet=(label:string,a:'park'|'unpark'|'service',reason='')=>action(label,'fleet',{commandId:'ui:'+id(),trainId:train,action:a,yardId:a==='park'?yard:null},reason);
+ const fleet=(label:string,a:'park'|'unpark'|'service',reason='')=>action(label,'fleet',{commandId:'ui:'+id(),trainId:yardTrain?.trainId??train,action:a,yardId:a==='park'?parkChoice?.id??null:null},reason);
  const pick=(v:string)=>{
   if(gate.current)return;reset();setTemplate(v);
   const pickedTmpl=m?.templates.find(y=>y.id===v);
@@ -200,7 +211,8 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
   {blocked&&<Blocked>{blocked}{runner&&data.view.catchupPending&&<button type="button" disabled={busy} onClick={()=>wakeRef.current?.()}>Continue catch-up</button>}</Blocked>}
   {error&&<p className="rf-error" role="alert">{error}</p>}{feedback&&<p className="rf-feedback" role="status">{feedback}</p>}
   {retry&&<button type="button" disabled={busy} onClick={()=>commit(retry)}>Retry same request (idempotent)</button>}
-  {tab==='yard'&&<section className="rf-card rf-yard-deck"><header className="rf-orders-title"><h2>Owned and configured yards</h2><span>{ownedYards.length} owned</span></header>
+  {tab==='yard'&&<nav className="rf-order-filters rf-yard-stages" aria-label="Yard sections"><button type="button" aria-pressed={yardStage==='yards'} disabled={busy} onClick={()=>{reset();setYardStage('yards');}}>Yards</button><button type="button" aria-pressed={yardStage==='trains'} disabled={busy} onClick={()=>{reset();setYardStage('trains');}}>Manage trains</button></nav>}
+  {tab==='yard'&&yardStage==='yards'&&<section className="rf-card rf-yard-deck"><header className="rf-orders-title"><h2>Owned and configured yards</h2><span>{ownedYards.length} owned</span></header>
   <div className="rf-order-filters" role="group" aria-label="Filter yards">{([['all','All'],['owned','Owned'],['configured','Not owned']] as const).map(([id,label])=><button type="button" key={id} aria-pressed={yardFilter===id} disabled={busy} onClick={()=>{reset();setYardFilter(id);}}>{label}</button>)}</div>
   {yardFilter==='all'&&!m!.yards.length&&<p>No yards configured.</p>}
   {yardFilter==='configured'&&m!.yards.every(y=>y.owned)&&<p>No unowned configured yards.</p>}
@@ -218,17 +230,17 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
     {footprint.destinations.length>0&&<p>{footprint.destinations.map(([,name])=>name).join(' · ')}</p>}
     <p>Configured routes, not unlocked services. Departure still depends on the train, its range and the route licence.</p>
    </details>}
-   {commerce?.allowExpandYard==='yes'&&y.owned&&<><Pair label="Expansion price">{money(price)}</Pair>{action('Expand '+y.id+' (+'+commerce.yardStepCapacity+' slots)','finance',{commandId:'ui:'+id(),action:{type:'expand-yard',yardId:y.id}},y.capacity+commerce.yardStepCapacity>commerce.maxYardCapacity?'Maximum yard capacity reached.':BigInt(m!.liquidity.availableCashMinor)<BigInt(price)?'Need '+money(price):'')}</>}
+   {commerce?.allowExpandYard==='yes'&&y.owned&&<><Pair label="Expansion price">{money(price)}</Pair>{action('Expand '+y.id+' (+'+commerce.yardStepCapacity+' slots)','finance',{commandId:'ui:'+id(),action:{type:'expand-yard',yardId:y.id}},m!.governance.stage!=='HEALTHY'?'Company must be healthy.':y.capacity+commerce.yardStepCapacity>commerce.maxYardCapacity?'Maximum yard capacity reached.':BigInt(m!.liquidity.availableCashMinor)<BigInt(price)?'Need '+money(price):'')}</>}
    </div></details>;})}
    {commerce?.allowExpandYard!=='yes'&&<Disabled label="Expand yard" reason="Capacity expansion is not enabled for this company."/>}
   </section>}
-  {(tab==='fleet'||tab==='routes'||tab==='yard')&&<section className="rf-card"><h2>Select train</h2>
+  {(tab==='fleet'||tab==='routes')&&<section className="rf-card"><h2>Select train</h2>
    <div className="rf-form"><label>Search fleet<input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Train ID or model"/></label><label>State<select value={filter} onChange={e=>setFilter(e.target.value)}><option value="all">All states</option>{[...new Set(m!.rows.map(x=>x.state))].sort().map(s=><option key={s}>{s}</option>)}</select></label></div>
-   <div className="rf-fleet-list">{m!.rows.filter(x=>(filter==='all'||x.state===filter)&&(x.trainId+' '+x.model.name).toLowerCase().includes(query.toLowerCase())).map(x=><button type="button" key={x.trainId} aria-pressed={train===x.trainId} disabled={busy} onClick={()=>chooseTrain(x.trainId)}>{tab==='yard'?<span className="rf-order-art"><ModelArtwork compact reference={{...m!.catalogIdentity,modelId:x.model.model.id,modelRevision:x.model.modelRevision}} name={x.model.name}/></span>:<TrainFront size={20} aria-hidden="true"/>}<span><strong>{x.trainId} · {x.model.name}</strong><small>{tab==='yard'?stockCategory(x.model).replaceAll('-',' ')+' · ':''}{x.state} · {x.condition.conditionBps/100}%</small></span></button>)}</div>
+   <div className="rf-fleet-list">{m!.rows.filter(x=>(filter==='all'||x.state===filter)&&(x.trainId+' '+x.model.name).toLowerCase().includes(query.toLowerCase())).map(x=><button type="button" key={x.trainId} aria-pressed={train===x.trainId} disabled={busy} onClick={()=>chooseTrain(x.trainId)}><TrainFront size={20} aria-hidden="true"/><span><strong>{x.trainId} · {x.model.name}</strong><small>{x.state} · {x.condition.conditionBps/100}%</small></span></button>)}</div>
    {!m!.rows.length&&<p>No owned trains.</p>}
   </section>}
   {tab==='fleet'&&r&&<><TrainCard row={r}/><section className="rf-card"><h2>Train actions</h2>
-   <div className="rf-btn-row"><button type="button" onClick={()=>{reset();setTab('routes');}}>Route & departure</button><button type="button" onClick={()=>{reset();setTab('yard');}}>Parking & service</button></div>
+   <div className="rf-btn-row"><button type="button" onClick={()=>{reset();setTab('routes');}}>Route & departure</button><button type="button" onClick={()=>{reset();setYardStage('trains');setTab('yard');}}>Parking & service</button></div>
    {r.tripId&&<>{action('Settle actual arrival','settle',{commandId:'ui:'+id(),tripId:r.tripId},r.state!=='ARRIVED'?'Train has not arrived.':'')}{action('Cancel trip','cancel',{commandId:'ui:'+id(),tripId:r.tripId},r.state==='ARRIVED'?'Arrived trips must settle.':'')}</>}
    {commerce?.allowSellTrain==='yes'
     ?action('Sell parked train','finance',{commandId:'ui:'+id(),action:{type:'sell-train',trainId:r.trainId}},r.state!=='PARKED'||!r.yardId?'Park this train at an owned yard first.':registry?.assignments.some(a=>a.trainId===r.trainId)?'Unassign route before sale.':'')
@@ -254,17 +266,34 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
    {live.map(o=><label className="rf-check" key={o.quote.quote.id}><input type="checkbox" checked={selected.includes(o.quote.quote.id)} disabled={busy||!selected.includes(o.quote.quote.id)&&(selected.length>=m!.maxBulk||selected.some(q=>live.find(x=>x.quote.quote.id===q)?.quote.quote.trainId===o.quote.quote.trainId))} onChange={e=>{reset();setSelected(prev=>e.target.checked?[...prev,o.quote.quote.id]:prev.filter(x=>x!==o.quote.quote.id));}}/>{o.quote.quote.trainId} · {o.templateId}</label>)}
    {action('Depart selected trains','bulk',selected.map(quoteId=>({commandId:'ui:'+id(),quoteId})),!selected.length?'Select saved live quotes.':selected.some(q=>!live.some(o=>o.quote.quote.id===q))?'A selected quote is stale.':'')}
   </section><section className="rf-card"><h2>Saved quote history</h2>{m!.quotes.map(o=><details key={o.quote.quote.id}><summary>{o.quote.quote.trainId} · {o.templateId} · {isLive(o,m!)?'Live':'Used or stale'}</summary><QuoteCard offer={o}/></details>)}</section></>}
-  {tab==='yard'&&r&&<><TrainCard row={r}/><section className="rf-card"><h2>Parking & maintenance</h2>
-   <label>Yard<select aria-label="Yard" value={yard} disabled={busy} onChange={e=>{reset();setYard(e.target.value);}}><option value="">Choose yard</option>{m!.yards.filter(y=>y.owned&&y.nodeId===r.nodeId).map(y=><option value={y.id} key={y.id}>{y.id} · {y.occupied}/{y.capacity}</option>)}</select></label>
-   {fleet('Park at actual location','park',!yard?'Choose an owned yard at this location.':!['IDLE','ASSIGNED'].includes(r.state)?'Train is not idle or assigned.':'')}
-   {fleet('Unpark','unpark',r.state!=='PARKED'?'Train is not parked.':'')}
-   {fleet('Start service / repair','service',r.state!=='PARKED'?'Park at an owned yard first.':!['SERVICE_DUE','REPAIR_DUE'].includes(r.maintenance.availability)?'No scheduled service or repair is due.':'')}
-   <button type="button" onClick={()=>{reset();setTab('routes');}}>Relocate using a validated route</button>
-   {commerce?.allowSellTrain==='yes'&&<details className="rf-yard-sale"><summary>Sell train</summary>
-    <p>Sale proceeds and carrying value are calculated from the saved train at the time of review.</p>
-    {action('Sell parked train','finance',{commandId:'ui:'+id(),action:{type:'sell-train',trainId:r.trainId}},r.state!=='PARKED'||!r.yardId?'Park this train at an owned yard first.':registry?.assignments.some(a=>a.trainId===r.trainId)?'Unassign route before sale.':'')}
-   </details>}
-  </section></>}
+  {tab==='yard'&&yardStage==='trains'&&<section className="rf-card rf-yard-workbench"><h2>Parking & maintenance</h2>
+   {m!.rows.length>1?<label>Manage train<select value={yardTrain?.trainId??''} disabled={busy} onChange={e=>chooseTrain(e.target.value)}><option value="">Choose a train</option>{m!.rows.map(x=><option key={x.trainId} value={x.trainId}>{x.trainId} · {x.model.name}</option>)}</select></label>:m!.rows.length===0?<p>No owned trains.</p>:null}
+   {yardTrain&&<>
+    <div className="rf-yard-train-identity">
+     <span className="rf-order-art"><ModelArtwork compact reference={{...m!.catalogIdentity,modelId:yardTrain.model.model.id,modelRevision:yardTrain.model.modelRevision}} name={yardTrain.model.name}/></span>
+     <div><strong>{yardTrain.model.name}</strong><small>{stockCategory(yardTrain.model).replaceAll('-',' ')} · {yardTrain.state} · {yardTrain.condition.conditionBps/100}% condition</small></div>
+    </div>
+    <Pair label="Actual location">{yardTrain.nodeId===null?'Moving between nodes':yardTrain.location?.map(x=>x.name).join(', ')||yardTrain.nodeId}</Pair>
+    {yardTrain.state==='PARKED'?<>
+     <Pair label="Parked at">{ownedYards.find(y=>y.id===yardTrain.yardId)?.stationName??yardTrain.yardId??'Unknown yard'}</Pair>
+     <Pair label="Maintenance">{yardTrain.maintenance.availability.replaceAll('_',' ').toLowerCase()}</Pair>
+     {fleet('Unpark','unpark',m!.governance.stage==='LIQUIDATION'?'Company cannot unpark during liquidation.':yardTrain.maintenance.availability!=='AVAILABLE'?'Finish service before unparking.':'')}
+     {fleet('Start service / repair','service',!parkedAtOwned?'Park at an owned yard first.':m!.governance.stage==='LIQUIDATION'?'Company is in liquidation.':!['SERVICE_DUE','REPAIR_DUE'].includes(yardTrain.maintenance.availability)?'No scheduled service or repair is due.':'')}
+    </>:['IDLE','ASSIGNED'].includes(yardTrain.state)?<>
+     {localParking.length>1?<label>Parking yard<select aria-label="Yard" value={parkChoice?.id??''} disabled={busy} onChange={e=>{reset();setYard(e.target.value);}}><option value="">Choose yard</option>{localParking.map(y=><option value={y.id} disabled={!room(y)} key={y.id}>{y.stationName} · {y.occupied}/{y.capacity} used or reserved{room(y)?'':' · Full'}</option>)}</select></label>:parkChoice&&<Pair label="Parking yard">{parkChoice.stationName} · {parkChoice.occupied}/{parkChoice.capacity} used or reserved</Pair>}
+     {fleet('Park at actual location','park',!localParking.length?'No owned yard at this location.':!parkable.length?'Yard or station capacity is full.':!parkChoice?'Choose a yard for this train.':!room(parkChoice)?'Selected yard or station is full.':'')}
+    </>:<p>Complete the current movement or service before changing parking.</p>}
+    {yardTrain.maintenance.activeJob&&<Pair label="Service ends at second">{yardTrain.maintenance.activeJob.job.endS}</Pair>}
+    <details className="rf-yard-sale"><summary>More train actions</summary>
+     <button type="button" disabled={busy} onClick={()=>{chooseTrain(yardTrain.trainId);setTab('routes');}}>Relocate using a validated route</button>
+     <details><summary>Train details</summary><TrainCard row={yardTrain}/></details>
+    </details>
+    {commerce?.allowSellTrain==='yes'&&<details className="rf-yard-sale"><summary>Sell train</summary>
+      <p>Review the saved train’s sale proceeds and carrying value before committing.</p>
+      {action('Sell parked train','finance',{commandId:'ui:'+id(),action:{type:'sell-train',trainId:yardTrain.trainId}},m!.governance.stage!=='HEALTHY'?'Company must be healthy.':yardTrain.state!=='PARKED'||!parkedAtOwned||yardTrain.tripId||yardTrain.jobId?'Park this train at an owned yard first.':registry?.assignments.some(a=>a.trainId===yardTrain.trainId)?'Unassign route before sale.':'')}
+    </details>}
+   </>}
+  </section>}
   {tab==='receipts'&&<section><h2>Departure and settlement history</h2>{m!.trips.length?m!.trips.map(t=><TerminalCard key={t.receipt.tripId} t={t}/>):<p className="rf-card">No dispatch receipts yet.</p>}</section>}
   {tab==='catalog'&&<section className="rf-card">
    <nav className="rf-order-filters" aria-label="Order sections"><button type="button" aria-pressed={!showOrdersHistory} disabled={busy} onClick={()=>{reset();setShowOrdersHistory(false);}}>Shop</button><button type="button" aria-pressed={showOrdersHistory} disabled={busy} onClick={()=>{reset();setShowOrdersHistory(true);}}>Order history</button></nav>
@@ -275,7 +304,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
    {commerce?.allowBuyTrain!=='yes'&&<><Disabled label="Choose starter / order or purchase" reason="Approved company onboarding and ownership acquisition authority are pending."/><Disabled label="Create company" reason="Approved region, base, difficulty and starter scenario are not yet available."/></>}
    </>}
   </section>}
-  {checked&&<section className="rf-card rf-confirm" aria-label="Confirm validated action"><h2>Confirm {checked.label}</h2><p>Validated at durable revision {checked.cursor.revision}. No game state has changed.</p>
+  {checked&&<section ref={yardReviewRef} tabIndex={tab==='yard'?-1:undefined} className="rf-card rf-confirm" aria-label="Confirm validated action"><h2>Confirm {checked.label}</h2><p>Validated at durable revision {checked.cursor.revision}. No game state has changed.</p>
     {checked.command.kind==='quote'&&<QuoteCard offer={checked.result as Offer}/>}
     {checked.command.kind==='licensed-route'&&<div><Pair label="Exact licence fee">{money((checked.result as {feeMinor:string}).feeMinor)}</Pair><p>Only the validated configured route will change. Existing trip terms remain immutable.</p></div>}
     {checked.command.kind==='fleet'&&(()=>{const job=(checked.result as {job:Row['maintenance']['activeJob']}).job;return job?<div><Pair label="Actual service cost if committed">{money(job.job.costMinor)}</Pair><Pair label="Service duration">{duration(job.job.endS-job.job.startS)}</Pair><Pair label="Repair / scheduled cost">{money(job.repairCostMinor)} / {money(job.scheduledCostMinor)}</Pair></div>:null;})()}

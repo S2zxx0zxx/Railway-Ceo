@@ -65,3 +65,17 @@
 .rc-energy .rc-regional-live input,.rc-energy .rc-regional-live select{width:100%}
 @media(prefers-reduced-motion:reduce){.rc-energy-gauge>div,.rc-energy-range-fill{transition:none}}
 .rc-energy-gauge>strong{position:absolute;z-index:2;left:50%;bottom:4px;transform:translateX(-50%);background:#09141d;color:var(--deck-ink);padding:1px 4px;border-radius:3px;font:700 .68rem/1.1 ui-monospace,monospace}
+
+/* Actual stock and pale proposed stock are adjacent layers, not one faded fill.
+   CSS uses committed percentages directly so touch dragging has no easing lag. */
+.rc-energy-gauge .rc-energy-gauge-actual,.rc-energy-gauge .rc-energy-gauge-preview{
+ inset:auto 0 0;height:var(--energy-actual,0%);border-radius:0;transform:none;transition:none;
+}
+.rc-energy-gauge .rc-energy-gauge-actual{background:var(--energy-fill);opacity:.85}
+.rc-energy-gauge .rc-energy-gauge-preview{
+ bottom:var(--energy-actual,0%);height:calc(var(--energy-preview,0%) - var(--energy-actual,0%));
+ background:#c4f9e7;opacity:.94;
+}
+.rc-energy[data-unit=Wh] .rc-energy-gauge .rc-energy-gauge-preview{background:#fff0cc}
+.rc-energy-gauge::after{opacity:.50}
+.rc-energy-range-fill{inset:0 auto 0 0;width:var(--energy-selection,0%);transform:none;transition:none;opacity:.43}

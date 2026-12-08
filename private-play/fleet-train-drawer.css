@@ -53,3 +53,10 @@
 .rc-fleet-operation p{margin:3px 0 0;color:#445578;font-size:clamp(9px,2.35vw,13px);overflow-wrap:anywhere}
 .rc-fleet-operation .rc-fleet-facts [data-active-leg]{background:#e0ebfe}
 .rc-fleet-operation .rc-fleet-receipt{min-height:36px;margin:6px 0 0;width:100%;font-size:clamp(9px,2.4vw,14px)}
+
+/* Keep the dispatch entry out of the scrollable detail card. */
+.rc-fleet-drawer .rc-fleet-route-entry{flex:none;margin:5px;padding:5px;gap:5px}
+.rc-fleet-route-entry button{min-height:42px;font-size:clamp(11px,2.7vw,15px)}
+.rc-fleet-route-entry button:disabled{opacity:.68;cursor:not-allowed}
+.rc-fleet-route-entry p{margin:0;padding:0 2px;color:inherit;font-size:clamp(10px,2.6vw,14px);line-height:1.3;overflow-wrap:anywhere}
+.rc-fleet-drawer .rc-fleet-parking{padding:4px}

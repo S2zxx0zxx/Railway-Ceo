@@ -15,7 +15,7 @@ export function principalReviewReason(offer:LenderOffer|undefined,amount:string,
  if(!offer)return 'Select a lender offer.';
  const window=lenderWindow(offer,simTimeS);
  if(window!=='Open')return window==='Expired'?'Selected offer has expired.':'Selected offer has not opened yet.';
- if(!/^[1-9]\d*$/.test(amount))return 'Enter a positive principal in paise.';
+ if(!/^[1-9]\d*$/.test(amount))return 'Enter a positive loan amount.';
  const requested=BigInt(amount);
  if(requested<BigInt(offer.minPrincipalMinor)||requested>BigInt(offer.maxPrincipalMinor))return 'Principal must be inside the selected offer range.';
  if(BigInt(available)<BigInt(offer.minAvailableCashMinor))return 'Available cash is below this offer’s minimum.';
