@@ -1,12 +1,18 @@
-import {expect,it} from 'vitest';
+import {beforeAll,expect,it} from 'vitest';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {postedCashMovement} from '../src/ui/railway/FinanceScreen';
 
-it('derives signed history amounts from posted cash legs and preserves them on reopen',async()=>{
- const seed=65;
- const sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Finance history QA',
+const seed=65;
+let sc:Awaited<ReturnType<typeof createIndianPlayableScenario>>;
+// Build the full network fixture separately. Keep the original time limit
+// for the finance operations, ledger checks and save reopen below.
+beforeAll(async()=>{
+ sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Finance history QA',
   baseStationId:'s-csmt',starterModelId:'rc-dp-01',difficulty:'easy',seed});
+},30_000);
+
+it('derives signed history amounts from posted cash legs and preserves them on reopen',async()=>{
  try{
   const runtime=await sc.runtime.initialize(0,seed,sc.opening);
   const baseline=await runtime.inspectFinance();

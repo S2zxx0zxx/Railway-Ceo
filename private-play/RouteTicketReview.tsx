@@ -43,8 +43,8 @@ function duration(s:number){
 }
 const rows=(values:readonly (readonly [string,ReactNode])[])=><dl className="rc-ticket-values">{values.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>;
 
-export function RouteTicketReview({template,registered,licenceConflict=false,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor,passThrough=[]}:{
-  template:Template;registered?:Registered|null;licenceConflict?:boolean;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
+export function RouteTicketReview({template,registered,licenceConflict=false,recurringConflict=false,allowDynamicFares,capacitySeats,simulationRate,feeMinor,offer,busy,blocked=false,onBack,onPreview,onConfirmLicence,onDepart,onPrepareFuture,onRegisterSeries,onCancelSeries,returnOptions=[],series,industry,suggestedName,remainingDemand,availableCashMinor,passThrough=[]}:{
+  template:Template;registered?:Registered|null;licenceConflict?:boolean;recurringConflict?:boolean;allowDynamicFares:boolean;capacitySeats?:number; simulationRate?:number;
   feeMinor?:string;offer?:Offer|null;busy:boolean;blocked?:boolean;onBack:()=>void;
   onPreview:(draft:RouteTicketDraft)=>void;onConfirmLicence:()=>void;onDepart:()=>void;onPrepareFuture?:()=>void;returnOptions?:readonly Template[];onRegisterSeries?:(hours:number,count:number,returnId:string)=>void;onCancelSeries?:()=>void;
   industry?:{mineAvailableKg:string;mineralReservedKg:string;plantInputKg:string;steelAvailableKg:string;steelReservedKg:string;steelDeliveredKg:string}|null;
@@ -78,6 +78,10 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
   return <section className="rc-ticket-review" aria-label="Route and ticket review" aria-busy={busy}>
     <header className="rc-ticket-header"><button type="button" disabled={busy} onClick={onBack} aria-label="Back from route review"><ArrowLeft size={21}/></button><h2>{quote?'DEPARTURE REVIEW':'NEW ROUTE'}</h2></header>
     <div className="rc-ticket-scroll">
+      {recurringConflict&&!quote&&<section className="rc-ticket-box" aria-label="Recurring service conflict">
+        <p role="status">Stop future repeats before switching routes. Existing reservations stay in place.</p>
+        {onCancelSeries&&<button type="button" disabled={busy||blocked} onClick={onCancelSeries}>STOP FUTURE REPEATS</button>}
+      </section>}
       <section className="rc-ticket-box" aria-labelledby="rc-route-info">
         <h3 id="rc-route-info">ROUTE DATA</h3>
         <div className="rc-ticket-identity">
@@ -145,7 +149,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
         {hold&&<p>{hold.kind==='available'?'Cash left after the hold: '+money(hold.remainingMinor):'Cash shortfall for this hold: '+money(hold.shortfallMinor)}. The estimate is not a settlement or profit figure.</p>}
         {offer.quote.risks.length>0&&<ul>{offer.quote.risks.map(r=><li key={r.id}>{r.reason}</li>)}</ul>}
       </section>}
-      {onRegisterSeries&&!quote&&!isPrepared&&<details className="rc-ticket-box">
+      {!recurringConflict&&onRegisterSeries&&!quote&&!isPrepared&&<details className="rc-ticket-box">
         <summary>Recurring service</summary>
         <p>Runs only when the train and resources are ready.</p>
         {series&&<p>{series.attempts.filter(x=>x.tripId).length} reserved · {series.attempts.filter(x=>x.reason).length} skipped · {series.status}{series.attempts.some(x=>x.rescheduledDepartureSimS!==undefined)?' · Some departures rebooked':''}
@@ -164,7 +168,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
       </details>}
       {busy&&<p className="rc-ticket-loading"  role="status">Checking saved route and ticket terms…</p>}
     </div>
-    <footer className="rc-ticket-footer">{onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||licenceConflict||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
+    <footer className="rc-ticket-footer">{!recurringConflict&&onPrepareFuture&&!quote&&!isPrepared&&<button className="rc-ticket-secondary" type="button" disabled={busy||blocked} onClick={onPrepareFuture}>REVIEW ADVANCE RESERVATION</button>}<button type="button" disabled={busy||blocked||licenceConflict||(!quote&&recurringConflict)||(!quote&&!isPrepared&&invalid)} onClick={action}>{quote?(offer?.quote.plannedDepartureSimS===undefined?'DEPART':'CONFIRM RESERVATION'):isPrepared?'CONFIRM LICENCE':registered?'PREPARE DEPARTURE':'PREVIEW ROUTE LICENCE'}</button></footer>
   </section>;
 }
 

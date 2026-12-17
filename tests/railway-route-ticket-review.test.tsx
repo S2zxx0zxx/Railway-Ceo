@@ -48,6 +48,13 @@ describe('Route review reads real terms and does not skip confirmation',()=>{
     const html=renderToStaticMarkup(<RouteTicketReview {...props}/>);
     expect(html).toContain('Howrah chord line');
   });
+  it('blocks a conflicting licence payment and offers to stop repeats before switching',()=>{
+    const html=renderToStaticMarkup(<RouteTicketReview {...makeReview()} feeMinor="52100" recurringConflict
+      onCancelSeries={noop} onPrepareFuture={noop}/>);
+    expect(html).toContain('STOP FUTURE REPEATS');
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>CONFIRM LICENCE/);
+    expect(html).not.toContain('REVIEW ADVANCE RESERVATION');
+  });
   it('only offers confirm after receiving a real licence fee and locks editable terms',()=>{
     const html=renderToStaticMarkup(<RouteTicketReview {...makeReview()} feeMinor="52100"/>);
     expect(html).toContain('CONFIRM LICENCE');

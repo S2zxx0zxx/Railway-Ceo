@@ -1,7 +1,7 @@
 import {routeEntryReason} from './fleet-route-entry';
 import {JourneyMapOverlay} from './JourneyMapOverlay';
 import {configuredSkippedCalls,journeyCalls,nextJourneyPass,mapRoutePath,previewJourneyCalls,projectMapCoord} from './journey-map-model';
-import {licenceFor,licensedReturns} from './licensed-service-options';
+import {licenceFor,licensedReturns,recurringRerouteBlocked} from './licensed-service-options';
 import {isPlayableNetworkRevision} from '../src/rail/guest/playable-network';
 import {RailTrackBackdrop,useRailTrackPack} from './RailTrackBackdrop';
 import {SatelliteBackdrop} from './SatelliteBackdrop';
@@ -227,6 +227,7 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  }
  const prepare=(draft:RouteTicketDraft)=>void run(async()=>{if(!chosen||!row)return;const d=await load();const current=d.management.rows.find(x=>x.trainId===row.trainId);const t=chosen.relocationYardId?d.management.templates.find(x=>x.id===chosen.id&&x.origin===current?.nodeId&&x.modelId===current?.model.model.id):
    serviceDestinations(current,d.management.templates,serviceKind).find(x=>x.id===chosen.id);if(!t||!current)throw Error('Route no longer eligible');const reg=d.management.licensedRoutes;if(!reg)throw Error('Route registry unavailable');
+  if(recurringRerouteBlocked(d.management,current.trainId,t))throw Error('Stop future repeats before switching routes.');
   if(licenceFor(d.management,t)){await assignAndQuote(t,current.trainId,d);return;}
   if(reg.routes.some(x=>x.routeId===t.route.id))throw Error('This saved licence belongs to another train model. Choose a different route.');
   const cmd={requestId:key(),kind:'licensed-route',input:{eventId:key(),type:'create',templateId:t.id,expectedRouteRevision:reg.revision,name:draft.name,color:draft.color,...(d.management.allowDynamicFares&&draft.fares.length?{fares:draft.fares}:{})}};
@@ -234,7 +235,12 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
  });
  const confirmLicence=()=>void run(async()=>{
   if(!prepared||!chosen||!row)return;
-  const d=await load(), result=await confirmReviewed(
+  const d=await load();
+  const current=d.management.rows.find(x=>x.trainId===row.trainId);
+  if(!current||current.tripId||current.nodeId!==chosen.origin||current.model.model.id!==chosen.modelId)
+    throw Error('Train unavailable at this origin. Review the route again.');
+  if(recurringRerouteBlocked(d.management,current.trainId,chosen))throw Error('Stop future repeats before switching routes.');
+  const result=await confirmReviewed(
    session.store,prepared.command,{cursor:prepared.cursor,result:{feeMinor:prepared.fee}},cursor(d.view),
    (before,after)=>before.feeMinor===after.feeMinor,session.runner.canRefreshReview,
   );
@@ -450,13 +456,13 @@ export function PrivateGameplay({session,companyName,baseStationId,onReady,onErr
   <div className="rc-panel-actions"><button type="button" className="rc-cancel" onClick={backToPicker}>ALL STATIONS</button>
    <button type="button" disabled={!canAct} onClick={()=>setShowRouteTicket(true)}>REVIEW TICKET</button></div>
  </section>}
- {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} licenceConflict={licenceConflict} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} simulationRate={simulationRate} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
+ {picking&&chosen&&showRouteTicket&&row&&m&&<RouteTicketReview key={chosen.id} template={chosen} registered={registered} licenceConflict={licenceConflict} recurringConflict={recurringRerouteBlocked(m,row.trainId,chosen)} allowDynamicFares={m.allowDynamicFares} capacitySeats={row.model.model.capacitySeats} simulationRate={simulationRate} feeMinor={prepared?.fee} offer={offer} busy={busy} blocked={!canAct}
    availableCashMinor={m.liquidity.availableCashMinor} remainingDemand={m.passengerDemand[chosen.id]} passThrough={source?configuredSkippedCalls(source.graph,chosen,candidates):[]} onBack={backToSelectedRoute} onPreview={prepare} onConfirmLicence={confirmLicence} onDepart={depart} industry={m.industry}
    onPrepareFuture={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?prepareFuture:undefined}
    series={m.commercialSeries.find(x=>x.trainId===row.trainId&&x.status==='running')??m.commercialSeries.filter(x=>x.trainId===row.trainId).at(-1)}
    returnOptions={licensedReturns(m,chosen,serviceKind==='freight'?'freight':'passenger')}
    onRegisterSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?(h,n,id)=>seriesAction('register',h,n,id):undefined}
-   onCancelSeries={registered&&!chosen.relocationYardId&&m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
+   onCancelSeries={m.futureReservationMaxS?()=>seriesAction('cancel'):undefined}/>}
  {receipt&&<DepartureReceiptPanel trip={receipt} stations={m?.templates.find(t=>t.id===receipt.receipt.templateId)?.stations} atSimS={m?.simTimeS} onCancelReservation={cancelReservedTrip} busy={busy} onClose={()=>setReceiptId('')}/>}
  {mail&&<GameOverlay title="NOTIFICATIONS" onClose={()=>setMail(false)}><div className="rc-deck-notice"><Mail aria-hidden="true"/><span><strong>Trip records</strong><small>{m?.trips.filter(t=>t.closure?.outcome==='settled').length??0} settled trips in saved history.</small></span></div></GameOverlay>}
  {(sub==='shop'||sub==='yard')&&<GameOverlay key={sub} title={sub==='shop'?'Orders deck':'Yard deck'} embedded onClose={closeSub}><RailwayFleetScreen store={session.store} runSerialized={runAction} localClock={session.runner.canRefreshReview} revision={panelRevision} onExit={closeSub} initialSection={sub==='shop'?'catalog':'yard'}/></GameOverlay>}

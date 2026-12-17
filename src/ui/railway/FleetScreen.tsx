@@ -178,13 +178,14 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  const parkChoice=localParking.find(y=>y.id===yard)??(parkable.length===1?parkable[0]:undefined);
  const outboundModels=useMemo(()=>{
    const byNode=new Map<string,Set<string>>();
+   const ranges=new Map(m?.models.map(entry=>[entry.model.id,'energyPerKm' in entry?entry.model.rangeM:0]));
    for(const t of m?.templates??[]){
-     if(t.relocationYardId||!t.claims.length)continue;
+     if(t.relocationYardId||!t.claims.length||t.route.distanceM>(ranges.get(t.modelId)??0))continue;
      const models=byNode.get(t.origin)??new Set<string>();
      models.add(t.modelId);byNode.set(t.origin,models);
    }
    return byNode;
- },[m?.templates]);
+ },[m?.templates,m?.models]);
  const activeBuyYard=(ownedYards.some(y=>y.id===buyYard)?buyYard:undefined)??ownedYards.find(y=>y.occupied<y.capacity&&y.baseOccupied<y.base.capacity)?.id??ownedYards[0]?.id??'';
  const reset=()=>{setChecked(undefined);setFeedback('');};
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
@@ -241,6 +242,12 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
    </details>}
    {commerce&&y.forSale&&<>
     <Pair label="Yard operating rights">{money(price)}</Pair>
+    <Pair label="New route licences included">0</Pair>
+    <details><summary>Models with a commercial route here ({outboundModels.get(y.nodeId)?.size??0})</summary>
+     <ul>{m!.models.filter(entry=>outboundModels.get(y.nodeId)?.has(entry.model.id)).map(entry=>
+       <li key={entry.model.id}>{entry.name}</li>)}</ul>
+     <p>Each model has an outbound service within range. Train purchase and departure checks still apply.</p>
+    </details>
     <p>Opens {y.capacity} slots for delivery, parking and service at {y.stationName}. Route licences are separate.</p>
     {action('Acquire '+y.stationName+' yard','finance',{commandId:'ui:'+id(),action:{type:'acquire-yard',yardId:y.id}},
       m!.governance.stage!=='HEALTHY'?'Company must be healthy.':BigInt(m!.liquidity.availableCashMinor)<BigInt(price)?'Need '+money(price):'')}
