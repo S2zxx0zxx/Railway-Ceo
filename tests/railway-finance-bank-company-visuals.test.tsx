@@ -1,14 +1,20 @@
 import {renderToStaticMarkup} from 'react-dom/server';
-import {expect,it} from 'vitest';
+import {beforeAll,expect,it} from 'vitest';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {FinanceBankVisual,FinanceCompanyVisual} from '../src/ui/railway/FinanceBankCompanyVisuals';
 import {money} from '../src/ui/railway/FinanceStatements';
 
-it('presents authentic book equity and changes debt coverage only after the loan post',async()=>{
- const seed=66;
- const sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Finance visual QA',
+const seed=66;
+let sc:Awaited<ReturnType<typeof createIndianPlayableScenario>>;
+// Build the full network fixture separately. Keep the original time limit
+// for the finance operations, ledger checks and save reopen below.
+beforeAll(async()=>{
+ sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Finance visual QA',
   baseStationId:'s-csmt',starterModelId:'rc-dp-01',difficulty:'easy',seed});
+},30_000);
+
+it('presents authentic book equity and changes debt coverage only after the loan post',async()=>{
  try{
   const runtime=await sc.runtime.initialize(0,seed,sc.opening);
   const before=await runtime.inspectFinance();

@@ -22,12 +22,17 @@ function ComparableBalances({label,metrics}:{label:string;metrics:readonly [Metr
  </dl>;
 }
 
-export function FinanceBankVisual({f}:{f:Finance}){
+export function FinanceBankVisual({f,compact=false}:{f:Finance;compact?:boolean}){
  const liquid=f.accounting.liquidityView;
  const payoff=f.loanPayoff.totalPayoffMinor;
  const exposure=BigInt(payoff);
  const activeLoans=liquid.loans.filter(({status})=>status!=='repaid').length;
  const gap=exposure-BigInt(liquid.availableCashMinor);
+ if(compact)return <section className="rf-card rf-fin-hero" aria-label="Bank balance overview">
+  <div><Landmark size={18} aria-hidden="true"/><h2>Bank position</h2></div>
+  <small>Loan payoff</small><strong>{money(payoff)}</strong>
+  <dl><div><dt>Open loans</dt><dd>{activeLoans.toLocaleString('en-IN')}</dd></div><div><dt>Credit limit</dt><dd>{money(liquid.remainingCreditMinor)}</dd></div></dl>
+ </section>;
  return <section className="rf-card rf-finance-profile" aria-label="Bank balance overview">
   <header className="rf-finance-profile-head"><Landmark size={18} aria-hidden="true"/><h2>Bank position</h2></header>
   <p className="rf-finance-profile-hero"><span>Current loan payoff</span><strong>{money(payoff)}</strong></p>
@@ -43,10 +48,15 @@ export function FinanceBankVisual({f}:{f:Finance}){
  </section>;
 }
 
-export function FinanceCompanyVisual({f}:{f:Finance}){
+export function FinanceCompanyVisual({f,compact=false}:{f:Finance;compact?:boolean}){
  const {accounting,valuation}=f;
  const balances=accounting.balanceSheet;
  const worth=BigInt(accounting.equityMinor);
+ if(compact)return <section className="rf-card rf-fin-hero" aria-label="Company financial overview">
+  <div><Scale size={18} aria-hidden="true"/><h2>Net worth</h2></div>
+  <small>Book equity</small><strong data-negative={worth<0n}>{money(accounting.equityMinor)}</strong>
+  <dl><div><dt>Assets</dt><dd>{money(balances.totalAssetsMinor)}</dd></div><div><dt>Liabilities</dt><dd>{money(balances.totalLiabilitiesMinor)}</dd></div></dl>
+ </section>;
  return <section className="rf-card rf-finance-profile" aria-label="Company financial overview">
   <header className="rf-finance-profile-head"><Scale size={18} aria-hidden="true"/><h2>Net worth</h2></header>
   <p className={'rf-finance-profile-hero '+(worth<0n?'is-liability':'is-asset')}><span>Book equity</span><strong>{money(accounting.equityMinor)}</strong></p>

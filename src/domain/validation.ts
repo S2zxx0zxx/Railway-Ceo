@@ -4,7 +4,8 @@ export function invalid(path: string, reason: string): never { throw new TypeErr
 export function record(value: unknown, path: string): Record<string, unknown> {
   if (!value || typeof value !== 'object' || Array.isArray(value) || (Object.getPrototypeOf(value) !== Object.prototype && Object.getPrototypeOf(value) !== null)) return invalid(path, 'expected plain object');
   for (const key of Reflect.ownKeys(value)) {
-    if (typeof key !== 'string' || !Object.getOwnPropertyDescriptor(value, key)?.enumerable || !('value' in Object.getOwnPropertyDescriptor(value, key)!)) invalid(path, 'non-JSON property');
+    const property = Object.getOwnPropertyDescriptor(value, key);
+    if (typeof key !== 'string' || !property?.enumerable || !('value' in property)) invalid(path, 'non-JSON property');
   }
   return value as Record<string, unknown>;
 }
@@ -12,10 +13,12 @@ export function object<S extends Record<string, Decoder<unknown>>>(shape: S): De
   return (value, path = 'object') => {
     const input = record(value, path);
     for (const key of Object.keys(input)) if (!Object.hasOwn(shape, key)) invalid(path + '.' + key, 'unknown field');
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(shape)) {
+    // Spread defines each own data property (including __proto__) first. Only
+    // overwrite those keys, never assign through an inherited setter.
+    const out: Record<string, unknown> = { ...shape };
+    for (const key of Object.keys(out)) {
       if (!Object.hasOwn(input, key)) invalid(path + '.' + key, 'required field missing');
-      Object.defineProperty(out, key, { value: shape[key](input[key], path + '.' + key), enumerable: true, writable: true, configurable: true });
+      out[key] = shape[key](input[key], path + '.' + key);
     }
     return out as {[K in keyof S]: Decoded<S[K]>};
   };

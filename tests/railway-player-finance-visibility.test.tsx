@@ -1,12 +1,19 @@
 import {renderToStaticMarkup} from 'react-dom/server';
-import {expect,it} from 'vitest';
+import {beforeAll,expect,it} from 'vitest';
 import {NEW_PRIVATE_COMPANY_POLICY} from '../private-play/new-company-policy';
 import {createIndianPlayableScenario} from '../src/rail/guest/private-indian-scenarios';
 import {CreditRiskCard,lenderWindow,principalReviewReason,ShareActivity} from '../src/ui/railway/FinanceVisibility';
 
-it('projects exact lender and risk facts and reopens the authorized posted loan',async()=>{
- const seed=55,sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Finance visibility',
+const seed=55;
+let sc:Awaited<ReturnType<typeof createIndianPlayableScenario>>;
+// Build the full network fixture separately. Keep the original time limit
+// for the finance operations, ledger checks and save reopen below.
+beforeAll(async()=>{
+ sc=await createIndianPlayableScenario({...NEW_PRIVATE_COMPANY_POLICY,companyName:'Finance visibility',
    baseStationId:'s-csmt',starterModelId:'rc-dp-01',difficulty:'easy',seed});
+},30_000);
+
+it('projects exact lender and risk facts and reopens the authorized posted loan',async()=>{
  try{
   const a=await sc.runtime.initialize(0,seed,sc.opening);
   const baseline=await a.inspectFinance(),summary=renderToStaticMarkup(<CreditRiskCard risk={baseline.creditRisk}/>);

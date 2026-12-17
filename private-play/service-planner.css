@@ -1,0 +1,16 @@
+.rc-game .rc-service-plan{background:#0d201a;border:1px solid #355248;border-radius:12px;padding:0 10px;color:#ecf5ee;text-align:left}
+.rc-service-plan summary{cursor:pointer;font-weight:700;padding:14px 0;color:#b8f2cb}
+.rc-service-plan [role=group]{display:flex;flex-wrap:wrap;gap:6px;padding:6px 0;border-top:1px solid #294339}
+.rc-game .rc-service-plan button{font-size:12px;min-height:44px;border-radius:10px;padding:6px 10px;white-space:normal;max-width:100%}
+.rc-game .rc-service-plan button[aria-pressed=false]{background:#20382e;color:#d9eae0}
+.rc-game .rc-service-plan button[aria-pressed=true]{background:#b8f2cb;color:#0a261a}
+.rc-service-plan table{width:100%;table-layout:fixed;border-collapse:collapse;font-variant-numeric:tabular-nums}
+.rc-service-plan caption{text-align:left;font-weight:700;padding:9px 0}
+.rc-service-plan :is(th,td){border-top:1px solid #294339;text-align:right;overflow-wrap:anywhere;font-size:11px;padding:7px 2px}
+.rc-service-plan th:first-child{text-align:left;color:#b4cabe}
+.rc-service-plan td:last-child{color:#b8f2cb}
+.rc-game .rc-service-plan p{color:#c3d5ca;font-size:12px;text-align:left;line-height:1.45}
+.rc-game .rc-selected-route-panel:has(.rc-service-plan[open]){max-height:72dvh}
+.rc-game .rc-route-search{display:block;width:100%;box-sizing:border-box;border:1px solid #527063;border-radius:10px;min-height:44px;margin:8px 0;padding:0 12px;font:inherit;font-size:16px;color:#f2fbf6;background:#11291f}
+.rc-game .rc-route-search::placeholder{color:#adc6b9}
+.rc-game [data-stop-toggle]{cursor:pointer;outline-offset:2px}

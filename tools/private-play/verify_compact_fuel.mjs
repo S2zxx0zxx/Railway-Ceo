@@ -1,0 +1,62 @@
+import assert from 'node:assert/strict';
+import {createServer} from 'node:http';
+import {mkdir,readFile,realpath} from 'node:fs/promises';
+import {extname,resolve,sep} from 'node:path';
+import {chromium} from 'playwright';
+
+const [,,bundle,evidence]=process.argv;
+assert.ok(bundle&&evidence,'Usage: verify_compact_fuel.mjs <sealed private bundle> <screenshots>');
+const dir=await realpath(bundle),out=resolve(evidence);await mkdir(out,{recursive:true});
+const mime={'.html':'text/html','.js':'text/javascript','.css':'text/css','.json':'application/json','.png':'image/png','.webp':'image/webp'};
+const server=createServer(async(req,res)=>{try{
+ const rel=decodeURIComponent(new URL(req.url,'http://local').pathname);
+ const file=resolve(dir,rel==='/'?'index.html':'.'+rel);
+ if(!file.startsWith(dir+sep))throw Error('Outside bundle');
+ res.setHeader('Content-Type',mime[extname(file)]??'application/octet-stream');res.end(await readFile(file));
+}catch{res.statusCode=404;res.end();}});
+await new Promise(r=>server.listen(0,'127.0.0.1',r));
+const browser=await chromium.launch({headless:true}),context=await browser.newContext({viewport:{width:360,height:800},hasTouch:true,isMobile:true,reducedMotion:'no-preference'});
+const p=await context.newPage();p.setDefaultTimeout(20000);
+const named=(scope,role,name)=>scope.getByRole(role,{name,exact:true});
+const game=named(p,'main','Railway CEO gameplay'),button=(s,n)=>named(s,'button',n);
+try{
+ await p.goto('http://127.0.0.1:'+server.address().port+'/');
+ await named(p,'textbox','Company name').fill('Local diesel QA');
+ await named(p,'combobox','Country').selectOption('IN');
+ await button(p,'Select station').tap();await p.getByRole('button',{name:/Howrah/}).tap();
+ await button(p,'Easy').tap();await button(p,'Select locomotive').tap();
+ await named(p,'heading','RIVER FINCH').waitFor();await button(p,'Select locomotive').tap();await game.waitFor();
+ await button(game,'FUEL/SPOT').tap();
+ const dialog=named(p,'dialog','FUEL'),gauge=named(dialog,'meter','Storage utilisation'),slider=named(dialog,'slider','Drag to set purchase amount');
+ await gauge.waitFor();
+ const actual=await gauge.getAttribute('aria-valuenow');
+ await slider.scrollIntoViewIfNeeded();
+ const box=await slider.boundingBox();assert.ok(box);
+ const cdp=await context.newCDPSession(p),point=(fraction)=>[{x:box.x+box.width*fraction,y:box.y+box.height/2}];
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchStart',touchPoints:point(.23)});
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchMove',touchPoints:point(.61)});
+ const during=await gauge.getAttribute('data-preview-quantity');
+ await cdp.send('Input.dispatchTouchEvent',{type:'touchEnd',touchPoints:[]});
+ assert.ok(BigInt(during)>0n,'touch must update proposed stock while pointer is held');
+ assert.equal(await gauge.getAttribute('aria-valuenow'),actual);
+ const pale=gauge.locator('.rc-energy-gauge-preview');
+ assert.ok(await pale.evaluate(e=>parseFloat(getComputedStyle(e).height)>0),'proposed fill visibly occupies positive space');
+ assert.equal(await pale.evaluate(e=>getComputedStyle(e).backgroundColor),'rgb(196, 249, 231)');
+ await gauge.scrollIntoViewIfNeeded();await p.screenshot({path:resolve(out,'pale-fuel-drag.png')});
+ await button(dialog,'Set maximum purchasable quantity').tap();
+ const max=await gauge.getAttribute('data-preview-quantity');assert.ok(BigInt(max)>=BigInt(during));
+ await slider.press('End');assert.equal(await gauge.getAttribute('data-preview-quantity'),max);
+ // Use a small exact amount to exercise successful purchase while fully offline.
+ await named(dialog,'textbox','Purchase quantity in L').fill('1.25');
+ await context.setOffline(true);assert.equal(await p.evaluate(()=>navigator.onLine),false);
+ await button(dialog,'REVIEW PURCHASE').tap();
+ const review=named(dialog,'region','Confirm energy transaction');
+ await review.getByText('Exact debit',{exact:true}).waitFor();
+ await review.getByText('1.25 L',{exact:true}).waitFor();
+ await p.screenshot({path:resolve(out,'offline-fuel-quote.png')});
+ await button(review,'CONFIRM TRANSACTION').tap();
+ await dialog.getByText('Saved: Purchase 1.25 L',{exact:true}).waitFor();
+ assert.equal(await gauge.getAttribute('data-preview-quantity'),'0');
+ assert.equal(await dialog.getByRole('alert').count(),0);
+ console.log('PASS: touch immediately paints pale proposed fill, exact MAX, airplane-mode quote and commit');
+}finally{await browser.close();await new Promise(r=>server.close(r));}

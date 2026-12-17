@@ -69,7 +69,7 @@ try{
   await p.getByRole('heading',{name:'Company & finance',exact:true}).waitFor();
   const tabs=p.getByRole('navigation',{name:'Financial sections'});
   await tabs.getByRole('button',{name:'Bank',exact:true}).click();
-  await p.getByRole('heading',{name:'Banking & liabilities',exact:true}).waitFor();
+  await p.getByRole('heading',{name:'Bank position',exact:true}).waitFor();
   await shot(p,'02-live-bank');
   await tabs.getByRole('button',{name:'Company',exact:true}).click();
   await p.getByRole('heading',{name:'Company value',exact:true}).waitFor();

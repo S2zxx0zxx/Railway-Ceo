@@ -23,3 +23,8 @@ export function serviceRouteLabel(t:Template|undefined){
  return [t.stations.map(s=>s.name).join(' → '),line,pattern,(t.route.distanceM/1000).toLocaleString('en-IN',{maximumFractionDigits:3})+' km']
   .filter(Boolean).join(' · ');
 }
+
+export function recurringRerouteBlocked(view:Pick<Management,'licensedRoutes'|'commercialSeries'>,trainId:string,t:Template){
+ const previous=view.licensedRoutes?.assignments.find(a=>a.trainId===trainId);
+ return !!previous&&previous.routeId!==t.route.id&&view.commercialSeries.some(s=>s.trainId===trainId&&s.status==='running');
+}

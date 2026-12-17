@@ -19,7 +19,7 @@ function instrument(unit:string){return unit==='mL'?'Diesel':unit==='Wh'?'Electr
 function percent(q:bigint,max:bigint){
  return max<=0n||q<=0n?0:q>=max?100:Number(q*10000n/max)/100;
 }
-function Storage({stock}:{stock:Stock}){
+function Storage({stock,compact=false}:{stock:Stock;compact?:boolean}){
  const unit=stock.unit,title=instrument(unit),capacity=BigInt(stock.capacity),held=BigInt(stock.onHand),reserved=BigInt(stock.reserved);
  const free=capacity-held,Icon=unit==='Wh'?Zap:Fuel;
  return <article className="rf-energy-tile" data-energy-unit={unit}>
@@ -31,12 +31,12 @@ function Storage({stock}:{stock:Stock}){
    style={{'--held':percent(held,capacity)+'%','--reserved':percent(reserved,capacity)+'%'} as CSSProperties}>
     <span aria-hidden="true"/><span aria-hidden="true"/>
   </div>
-  <dl className="rf-energy-storage-values">
+  {!compact&&<dl className="rf-energy-storage-values">
    <div><dt>Available stock</dt><dd>{financeEnergyQuantity(stock.available,unit)}</dd></div>
    <div><dt>Reserved</dt><dd>{financeEnergyQuantity(reserved,unit)}</dd></div>
    <div><dt>Free storage</dt><dd>{free<0n?'Over by '+financeEnergyQuantity(-free,unit):financeEnergyQuantity(free,unit)}</dd></div>
    <div><dt>Carrying cost</dt><dd>{money(stock.carryingCostMinor)}</dd></div>
-  </dl>
+  </dl>}
  </article>;
 }
 const simStamp=(s:number)=>'Simulation second '+s.toLocaleString('en-IN');
@@ -70,11 +70,11 @@ function PriceTrend({history}:{history:History}){
  </article>;
 }
 
-export function FinanceEnergyVisuals({finance}:{finance:EnergyFinance}){
+export function FinanceEnergyVisuals({finance,mode='full'}:{finance:EnergyFinance;mode?:'full'|'compact'|'rates'}){
  const inventory=finance.energy.inventory,history=finance.market?.history??[];
- return <section className="rf-card rf-energy-deck" aria-label="Finance energy overview">
-  <div className="rf-energy-overview"><div><span>OPERATING INVENTORY</span><h2>Energy overview</h2></div><Fuel size={21} aria-hidden="true"/></div>
-  <div className="rf-energy-grid">{inventory.length?inventory.map(stock=><Storage key={stock.unit} stock={stock}/>):<p>No energy storage configured.</p>}</div>
-  <div className="rf-energy-grid">{history.length?history.map(row=><PriceTrend key={row.unit} history={row}/>):<p>No saved market price history.</p>}</div>
+ return <section className="rf-card rf-energy-deck" data-energy-view={mode} aria-label={mode==='rates'?'Finance energy prices':'Finance energy overview'}>
+  <div className="rf-energy-overview"><div>{mode==='full'&&<span>OPERATING INVENTORY</span>}<h2>{mode==='rates'?'Price history':'Energy overview'}</h2></div><Fuel size={21} aria-hidden="true"/></div>
+  {mode!=='rates'&&<div className="rf-energy-grid">{inventory.length?inventory.map(stock=><Storage key={stock.unit} stock={stock} compact={mode==='compact'}/>):<p>No energy storage configured.</p>}</div>}
+  {mode!=='compact'&&<div className="rf-energy-grid">{history.length?history.map(row=><PriceTrend key={row.unit} history={row}/>):<p>No saved market price history.</p>}</div>}
  </section>;
 }

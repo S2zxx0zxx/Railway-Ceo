@@ -65,6 +65,23 @@ export function energyPurchaseAction(unit:Unit,quantity:bigint,prepaid:boolean,s
   if(!Number.isSafeInteger(simTimeS+maxContractDurationS)||maxContractDurationS<=0)throw new Error('Prepaid stock window is unavailable.');
   return {type:'prepay-electricity',quantity:String(quantity),expiresAtSimS:simTimeS+maxContractDurationS};
 }
+function energyPurchaseTerms(f:Finance|undefined,unit:Unit){
+  const market=f?.market,policy=f?.marketPolicy?.procurementPolicy;
+  const price=market?.prices.find(p=>p.unit===unit),stock=f?.energy.inventory.find(i=>i.unit===unit);
+  const rule=f?.marketPolicy?.rules.find(r=>r.unit===unit),active=market?.procurement?.consultants.find(r=>r.unit===unit&&r.active);
+  const free=stock?BigInt(stock.capacity)-BigInt(stock.onHand):0n;
+  const prepaid=unit==='Wh'&&policy?.electricityMode==='prepaid-stock';
+  const discount=prepaid?(rule?.contractDiscountBps??0)+(active?.extraDiscountBps??0):0;
+  const available=BigInt(f?.accounting.liquidityView.availableCashMinor??0);
+  const delivery=market?.delivery?.units.find(d=>d.unit===unit);
+  const deliveryAvailable=delivery?BigInt(delivery.available):undefined;
+  const limit=price?affordableEnergy(free,available,price,discount,deliveryAvailable):0n;
+  return {price,stock,free,prepaid,discount,deliveryAvailable,limit,prepaidDuration:f?.marketPolicy?.maxContractDurationS??0};
+}
+export function sliderEnergyQuantity(value:number,max:number,limit:bigint){
+  if(!Number.isSafeInteger(max)||max<=0||!Number.isSafeInteger(value)||limit<=0n)return 0n;
+  return limit*BigInt(Math.max(0,Math.min(max,value)))/BigInt(max);
+}
 const displayTime=(s:number)=>{
   const whole=Math.max(0,s),seconds=whole%60,min=Math.floor(whole/60)%60,h=Math.floor(whole/3600);
   return [h,min,seconds].map(n=>String(n).padStart(2,'0')).join(':');
@@ -137,29 +154,26 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',inventory,revi
     if(lock.current)return;
     lock.current=true;setBusy(true);setError('');setNotice('');
     try{await (runSerialized?runSerialized(action):action());}
-    catch(e){if(live.current)setError(textError(e));}
+    catch(e){
+      if(live.current){
+        setError(textError(e));
+        try{await refresh();}catch{/* Keep the first actionable error. */}
+      }
+    }
     finally{lock.current=false;if(live.current)setBusy(false);}
   }
   const f=data?.finance,market=f?.market,policy=f?.marketPolicy?.procurementPolicy;
-  const price=market?.prices.find(p=>p.unit===unit),stock=f?.energy.inventory.find(i=>i.unit===unit),rule=f?.marketPolicy?.rules.find(r=>r.unit===unit);
-  const history=market?.history.find(h=>h.unit===unit),upgrade=policy?.capacityUpgrades.find(r=>r.unit===unit),consultant=policy?.consultants.find(r=>r.unit===unit),active=market?.procurement?.consultants.find(r=>r.unit===unit&&r.active);
+  const {price,stock,free,prepaid,discount,deliveryAvailable,limit,prepaidDuration}=energyPurchaseTerms(f,unit);
+  const picked=parseEnergyAmount(qty),history=market?.history.find(h=>h.unit===unit);
+  const upgrade=policy?.capacityUpgrades.find(r=>r.unit===unit),consultant=policy?.consultants.find(r=>r.unit===unit),active=market?.procurement?.consultants.find(r=>r.unit===unit&&r.active);
   const liveStock=inventory?.find(i=>i.unit===unit&&i.capacity===stock?.capacity&&i.onHand===stock?.onHand);
   const held=BigInt(liveStock?.liveOnHand??stock?.onHand??0);
   const pendingDraw=BigInt(liveStock?.inTransitUsed??0);
-  // Unposted use does not yet create purchasable space. The engine verifies the
-  // posted holding, cash and delivery quota again on confirmation.
-  const free=stock?BigInt(stock.capacity)-BigInt(stock.onHand):0n,picked=parseEnergyAmount(qty);
-  const prepaid=unit==='Wh'&&policy?.electricityMode==='prepaid-stock';
-  const discount=prepaid?(rule?.contractDiscountBps??0)+(active?.extraDiscountBps??0):0;
-  const available=BigInt(f?.accounting.liquidityView.availableCashMinor??0);
-  const delivery=market?.delivery?.units.find(d=>d.unit===unit);
-  const deliveryAvailable=delivery?BigInt(delivery.available):undefined;
-  const limit=price?affordableEnergy(free,available,price,discount,deliveryAvailable):0n;
   const estimate=picked!==null&&price?quoteEnergyEstimate(picked,price,discount):null;
   const blocked=!f?.supportsFinance||data?.view.recoveryRequired||data?.view.catchupPending||f?.governance.stage!=='HEALTHY';
+  const waitingForClock=!!data?.view.catchupPending&&!data.view.recoveryRequired;
   const unavailable=data?.view.recoveryRequired?'Recover the authenticated save before making changes.':data?.view.catchupPending?'Finish offline catch-up before making changes.':f?.governance.stage!=='HEALTHY'?'Energy purchases and upgrades require a healthy company.':'';
   const overCap=!!(upgrade&&stock&&BigInt(stock.capacity)+BigInt(upgrade.increment)>BigInt(upgrade.maxCapacity));
-  const prepaidDuration=f?.marketPolicy?.maxContractDurationS??0;
   const canBuy=!!price&&!!stock&&picked!==null&&picked>0n&&picked<=limit&&!blocked
     &&(!prepaid||(!!f&&prepaidDuration>0&&Number.isSafeInteger(f.simTimeS+prepaidDuration)));
   const supplierRows=market?.suppliers?.filter(s=>s.offers.some(o=>o.unit===unit))??[];
@@ -172,15 +186,28 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',inventory,revi
   const addStep=()=>{const next=(picked??0n)+step;setQty(rawText(next<limit?next:limit));setPreview(undefined);};
   const maxFill=()=>{setQty(rawText(limit));setPreview(undefined);};
   const clear=(newUnit:Unit)=>{setUnit(newUnit);setQty('0');setContractQty('');setDrawDrafts({});setPreview(undefined);setError('');setNotice('');};
-  function check(action:Action,label:string){void run(async()=>{
+  function check(draft:Action|((latest:Data)=>Action|null),label:string){void run(async()=>{
     if(!data||blocked)return;
     setPreview(undefined);
     const latest=await refresh(),cursor={revision:latest.view.revision,tag:latest.view.tag},key='energy-ui:'+crypto.randomUUID();
+    const action=typeof draft==='function'?draft(latest):draft;
+    if(!action)return;
     const command:Command={requestId:key,kind:'finance',input:{commandId:key,action}};
     const checked=await store.checkManagement(command,cursor);
     if(!checked.ok){await refresh();throw new Error(checked.reason);}
     if(live.current)setPreview({command,cursor,result:checked.result as Result,label,storage:previewStorage(latest.finance,action)});
   });}
+  function checkPurchase(quantity:bigint){
+    check(latest=>{
+      const fresh=energyPurchaseTerms(latest.finance,unit);
+      if(quantity>fresh.limit){
+        setQty(rawText(fresh.limit));
+        setNotice('Available quantity changed to '+amount(fresh.limit,unit)+'. Review the new amount before buying.');
+        return null;
+      }
+      return energyPurchaseAction(unit,quantity,fresh.prepaid,latest.finance.simTimeS,fresh.prepaidDuration);
+    },'Purchase '+amount(quantity,unit));
+  }
   function confirm(p:Preview){void run(async()=>{
     setPreview(undefined);
     const finish=(replayed:boolean)=>{
@@ -223,7 +250,8 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',inventory,revi
       {!data&&!error&&<p role="status">Reading energy inventory…</p>}
       {error&&<p className="rc-energy-error" role="alert">{error}</p>}
       {notice&&<p ref={noticeRef} className="rc-energy-notice" role="status">{notice}</p>}
-      {data&&unavailable&&blocked&&<p className="rc-energy-error">{unavailable}</p>}
+      {data&&unavailable&&blocked&&<p className={waitingForClock?'rc-energy-notice':'rc-energy-error'} role="status">{waitingForClock?'Updating your local save. No internet is needed.':unavailable}</p>}
+      {waitingForClock&&<button type="button" disabled={busy} className="rc-energy-soft" onClick={()=>void run(async()=>{await refresh();})}>Update local save</button>}
       {(!data||!market)&&<button type="button" disabled={busy} className="rc-energy-soft" onClick={()=>void run(async()=>{await refresh();})}>Refresh saved market</button>}
       {data&&(!market||!stock||!price)&&<p>This unit has no configured market or storage.</p>}
       {stock&&price&&market&&f&&<>
@@ -235,27 +263,29 @@ export function EnergyMarketPanel({store,onClose,initialUnit='mL',inventory,revi
             {upgrade&&!overCap&&<><strong>Capacity upgrade · +{amount(upgrade.increment,unit)}</strong><button className="rc-energy-hire" type="button" disabled={busy||blocked} onClick={()=>check({type:'upgrade-capacity',unit},'Increase capacity by '+amount(upgrade.increment,unit))}>{money(upgrade.costMinor)}</button></>}
           </div>
           <div className="rc-energy-capacity">
-            <div className="rc-energy-gauge" role="meter" aria-label="Storage utilisation" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill.actual} aria-valuetext={amount(held,unit)+' of '+amount(stock.capacity,unit)} style={{'--energy-actual':fill.actual/100,'--energy-preview':fill.preview/100} as CSSProperties}>
+            <div className="rc-energy-gauge" data-preview-quantity={String(fill.selection)} role="meter" aria-label="Storage utilisation" aria-valuemin={0} aria-valuemax={100} aria-valuenow={fill.actual} aria-valuetext={amount(held,unit)+' of '+amount(stock.capacity,unit)} style={{'--energy-actual':fill.actual+'%','--energy-preview':fill.preview+'%'} as CSSProperties}>
              <div className="rc-energy-gauge-preview" aria-hidden="true"/>
              <div className="rc-energy-gauge-actual" aria-hidden="true"/>
              <span aria-hidden="true">{unit==='mL'?<Fuel/>:<Zap/>}</span>
              <strong aria-hidden="true">{fill.actual}%</strong>
             </div>
-            <dl><Pair label="Remaining capacity"><AmountLabel value={BigInt(stock.capacity)-held} unit={unit}/></Pair><Pair label="Current holding"><AmountLabel value={held} unit={unit}/></Pair>
-             <Pair label="Posted holding"><AmountLabel value={stock.onHand} unit={unit}/></Pair>
+            <dl><Pair label="Current holding"><AmountLabel value={held} unit={unit}/></Pair>
+             {held!==BigInt(stock.onHand)&&<Pair label="Posted holding"><AmountLabel value={stock.onHand} unit={unit}/></Pair>}
+             <Pair label="Free to refill"><AmountLabel value={free} unit={unit}/></Pair>
+             {fill.selection>0n&&<Pair label="Holding with selection"><AmountLabel value={fill.total} unit={unit}/></Pair>}
              <Pair label="Reserved inventory"><AmountLabel value={BigInt(stock.reserved)} unit={unit}/></Pair></dl>
           </div>
         </section>
         <section className="rc-energy-card" aria-label="Energy purchase">
           <OverlayBand>PURCHASE</OverlayBand>
           <div className="rc-energy-picker"><span>0</span><label className="rc-energy-quantity"><span><input aria-label={'Purchase quantity in '+unitLabel(unit)} inputMode="decimal" value={qty} maxLength={31} disabled={busy} onChange={e=>{setQty(e.target.value);setPreview(undefined);}}/> {unitLabel(unit)}</span></label><button className="rc-energy-soft" disabled={busy||blocked||limit===0n} onClick={maxFill} aria-label="Set maximum purchasable quantity">MAX</button></div>
-          <label className="rc-energy-range" style={{'--energy-selection':fill.fraction/100} as CSSProperties}><span className="rc-energy-range-fill" aria-hidden="true"/><span className="rc-energy-range-label" aria-hidden="true">← DRAG TO SET AMOUNT →</span><input type="range" aria-label="Drag to set purchase amount" aria-valuetext={amount(fill.selection,unit)} min={0} max={fill.max} value={fill.value} disabled={busy||limit===0n} onChange={e=>{setQty(rawText(limit*BigInt(e.target.value)/BigInt(fill.max)));setPreview(undefined);}}/></label>
-          {free===0n?<p className="rc-energy-chart-caption" role="status">{pendingDraw>0n?'No refill space until active use is posted.':'Storage is full.'}</p>:limit===0n?<p className="rc-energy-chart-caption" role="status">{deliveryAvailable===0n?'No supply in this market period.':'No purchasable amount within available cash.'}</p>:<p className="rc-energy-chart-caption">Can buy now: {amount(limit,unit)}</p>}
+          <label className="rc-energy-range" style={{'--energy-selection':fill.fraction+'%'} as CSSProperties}><span className="rc-energy-range-fill" aria-hidden="true"/><span className="rc-energy-range-label" aria-hidden="true">{fill.selection>0n?amount(fill.selection,unit):'Drag to select amount'}</span><input type="range" aria-label="Drag to set purchase amount" aria-valuetext={amount(fill.selection,unit)} min={0} max={fill.max} value={fill.value} disabled={busy||blocked||limit===0n} onInput={e=>{setQty(rawText(sliderEnergyQuantity(e.currentTarget.valueAsNumber,fill.max,limit)));setPreview(undefined);}} onChange={e=>{setQty(rawText(sliderEnergyQuantity(e.currentTarget.valueAsNumber,fill.max,limit)));setPreview(undefined);}}/></label>
+          {free===0n?<p className="rc-energy-chart-caption" role="status">{pendingDraw>0n?'No refill space until active use is posted.':'Tank is full.'}</p>:limit===0n?<p className="rc-energy-chart-caption" role="status">{deliveryAvailable===0n?'No supply in this market period.':'No purchasable amount within available cash.'}</p>:<p className="rc-energy-chart-caption">Can buy now: {amount(limit,unit)}{limit<free?' · limited by cash or supply, not tank capacity.':''}</p>}
           {picked===null?<p className="rc-energy-error">Enter up to three decimal places.</p>:picked>free?<p className="rc-energy-error">Purchase exceeds free capacity.</p>:deliveryAvailable!==undefined&&picked>deliveryAvailable?<p className="rc-energy-error">Purchase exceeds regional supply this market period.</p>:picked>limit?<p className="rc-energy-error">Purchase exceeds your available balance.</p>:null}
           <dl className="rc-energy-split"><Pair label={unit==='mL'?'Current fuel price':'Current spot price'}>{money(quoteEnergyEstimate(1000n,price))} / {unitLabel(unit)}</Pair><Pair label="Total estimate">{estimate===null?'—':money(estimate)}</Pair></dl>
           {prepaid&&discount>0&&<p className="rc-energy-chart-caption">Includes {discount/100}% prepaid discount.</p>}
           {pendingDraw>0n&&<p className="rc-energy-chart-caption">Trip usage frees purchase capacity when the trip settles.</p>}
-          <button className="rc-energy-buy" type="button" disabled={busy||!canBuy} onClick={()=>{if(canBuy&&picked!==null)check(energyPurchaseAction(unit,picked,prepaid,f.simTimeS,prepaidDuration),'Purchase '+amount(picked,unit));}}>REVIEW PURCHASE</button>
+          <button className="rc-energy-buy" type="button" disabled={busy||!canBuy} onClick={()=>{if(canBuy&&picked!==null)checkPurchase(picked);}}>REVIEW PURCHASE</button>
         </section>
         <section className="rc-energy-card" aria-label="Energy price history">
           <OverlayBand>PRICE PER 1,000 {unitLabel(unit).toUpperCase()}</OverlayBand>

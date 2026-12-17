@@ -23,3 +23,9 @@ Bank coverage and Company valuation are entirely based on saved settlement/finan
 - Fuel/Spot exposes unit, exact reviewed quantity/rate/debit and resulting stock. Service/Modify shows current condition and before/after figures only when the game has a corresponding quote or verified stat.
 - Timetable offers day grouping only for saved reservations or known next planned departures, distinguished explicitly. Ticket back returns to the selected route without camera movement. Skipped stops are shown only when they can be identified from matching directed graph paths and configured sibling stops.
 - Finance chart drill-down shows posted journal entries, not estimates; cash-out breakdown links activate only when entry portions tie back to all authoritative category totals.
+
+## V8.0.1 compact Finance and train controls
+
+- History, Bank, Exchange, Company, Energy and Staff mount only the selected overview or task; a task replaces the previous page, starts its own scroll at the top, and returns explicitly. No changes to saved economic policy or existing journal data. Detailed terms, statements and records remain reachable but not stacked on overview pages. INR and L/kWh entry is converted to exact minor units before asking the existing transaction authority to review.
+- Finance Energy opens the same diesel/spot controls as the game HUD and returns to Energy. Pale tank fill is prospective only and tracks selected quantity. MAX respects posted storage, cash and supply; local purchases do not require an internet connection.
+- Yard splits capacity from train management. Train details always expose route availability and show actual action blockers. Liquidation and archived saves still cannot dispatch; the UI explains why instead of hiding or bypassing it.

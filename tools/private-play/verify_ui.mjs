@@ -521,7 +521,7 @@ try {
     await page.getByRole('heading',{name:'Finance',exact:true}).waitFor();
     const tabs=page.getByRole('navigation',{name:'Financial sections'});
     await tabs.getByRole('button',{name:'Bank',exact:true}).tap();
-    await page.getByRole('heading',{name:'Banking & liabilities',exact:true}).waitFor();
+    await page.getByRole('heading',{name:'Bank position',exact:true}).waitFor();
     await page.screenshot({path:`${outDir}/15_bank_live.png`});
     await page.getByRole('button',{name:'Back',exact:true}).tap();
   }
@@ -576,9 +576,10 @@ try {
   await game.getByRole('navigation',{name:'Game navigation'}).getByRole('button',{name:'COMPANY',exact:true}).click();
   await page.getByRole('navigation',{name:'Financial sections'}).getByRole('button',{name:'History',exact:true}).click();
   await page.getByRole('group',{name:'Transaction filters'}).getByRole('button',{name:'Summary',exact:true}).click();
-  await page.getByRole('heading', { name: 'Cash is not profit' }).waitFor();
+  await page.getByRole('heading', { name: 'Balance flow' }).waitFor();
   await page.screenshot({ path: `${outDir}/05_finance_summary_390.png`, fullPage: true });
-  await page.getByRole('navigation').getByRole('button', { name: 'Company', exact: true }).click();
+  await page.getByRole('navigation',{name:'Financial sections'}).getByRole('button', { name: 'Exchange', exact: true }).click();
+  await page.getByRole('navigation',{name:'Finance tools'}).getByRole('button',{name:/IPO review/}).click();
   const ipoPreview=page.getByRole('button', { name: 'Preview IPO share issue', exact: true });
   await ipoPreview.waitFor();
   assert.equal(await ipoPreview.isDisabled(),true,'No approved private-play IPO policy may issue shares');

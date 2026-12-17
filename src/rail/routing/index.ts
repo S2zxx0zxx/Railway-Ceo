@@ -25,8 +25,10 @@ const cmp=(a:string,b:string)=>a<b?-1:a>b?1:0;
 const num=(a:number,b:number)=>a<b?-1:a>b?1:0;
 const modeKey=(o:OperatingMode)=>JSON.stringify([o.mode,o.gaugeMm,o.voltageV,o.frequencyHz]);
 /** Hashes identify decoded canonical contract bytes, not a caller's unchecked label. */
-export function canonicalProfile(value:unknown){const p=decodeTrainProfile(value);p.gaugesMm.sort(num);p.voltagesV.sort(num);p.frequenciesHz.sort(num);return p;}
-export function canonicalPolicy(value:unknown){const p=decodeCompatibilityPolicy(value);p.inferences.sort((a,b)=>cmp(a.edgeId,b.edgeId));p.modeChanges.sort((a,b)=>cmp(a.nodeId,b.nodeId));p.edgeSpeedCaps?.sort((a,b)=>cmp(a.edgeId,b.edgeId));return p;}
+export function canonicalProfile(value:unknown){return sortProfile(decodeTrainProfile(value));}
+function sortProfile(p:ReturnType<typeof decodeTrainProfile>){p.gaugesMm.sort(num);p.voltagesV.sort(num);p.frequenciesHz.sort(num);return p;}
+export function canonicalPolicy(value:unknown){return sortPolicy(decodeCompatibilityPolicy(value));}
+function sortPolicy(p:ReturnType<typeof decodeCompatibilityPolicy>){p.inferences.sort((a,b)=>cmp(a.edgeId,b.edgeId));p.modeChanges.sort((a,b)=>cmp(a.nodeId,b.nodeId));p.edgeSpeedCaps?.sort((a,b)=>cmp(a.edgeId,b.edgeId));return p;}
 const hashMemo=new WeakMap<object,string>();
 export async function digest(value:unknown):Promise<string>{
   if(value!==null&&typeof value==='object'&&Object.isFrozen(value)){
@@ -40,7 +42,7 @@ export async function digest(value:unknown):Promise<string>{
 }
 export const profileHash=(value:unknown)=>digest(canonicalProfile(value));
 export const policyHash=(value:unknown)=>digest(canonicalPolicy(value));
-export function canonicalRequest(value:unknown):RouteRequest{const q=decodeRouteRequest(value);q.profile=canonicalProfile(q.profile);q.policy=canonicalPolicy(q.policy);return q;}
+export function canonicalRequest(value:unknown):RouteRequest{const q=decodeRouteRequest(value);sortProfile(q.profile);sortPolicy(q.policy);return q;}
 interface Label {excludedPrefix:number;node:string;nextStop:number;operating:OperatingMode;distance:number;time:number;serial:number;previous?:Label;step?:RouteStep;traversal?:Traversal;notices:readonly InferenceNotice[];anchor?:string;dead:boolean}
 class Heap {
   private a:Label[]=[];
