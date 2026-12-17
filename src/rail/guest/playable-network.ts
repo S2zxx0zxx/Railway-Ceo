@@ -4,10 +4,12 @@ import {buildIndianCorridorGraphPack, PROVISIONAL_IN_REGION_ID} from './private-
 
 export const PLAYABLE_NETWORK_V1='howrah-batch01-playable-v1' as const;
 export const PLAYABLE_NETWORK_V2='howrah-batch01-playable-v2' as const;
-export const PLAYABLE_NETWORK_REVISION='howrah-batch01-playable-v3' as const;
+export const PLAYABLE_NETWORK_V3='howrah-batch01-playable-v3' as const;
+export const PLAYABLE_NETWORK_REVISION='india-batch01-operations-v4' as const;
+export const hasSerNetwork=(value:unknown)=>value===PLAYABLE_NETWORK_V3||value===PLAYABLE_NETWORK_REVISION;
 export const hasScopedNetworkLicences=(value:unknown)=>
- value===PLAYABLE_NETWORK_V2||value===PLAYABLE_NETWORK_REVISION;
-export type PlayableNetworkRevision=typeof PLAYABLE_NETWORK_V1|typeof PLAYABLE_NETWORK_V2|typeof PLAYABLE_NETWORK_REVISION;
+ value===PLAYABLE_NETWORK_V2||hasSerNetwork(value);
+export type PlayableNetworkRevision=typeof PLAYABLE_NETWORK_V1|typeof PLAYABLE_NETWORK_V2|typeof PLAYABLE_NETWORK_V3|typeof PLAYABLE_NETWORK_REVISION;
 export const isPlayableNetworkRevision=(value:unknown):value is PlayableNetworkRevision=>
  value===PLAYABLE_NETWORK_V1||hasScopedNetworkLicences(value);
 export const DATED_CHAINAGE_NOTICE='2025 published chainage. Track geometry and limits are modelled for gameplay.';
@@ -97,10 +99,10 @@ export function buildExpandedIndianCorridorGraphPack(withSer=false){
    if(a.from===b.to)continue;
    base.turnRules.push({incoming:a.id,outgoing:b.id,permitted:true,penaltyS:0,reversal:false});
  }
- return {...base,graphSha256:sha256Sync(JSON.stringify({...base,graphSha256:undefined,revision:withSer?PLAYABLE_NETWORK_REVISION:PLAYABLE_NETWORK_V1}))};
+ return {...base,graphSha256:sha256Sync(JSON.stringify({...base,graphSha256:undefined,revision:withSer?PLAYABLE_NETWORK_V3:PLAYABLE_NETWORK_V1}))};
 }
 
-export function buildBatch01Services(withServiceChoices=false){
+export function buildBatch01Services(withServiceChoices=false,withOperations=false){
  const out:Array<{id:string;name:string;color:string;modelIds:readonly string[];stops:readonly string[];exactEdgeIds:readonly string[];distanceKind:NetworkLine['distanceKind'];lineLabel:string;distanceNotice?:string;commercialPattern?:string;operatingCapKmh?:number;freight?:boolean}>=[];
  const seenLocal=new Set<string>();
  const directional=(line:NetworkLine,a:number,b:number,reverse:boolean,kind:'local'|'regional'|'freight')=>{
@@ -161,6 +163,43 @@ export function buildBatch01Services(withServiceChoices=false){
        const stops=stopping?[first,...(reverse?[...calls].reverse():calls),end]:[first,end];
        out.push({...direct,id:'b01-chord-'+(stopping?'stops':'direct')+(cap?'-cap80':'')+'-'+first.slice(2)+'-'+end.slice(2),
          stops,exactEdgeIds,commercialPattern:pattern+' · '+(cap?'80 km/h game cap':'normal limits'),...(cap?{operatingCapKmh:cap}:{})});
+     }
+   }
+ }
+ // Each subset is a separately licensed plan over the same directed edges.
+ // Bound the catalogue to two editable calls per corridor, in both directions.
+ if(withOperations){
+   const patterns:Record<string,readonly string[]>={
+     'howrah-chord':['DKAE','KQU'],'howrah-main':['BDC','BWN'],'bandel-katwa':['NDAE','KWAE'],
+     'delhi-agra':['FDB','MTJ'],'mumbai-ghat':['KYN','LNL'],'bengaluru-east':['WFD','MLO'],
+     'bengaluru-north':['BAW'],
+   };
+   for(const railway of PLAYABLE_NETWORK_LINES){
+     const codes=patterns[railway.id];
+     if(!codes)continue;
+     const calls=railway.nodes.slice(1,-1).map(([code])=>code).filter(code=>codes.includes(code));
+     if(calls.length!==codes.length||calls.length>2)throw Error('Invalid commercial stop group');
+     for(const reverse of [false,true]){
+       const ends=[railway.nodes[0][0],railway.nodes.at(-1)![0]];
+       if(reverse)ends.reverse();
+       const suffix=ends.join('-').toLowerCase();
+       const direct=out.find(t=>t.id==='b01-'+railway.id+'-regional-'+suffix);
+       if(!direct)throw Error('Missing through service '+railway.id);
+       direct.commercialPattern='Direct · normal limits';
+       const ordered=reverse?[...calls].reverse():calls;
+       for(let mask=0;mask<2**ordered.length;mask++){
+         // The v3 Chord pilot already supplies both the direct and all-stop pairs.
+         if(railway.id==='howrah-chord'&&(mask===0||mask===3))continue;
+         const selected=ordered.filter((_,i)=>mask&(1<<i));
+         const names=selected.map(code=>data.stations[code as keyof typeof data.stations][0]);
+         for(const capped of [false,true]){
+           if(!mask&&!capped)continue;
+           out.push({...direct,id:'op-'+railway.id+'-'+suffix+'-'+mask+(capped?'-80':''),
+             stops:[direct.stops[0],...selected.map(stationForCode),direct.stops[1]],
+             commercialPattern:(mask?'Stops at '+names.join(', '):'Direct')+(capped?' · 80 km/h game cap':' · normal limits'),
+             ...(capped?{operatingCapKmh:80}:{})});
+         }
+       }
      }
    }
  }

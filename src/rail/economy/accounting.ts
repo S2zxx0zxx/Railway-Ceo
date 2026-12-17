@@ -115,14 +115,14 @@ const fine=object({type:enumeration(['fine']),atSimS:seconds,tripId:id});
 const campaign=object({type:enumeration(['campaign']),atSimS:seconds,campaignId:id});
 const reclassify=object({type:enumeration(['reclassify']),atSimS:seconds,from:expenseAccount,to:expenseAccount,amountMinor:minor,reasonId:id});
 const reverse=object({type:enumeration(['reverse']),atSimS:seconds,targetCommandId:id,reasonId:id});
-const yardUpgrade=object({type:enumeration(['yard-upgrade']),atSimS:seconds,eventId:id,yardId:id,costMinor:minor});
+const yardUpgrade=object({type:enumeration(['yard-upgrade','yard-acquisition']),atSimS:seconds,eventId:id,yardId:id,costMinor:minor});
 function action(v:unknown,path='action'){
   switch(record(v,path).type){
     case 'route-licence':return routeLicence(v,path);case 'equity-issue':return equityIssue(v,path);case 'equity-distribution':return equityDistribution(v,path);case 'advance':return advance(v,path);case 'borrow':return borrow(v,path);case 'repay':return repay(v,path);
     case 'reserve-trip':return reserve(v,path);case 'settle-trip':return settle(v,path);case 'buy-energy':return purchase(v,path);
     case 'market-fee':return marketFee(v,path);case 'write-off-energy':return writeoff(v,path);case 'acquire-asset':return asset(v,path);case 'overhead':return overhead(v,path);case 'accrue-payroll-arrears':return payrollAccrual(v,path);case 'pay-payroll-arrears':return payrollPayment(v,path);case 'maintenance':return service(v,path);case 'fit-wear-liner':return fitWearLiner(v,path);
     case 'depreciation':return depreciation(v,path);case 'disposal':return dispose(v,path);case 'subsidy':return subsidy(v,path);
-    case 'fine':return fine(v,path);case 'campaign':return campaign(v,path);case 'reclassify':return reclassify(v,path);case 'reverse':return reverse(v,path);case 'yard-upgrade':return yardUpgrade(v,path);
+    case 'fine':return fine(v,path);case 'campaign':return campaign(v,path);case 'reclassify':return reclassify(v,path);case 'reverse':return reverse(v,path);case 'yard-acquisition':case 'yard-upgrade':return yardUpgrade(v,path);
     default:return fail('unknown accounting action');
   }
 }
@@ -412,7 +412,7 @@ async function dependencyFootprint(s:Book,c:Sources):Promise<string|null>{
   const txs=allAccountingTransactions(s);
   const rows:unknown[]=[];
   for(const {action:a} of txs){
-    if(a.type==='advance'||a.type==='borrow'||a.type==='repay'||a.type==='pay-payroll-arrears'||a.type==='reclassify'||a.type==='reverse'||a.type==='yard-upgrade')rows.push([]);
+    if(a.type==='advance'||a.type==='borrow'||a.type==='repay'||a.type==='pay-payroll-arrears'||a.type==='reclassify'||a.type==='reverse'||a.type==='yard-upgrade'||a.type==='yard-acquisition')rows.push([]);
     else if(a.type==='acquire-asset')rows.push([findOperatingOpening(c.catalog,c.o,a.trainId)??null,findOperatingConfigEvent(c.catalog,c.o,a.trainId)??null]);
     else if(a.type==='buy-energy'){const l=findEnergyLotView(c.e,a.lotId);rows.push(l?[l.lot.id,l.lot.energy.unit,l.originalQuantity,l.originalCostMinor,l.source]:null);}
     else if(a.type==='reserve-trip')rows.push(reserveDepTuple(c,a.tripId));
@@ -813,8 +813,8 @@ async function replay(s:Book,c:Sources,append?:{commandId:string;action:Action},
       if(a.from===a.to||n===0n||n>balance(a.from))fail('invalid expense reclassification');
       use('correction',a.reasonId);post(legs,a.to,a.from,n);
       reversible.set(row.commandId,{from:a.from,to:a.to,amount:n,reversed:false});
-    }else if(a.type==='yard-upgrade'){
-      use('yard-upgrade',a.eventId);cashOut('capacity-expense',BigInt(a.costMinor));
+    }else if(a.type==='yard-upgrade'||a.type==='yard-acquisition'){
+      use(a.type,a.eventId);cashOut('capacity-expense',BigInt(a.costMinor));
     }else if(a.type==='reverse'){
       const r=reversible.get(a.targetCommandId)??fail('source-backed transaction requires compensating source event');
       if(r.reversed||r.amount>balance(r.to))fail('reversal already applied or insufficient classification balance');

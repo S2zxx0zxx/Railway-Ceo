@@ -5,6 +5,7 @@ export const STATIONS = Object.freeze([
   { label: 'Kolkata', id: 's-hwh', detail: 'Howrah Junction' },
   { label: 'Karol Bagh', id: null },
   { label: 'Mumbai', id: 's-csmt', detail: 'Mumbai CSMT' },
+  { label: 'Bengaluru', id: 's-sbc', detail: 'Bengaluru City' },
   { label: 'Chennai', id: null },
   { label: 'Malkajgiri', id: null },
   { label: 'Siliguri', id: null },

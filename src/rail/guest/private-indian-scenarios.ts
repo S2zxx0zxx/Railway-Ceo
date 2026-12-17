@@ -15,7 +15,7 @@ import {freightPayloadLimitKg} from '../economy/freight-payload';
 import {privateRouteEconomyPolicyV1} from './private-route-economy-policy';
 import { RailGraph } from '../graph';
 import { privateRuntimePolicyV1,privatePlayableClock } from './private-runtime-policy';
-import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,hasScopedNetworkLicences,isPlayableNetworkRevision,type PlayableNetworkRevision,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
+import {buildExpandedIndianCorridorGraphPack,buildBatch01Services,PLAYABLE_NETWORK_REVISION,PLAYABLE_NETWORK_V3,hasSerNetwork,hasScopedNetworkLicences,isPlayableNetworkRevision,type PlayableNetworkRevision,DATED_CHAINAGE_NOTICE,GAME_DISTANCE_NOTICE} from './playable-network';
 import { prepareFictionalIndianCatalog } from '../catalog/fictional-indian-roster';
 import { digest, findRoute, profileHash, policyHash, type RouteSuccess } from '../routing';
 import { prepareMovement } from '../movement';
@@ -202,7 +202,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const {operationsTiming}=timingPolicy;
   const companyId = 'in-' + choice.companyName.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) || 'railway-ceo';
   const { catalog } = await prepareFictionalIndianCatalog();
-  const graphPack = territoryEnabled?buildExpandedIndianCorridorGraphPack(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):buildIndianCorridorGraphPack();
+  const graphPack = territoryEnabled?buildExpandedIndianCorridorGraphPack(hasSerNetwork(choice.playableNetworkRevision)):buildIndianCorridorGraphPack();
   const graph = new RailGraph(graphPack);
 
   const dieselOp = { mode: 'diesel' as const, gaugeMm: 1676, voltageV: null, frequencyHz: null };
@@ -233,7 +233,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
   const corridorSpecs:readonly CorridorTemplateSpec[]=[
     ...CORRIDOR_SPECS,
     ...(returnFreight?RETURN_FREIGHT_SPECS:[]),
-    ...(territoryEnabled?buildBatch01Services(choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):[]),
+    ...(territoryEnabled?buildBatch01Services(hasSerNetwork(choice.playableNetworkRevision),choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION):[]),
     ...(segmented?[
       {id:'hwh-tata-local',name:'Howrah–Kharagpur Local + Transfer',color:'#7f996e',modelIds:['rc-dp-01','rc-ep-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{passengerAlightIndex:1}},
       {id:'hwh-tata-parcel',name:'Kharagpur Parcel Pickup',color:'#917f65',modelIds:['rc-fl-01'],stops:['s-hwh','s-kgp','s-tata'],segmentPayload:{freightBoardIndex:1}},
@@ -292,7 +292,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
       const tid = `${spec.id}--${modelId}`;
       const boundServiceId=spec.exactEdgeIds&&hasScopedNetworkLicences(choice.playableNetworkRevision)?tid:spec.id;
       const cap=spec.operatingCapKmh;
-      const capSource=cap===undefined?undefined:await digest({policy:PLAYABLE_NETWORK_REVISION,service:spec.id,cap,edges:spec.exactEdgeIds});
+      const capSource=cap===undefined?undefined:await digest({policy:PLAYABLE_NETWORK_V3,service:spec.id,cap,edges:spec.exactEdgeIds});
       const servicePolicy=capSource&&spec.exactEdgeIds&&cap!==undefined?{...routingPolicy,edgeSpeedCaps:spec.exactEdgeIds.map(edgeId=>({edgeId,maxSpeedKmh:cap,sourceSha256:capSource}))}:routingPolicy;
       const req = {
         // A commercial licence binds both the path and the engine profile.
@@ -913,6 +913,10 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
 
   // Own all 4 major hubs + yards with starter at chosen baseStationId
   const hubKeys:string[] = [...INDIAN_HUB_CHOICES.map(h=>h.id),...(choice.industryRevision===PRIVATE_INDUSTRY_REVISION?['s-dhn','s-tata','s-bsp']:[])];
+  // Paid operating rights at existing terminals. Existing companies keep their exact fleet config.
+  const yardMarkets=choice.playableNetworkRevision===PLAYABLE_NETWORK_REVISION
+    ?['s-bwn','s-bdc','s-agc','s-pune','s-bwt','s-kgp','s-rou']:[];
+  hubKeys.push(...yardMarkets);
   const bases = hubKeys.map(hId => ({ id: 'base-' + hId.slice(2), companyId, stationId: hId, capacity: hId === choice.baseStationId ? 6 : 4 }));
   const yards = hubKeys.map(hId => ({ id: 'yard-' + hId.slice(2) + '-main', baseId: 'base-' + hId.slice(2), capacity: hId === choice.baseStationId ? 6 : 4 }));
   const anchors = hubKeys.map(hId => ({ baseId: 'base-' + hId.slice(2), nodeId: graph.station(hId).nodeIds[0] }));
@@ -968,6 +972,7 @@ export async function createIndianPlayableScenario(choice: IndianScenarioChoice,
     ...(weeklyPassengerAnchors.length?{recurringPassenger:{schemaVersion:1,periodS:PRIVATE_PASSENGER_PERIOD_S,anchors:weeklyPassengerAnchors}}:{}),
     ...(choice.freightCohortRevision===PRIVATE_FREIGHT_COHORT_REVISION?{recurringFreight:{schemaVersion:1,anchorBucketIds:[...industrialFreightAnchors]}}:{}),
     commerce: {
+      ...(yardMarkets.length?{yardOffers:yardMarkets.map(id=>'yard-'+id.slice(2)+'-main')}:{}),
       allowBuyTrain: 'yes',
       allowSellTrain: 'yes',
       allowExpandYard: 'yes',

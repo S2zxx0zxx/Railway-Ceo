@@ -44,7 +44,7 @@ export function reviewedFleetTerms(kind:Kind,value:unknown):unknown{
    // An unrelated lender payoff accrues on every clock step, but is neither
    // displayed in this fleet quote nor charged by the capital transaction.
    const action=(x.action as {type?:string}|undefined)?.type;
-   const fleetCapital=action==='buy-train'||action==='sell-train'||action==='expand-yard';
+   const fleetCapital=action==='buy-train'||action==='sell-train'||action==='expand-yard'||action==='acquire-yard';
    return [x.cashBeforeMinor,x.cashAfterMinor,x.availableAfterMinor,...(fleetCapital?[]:[x.debtBeforeMinor,x.debtAfterMinor]),x.lot,x.contract,x.capex,(()=>{const v=x.sale as SaleReview|undefined;return v&&[v.bookValueMinor,v.noncashExpenseMinor,v.resaleProceedsMinor,v.disposalGainLossMinor];})(),(x.journal as readonly {postings:unknown}[]|undefined)?.map(j=>j.postings)];}
   case 'licensed-route':return [x.feeMinor,x.routesRevision];
   case 'fleet':{
@@ -176,6 +176,15 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
  const room=(y:M['yards'][number])=>y.occupied<y.capacity&&y.baseOccupied<y.base.capacity;
  const parkable=localParking.filter(room);
  const parkChoice=localParking.find(y=>y.id===yard)??(parkable.length===1?parkable[0]:undefined);
+ const outboundModels=useMemo(()=>{
+   const byNode=new Map<string,Set<string>>();
+   for(const t of m?.templates??[]){
+     if(t.relocationYardId||!t.claims.length)continue;
+     const models=byNode.get(t.origin)??new Set<string>();
+     models.add(t.modelId);byNode.set(t.origin,models);
+   }
+   return byNode;
+ },[m?.templates]);
  const activeBuyYard=(ownedYards.some(y=>y.id===buyYard)?buyYard:undefined)??ownedYards.find(y=>y.occupied<y.capacity&&y.baseOccupied<y.base.capacity)?.id??ownedYards[0]?.id??'';
  const reset=()=>{setChecked(undefined);setFeedback('');};
  const chooseTrain=(v:string)=>{if(gate.current)return;reset();setTrain(v);setTemplate('');setYard('');};
@@ -230,6 +239,12 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
     {footprint.destinations.length>0&&<p>{footprint.destinations.map(([,name])=>name).join(' · ')}</p>}
     <p>Configured routes, not unlocked services. Departure still depends on the train, its range and the route licence.</p>
    </details>}
+   {commerce&&y.forSale&&<>
+    <Pair label="Yard operating rights">{money(price)}</Pair>
+    <p>Opens {y.capacity} slots for delivery, parking and service at {y.stationName}. Route licences are separate.</p>
+    {action('Acquire '+y.stationName+' yard','finance',{commandId:'ui:'+id(),action:{type:'acquire-yard',yardId:y.id}},
+      m!.governance.stage!=='HEALTHY'?'Company must be healthy.':BigInt(m!.liquidity.availableCashMinor)<BigInt(price)?'Need '+money(price):'')}
+   </>}
    {commerce?.allowExpandYard==='yes'&&y.owned&&<><Pair label="Expansion price">{money(price)}</Pair>{action('Expand '+y.id+' (+'+commerce.yardStepCapacity+' slots)','finance',{commandId:'ui:'+id(),action:{type:'expand-yard',yardId:y.id}},m!.governance.stage!=='HEALTHY'?'Company must be healthy.':y.capacity+commerce.yardStepCapacity>commerce.maxYardCapacity?'Maximum yard capacity reached.':BigInt(m!.liquidity.availableCashMinor)<BigInt(price)?'Need '+money(price):'')}</>}
    </div></details>;})}
    {commerce?.allowExpandYard!=='yes'&&<Disabled label="Expand yard" reason="Capacity expansion is not enabled for this company."/>}
@@ -300,7 +315,7 @@ export function RailwayFleetScreen({store,runner,runSerialized,localClock,revisi
    {showOrdersHistory?<OrderHistory store={store} revision={data.view.revision} models={m!.models} yards={m!.yards}/>:<>
    {m!.fleetProgress&&<div className="rf-order-capacity"><Pair label="Company fleet capacity">{m!.fleetProgress.activeFleet} / {m!.fleetProgress.limit}</Pair></div>}
 
-   <RailwayCatalogPanel models={m!.models} identity={m!.catalogIdentity} deliveryOptions={commerce?.allowBuyTrain==='yes'&&ownedYards.length>0?<div className="rf-order-yard"><label>Delivery yard<select value={activeBuyYard} disabled={busy} onChange={e=>{reset();setBuyYard(e.target.value);}}>{ownedYards.map(y=><option key={y.id} value={y.id}>{y.stationName} ({y.occupied}/{y.capacity})</option>)}</select></label><p>A confirmed purchase puts the train in this yard immediately.</p></div>:undefined} busy={busy} onSelectionChange={reset} priceMinor={entry=>indexedCapexMinor(entry.model.purchasePriceMinor,m!.capexIndexByYard?.[activeBuyYard]?.indexBps??10000)} actions={commerce?.allowBuyTrain==='yes'?entry=>{const powered='energyPerKm' in entry;const index=m!.capexIndexByYard?.[activeBuyYard];const amount=index?indexedCapexMinor(entry.model.purchasePriceMinor,index.indexBps):entry.model.purchasePriceMinor;const price=BigInt(amount);const targetYard=ownedYards.find(y=>y.id===activeBuyYard);const noRoom=!targetYard||targetYard.occupied>=targetYard.capacity||targetYard.baseOccupied>=targetYard.base.capacity;return action('Purchase '+entry.name+' ('+money(amount)+')','finance',{commandId:'ui:'+id(),action:{type:'buy-train',trainId:nextTrainId(),modelId:entry.model.id,yardId:activeBuyYard}},!powered?'Powered trainset or locomotive required.':noRoom?'Selected yard is full; expand yard first.':m!.fleetProgress?.availableSlots===0?'Company fleet limit reached; earn the next charter.':BigInt(m!.liquidity.availableCashMinor)<price?'Insufficient available cash.':'');}:undefined}/>
+   <RailwayCatalogPanel models={m!.models} identity={m!.catalogIdentity} deliveryOptions={commerce?.allowBuyTrain==='yes'&&ownedYards.length>0?<div className="rf-order-yard"><label>Delivery yard<select value={activeBuyYard} disabled={busy} onChange={e=>{reset();setBuyYard(e.target.value);}}>{ownedYards.map(y=><option key={y.id} value={y.id}>{y.stationName} ({y.occupied}/{y.capacity})</option>)}</select></label><p>A confirmed purchase puts the train in this yard immediately.</p></div>:undefined} busy={busy} onSelectionChange={reset} priceMinor={entry=>indexedCapexMinor(entry.model.purchasePriceMinor,m!.capexIndexByYard?.[activeBuyYard]?.indexBps??10000)} actions={commerce?.allowBuyTrain==='yes'?entry=>{const powered='energyPerKm' in entry;const index=m!.capexIndexByYard?.[activeBuyYard];const amount=index?indexedCapexMinor(entry.model.purchasePriceMinor,index.indexBps):entry.model.purchasePriceMinor;const price=BigInt(amount);const targetYard=ownedYards.find(y=>y.id===activeBuyYard);const noRoom=!targetYard||targetYard.occupied>=targetYard.capacity||targetYard.baseOccupied>=targetYard.base.capacity;return action('Purchase '+entry.name+' ('+money(amount)+')','finance',{commandId:'ui:'+id(),action:{type:'buy-train',trainId:nextTrainId(),modelId:entry.model.id,yardId:activeBuyYard}},!powered?'Powered trainset or locomotive required.':noRoom?'Selected yard is full; expand yard first.':commerce.yardOffers&&!outboundModels.get(targetYard.nodeId)?.has(entry.model.id)?'No commercial service for this model here. Choose another delivery yard or train.':m!.fleetProgress?.availableSlots===0?'Company fleet limit reached; earn the next charter.':BigInt(m!.liquidity.availableCashMinor)<price?'Insufficient available cash.':'');}:undefined}/>
    {commerce?.allowBuyTrain!=='yes'&&<><Disabled label="Choose starter / order or purchase" reason="Approved company onboarding and ownership acquisition authority are pending."/><Disabled label="Create company" reason="Approved region, base, difficulty and starter scenario are not yet available."/></>}
    </>}
   </section>}

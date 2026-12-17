@@ -101,6 +101,7 @@ export function RouteTicketReview({template,registered,licenceConflict=false,all
           <ul aria-label="Skipped stations">{passThrough.map(s=><li key={s.id+':'+s.distanceM}><span>{s.name}</span><small>{distance(s.distanceM)} · Skip</small></li>)}</ul>
         </details>}
         {rows([
+          ...(template.runningS!==undefined?[['In motion',duration(template.runningS)],['Scheduled dwell',duration(template.dwellS)],['Highest planned speed limit',template.peakLimitKmh+' km/h']] as const:[]),
           ...(servicePattern?[['Service pattern',servicePattern]] as const:[]),
           ...(stationLabels.length?[['Where bookings travel',stationLabels.join(' · ')]] as const:[]),
           ...(simulationRate?[[`Approx. real time at ${simulationRate}×`,duration(Math.ceil(template.durationS/simulationRate))]] as const:[]),

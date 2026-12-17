@@ -26,15 +26,23 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
   if(closed)throw Error('R40: runner closed');
   if(mode==='direct')return store.execute(command,expected);
   if(typeof Worker==='undefined')throw Error('R40: worker unavailable; save remains recoverable');
-  const w=new Worker(new URL('./catchup.worker.ts',import.meta.url),{type:'module'});active=w;
+  // Each runner owns one serial queue and one recipe. Do not clone the entire
+  // route graph or rebuild all physics plans for each foreground heartbeat.
+  const cold=!active;
+  const w=active??new Worker(new URL('./catchup.worker.ts',import.meta.url),{type:'module'});
+  active=w;
   try{return await new Promise<Result>((resolve,reject)=>{
    const timer=setTimeout(()=>finish(Error('R40: worker timed out; reopen durable head before retry')),timeout);
-   function finish(error?:Error,result?:Result){clearTimeout(timer);abort=undefined;w.terminate();if(error)reject(error);else resolve(result!);}
+   function finish(error?:Error,result?:Result){
+    clearTimeout(timer);abort=undefined;
+    w.onmessage=null;w.onmessageerror=null;w.onerror=null;
+    if(error){active=undefined;w.terminate();reject(error);}else resolve(result!);
+   }
    abort=()=>finish(Error('R40: worker stopped; reopen durable head before retry'));
    w.onmessage=(e:MessageEvent<CatchupWorkerReply>)=>e.data.ok?finish(undefined,e.data.result):finish(Error(e.data.error));
    w.onerror=e=>finish(Error(e.message||'R40: worker failed; reopen durable head'));
    w.onmessageerror=()=>finish(Error('R40: invalid worker response'));
-   const q:CatchupWorkerRequest={recipe:runtime.workerRecipe,configurationSha256:runtime.configurationSha256,limits:savedLimits,options:storeOptions,command,expected};
+   const q:CatchupWorkerRequest={...(cold?{recipe:runtime.workerRecipe}:{}),configurationSha256:runtime.configurationSha256,limits:savedLimits,options:storeOptions,command,expected};
    try{w.postMessage(q);}catch(e){finish(e instanceof Error?e:Error(String(e)));}
   });}catch(error){
    if(closed)throw error;
@@ -43,7 +51,7 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
    const committed=await store.reconcileRequest(command);
    if(committed)return committed;
    throw error;
-  }finally{active=undefined;w.terminate();}
+  }
  }
  /** One sample per wake; drain exact persisted target in bounded batches.
   * No automatic retries after unknown commit result. Reload durable head. */
@@ -117,7 +125,7 @@ export function createOfflineRunner(runtime:Runtime,limits:unknown,options:{data
    return task();
   });
  }
- return Object.freeze({wake,wakeFromHost,runExclusive,canRefreshReview:clockTrail.covers,open:()=>store.open(),close:()=>{closed=true;abort?.();active?.terminate();store.close();}});
+ return Object.freeze({wake,wakeFromHost,runExclusive,canRefreshReview:clockTrail.covers,open:()=>store.open(),close:()=>{closed=true;abort?.();active?.terminate();active=undefined;store.close();}});
 }
 export function createClockSampler(){
  const sessionId='clock:'+crypto.randomUUID();
